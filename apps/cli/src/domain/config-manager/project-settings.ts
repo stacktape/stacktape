@@ -263,6 +263,38 @@ const isDefineConfigCallee = (ts: Ts, callee: Expression, names: Set<string>) =>
 const propertyName = (ts: Ts, node: Node): string | undefined =>
   ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
 
+const PLAIN_SETTING = String.raw`\s*(?:projectName|region)\s*:\s*(?:'[a-z0-9-]+'|"[a-z0-9-]+")`;
+/** `export default defineConfig({ <plain settings> }, (…) => {` with the function's body on the following lines. */
+const PLAIN_SETTINGS_CALL = new RegExp(
+  String.raw`^export default defineConfig\(\s*\{((?:${PLAIN_SETTING}\s*,)*(?:${PLAIN_SETTING})?)\s*\}\s*,\s*\([^()\r\n]*\)\s*=>\s*\(?\{\r?$`,
+  'm'
+);
+/** The function's closing brace on its own line, then the end of the call and of the file. */
+const PLAIN_SETTINGS_CALL_END = /\n([ \t]*)\}\)?\s*\);?\s*$/;
+
+/**
+ * The settings of a config in the form `init` and the docs write, or undefined for any other. Loading the TypeScript
+ * parser takes a third of a command's own time, so it is left to the configs that need it, such as the invalid ones.
+ */
+export const readPlainSettings = (source: string): ProjectSettings | undefined => {
+  const call = PLAIN_SETTINGS_CALL.exec(source);
+  const end = PLAIN_SETTINGS_CALL_END.exec(source);
+  if (!call || !end) return undefined;
+  // One closing brace at that indentation: with another, the function ends earlier and a third argument follows.
+  const functionBody = source.slice(call.index + call[0].length);
+  if (functionBody.match(new RegExp(`^${end[1]}\\}`, 'gm'))?.length !== 1) return undefined;
+  // The import and this call only, and no other default export: a comment or a second call needs the parser.
+  if (source.split('defineConfig').length > 3) return undefined;
+  if (source.match(/\bexport\s+default\b|\bas\s+default\b|\bmodule\.exports\b/g)?.length !== 1) return undefined;
+  const settings: Partial<Record<ProjectSettingName, string>> = {};
+  for (const name of SETTING_NAMES) {
+    const values = [...call[1].matchAll(new RegExp(String.raw`\b${name}\s*:\s*['"]([^'"]+)`, 'g'))];
+    if (values.length > 1) return undefined;
+    if (values.length === 1) settings[name] = values[0][1];
+  }
+  return settings;
+};
+
 /** Settings of a TypeScript or JavaScript config source. Pure: parses the text, never runs it. */
 export const projectSettingsFromSource = async ({
   source,
@@ -277,6 +309,14 @@ export const projectSettingsFromSource = async ({
     /defineConfig\s*(?:<[^>]*>\s*)?\(\s*(?!\(|async\b|function\b|\)|[A-Za-z_$][\w$]*\s*=>)/.test(source) ||
     /\bdefineConfig\s+as\s/.test(source);
   if (!mayDeclareSettings) return {};
+  const plainSettings = readPlainSettings(source);
+  if (plainSettings) {
+    for (const name of SETTING_NAMES) {
+      const value = plainSettings[name];
+      if (value !== undefined) validateSettingValue({ name, value, filePath, form: TYPESCRIPT_FORM });
+    }
+    return Object.freeze(plainSettings);
+  }
   const ts = (await import('typescript')).default as Ts;
   const extension = extname(filePath).toLowerCase();
   const sourceFile = ts.createSourceFile(

@@ -5,11 +5,12 @@
  * the control-plane fake, shows that the two stacks differ only in what Console features add.
  */
 import { afterAll, afterEach, beforeAll, expect, test as bunTest } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { parse } from 'yaml';
 import { buildOperationsCli } from '../../scripts/operations/cli-process';
@@ -96,7 +97,10 @@ const createProject = async (files: Record<string, string> = {}) => {
   await writeFile(join(project, 'stacktape.yml'), await readFile(join(STARTER, 'stacktape.yml'), 'utf8'));
   await writeFile(join(project, 'package.json'), '{ "name": "starter", "private": true }');
   await writeFile(join(project, 'src', 'index.ts'), 'export const handler = async () => ({ statusCode: 200 });\n');
-  for (const [name, content] of Object.entries(files)) await writeFile(join(project, name), content);
+  for (const [name, content] of Object.entries(files)) {
+    await mkdir(dirname(join(project, name)), { recursive: true });
+    await writeFile(join(project, name), content);
+  }
   // Synthesis names the helper Lambda artifacts (`pnpm --filter @stacktape/cli build:dev-artifacts` builds them).
   await cp(
     join(cliRoot, '__stacktape-dist', 'dev', 'helper-lambdas'),
@@ -189,9 +193,16 @@ const runCli = async ({
 
 type Template = { Resources: Record<string, { Type: string; Properties?: Record<string, unknown> }> };
 
-const synthesize = async ({ apiKey }: { apiKey?: string }) => {
+/** The starter's own dependency, a package inside the project, so installing it needs no registry. */
+const LOCAL_DEPENDENCY = {
+  'package.json': '{ "name": "starter", "private": true, "dependencies": { "greeting": "file:./greeting" } }',
+  'greeting/package.json': '{ "name": "greeting", "version": "1.0.0", "main": "index.js" }',
+  'greeting/index.js': "module.exports = 'hello from an installed package';\n"
+};
+
+const synthesize = async ({ apiKey, files }: { apiKey?: string; files?: Record<string, string> }) => {
   const aws = await startAwsFake();
-  const { home, project } = await createProject();
+  const { home, project } = await createProject({ ...LOCAL_DEPENDENCY, ...files });
   const api = apiKey
     ? await startControlPlaneFake({ projectName: 'starter' }).then((fake) => {
         cleanups.push(fake.close);
@@ -205,10 +216,16 @@ const synthesize = async ({ apiKey }: { apiKey?: string }) => {
     args: ['synth', '--projectName', 'starter', '--stage', 'test', '--region', 'eu-west-1', '--outFile', outFile],
     apiEndpoint: api.endpoint,
     awsEndpoint: aws.endpoint,
-    environment: apiKey ? { STACKTAPE_API_KEY: apiKey } : {}
+    // The AWS fake refuses a budgets request, as an account without the permission does.
+    environment: { STP_SKIP_COST_DISCOVERY: '', ...(apiKey && { STACKTAPE_API_KEY: apiKey }) }
   });
   expect(run.exitCode, run.output).toBe(0);
-  return { template: parse(await readFile(outFile, 'utf8')) as Template, apiConnections: api.connections };
+  return {
+    template: parse(await readFile(outFile, 'utf8')) as Template,
+    apiConnections: api.connections,
+    awsActions: aws.actions,
+    installedDependencies: existsSync(join(project, 'node_modules'))
+  };
 };
 
 const serviceLambdaEnvironment = (template: Template) =>
@@ -222,6 +239,9 @@ test('account-free synth contacts no Stacktape API and differs from a Console st
   const accountFree = await synthesize({});
   const withConsole = await synthesize({ apiKey: 'account-free-spec-fake-do-not-use' });
   expect(accountFree.apiConnections).toEqual([]);
+  // The template needs neither the stack's spend nor the packages its functions are built from.
+  expect(accountFree.awsActions).not.toContain('DescribeBudgets');
+  expect(accountFree.installedDependencies).toBe(false);
 
   const free = accountFree.template.Resources;
   const console = withConsole.template.Resources;
@@ -247,6 +267,21 @@ test('account-free synth contacts no Stacktape API and differs from a Console st
   const { STACKTAPE_TRPC_API_ENDPOINT, ...consoleEnvironment } = serviceLambdaEnvironment(withConsole.template);
   expect(STACKTAPE_TRPC_API_ENDPOINT).toBeDefined();
   expect(freeEnvironment).toEqual(consoleEnvironment);
+});
+
+test('synth installs dependencies for a synthetic test, whose script it bundles into the template', async () => {
+  const starter = await readFile(join(STARTER, 'stacktape.yml'), 'utf8');
+  const { template, installedDependencies } = await synthesize({
+    files: {
+      'stacktape.yml': starter.replace(
+        'resources:\n',
+        'resources:\n  journey:\n    type: synthetic-test\n    properties:\n      test:\n        type: api\n        properties:\n          scriptPath: ./src/journey.ts\n'
+      ),
+      'src/journey.ts': "import greeting from 'greeting';\nexport const handler = async () => greeting;\n"
+    }
+  });
+  expect(installedDependencies).toBe(true);
+  expect(JSON.stringify(template)).toContain('hello from an installed package');
 });
 
 test('a Console-only config feature fails account-free validation with the fix', async () => {

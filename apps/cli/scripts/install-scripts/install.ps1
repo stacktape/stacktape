@@ -115,6 +115,28 @@ function Install-Stacktape {
         }
     }
 
+    # Downloads a release archive into $WorkPath and checks it.
+    function Save-Archive([string]$Name) {
+        $Path = Join-Path $WorkPath $Name
+        try {
+            Save-Download "$ReleasesUrl/download/$Version/$Name" $Path
+        } catch {
+            throw "Could not download Stacktape $Version for $PlatformName. Check that the release exists: $ReleasesUrl/tag/$Version ($($_.Exception.Message))"
+        }
+        if (-not $ChecksumRequired) { return }
+        $ChecksumEntry = @(Get-Content $ChecksumsFilePath | Where-Object {
+            $_ -match "^([a-fA-F0-9]{64})\s{2}$([regex]::Escape($Name))$"
+        })
+        if ($ChecksumEntry.Count -ne 1) {
+            throw "Missing or duplicate checksum for $Name. Nothing was installed."
+        }
+        $ExpectedChecksum = $ChecksumEntry[0].Substring(0, 64)
+        $ActualChecksum = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
+        if ($ActualChecksum -ne $ExpectedChecksum) {
+            throw "Checksum verification failed for $Name. Nothing was installed."
+        }
+    }
+
     # A running stacktape.exe cannot be deleted or overwritten, but it can be renamed. The name is unique because an
     # earlier renamed copy may still be running too.
     function Remove-Installed([string]$Path) {
@@ -142,38 +164,52 @@ function Install-Stacktape {
     $WorkPath = Join-Path (Split-Path $BinDirPath) ".install.$([guid]::NewGuid().ToString('N'))"
     New-Item $WorkPath -ItemType Directory | Out-Null
     try {
-        $ZipFilePath = Join-Path $WorkPath $ArchiveName
-        try {
-            Save-Download "$ReleasesUrl/download/$Version/$ArchiveName" $ZipFilePath
-        } catch {
-            throw "Could not download Stacktape $Version for $PlatformName. Check that the release exists: $ReleasesUrl/tag/$Version ($($_.Exception.Message))"
-        }
-
+        $TarPath = "$env:SystemRoot\System32\tar.exe"
+        $UseZstd = $false
+        $ZstdArchiveName = $ArchiveName -replace '\.zip$', '.tar.zst'
         if ($ChecksumRequired) {
             $ChecksumsFilePath = Join-Path $WorkPath 'SHA256SUMS'
-            $ProgressPreference = 'SilentlyContinue'
-            Invoke-WebRequest "$ReleasesUrl/download/$Version/SHA256SUMS" -OutFile $ChecksumsFilePath -UseBasicParsing
-            $ChecksumEntry = @(Get-Content $ChecksumsFilePath | Where-Object {
-                $_ -match "^([a-fA-F0-9]{64})\s{2}$([regex]::Escape($ArchiveName))$"
-            })
-            if ($ChecksumEntry.Count -ne 1) {
-                throw "Missing or duplicate checksum for $ArchiveName. Nothing was installed."
+            & {
+                $ProgressPreference = 'SilentlyContinue'
+                Invoke-WebRequest "$ReleasesUrl/download/$Version/SHA256SUMS" -OutFile $ChecksumsFilePath -UseBasicParsing
             }
-            $ExpectedChecksum = $ChecksumEntry[0].Substring(0, 64)
-            $ActualChecksum = (Get-FileHash -Path $ZipFilePath -Algorithm SHA256).Hash
-            if ($ActualChecksum -ne $ExpectedChecksum) {
-                throw "Checksum verification failed for $ArchiveName. Nothing was installed."
-            }
+            # The same files compressed with zstd are about a fifth smaller. Releases up to 4.3.0 do not have them, and
+            # the tar.exe of older Windows versions cannot unpack them.
+            $UseZstd = (Select-String -Path $ChecksumsFilePath -SimpleMatch "  $ZstdArchiveName" -Quiet) -and
+                (Test-Path $TarPath) -and ((& $TarPath --version) -match 'libzstd')
         }
 
         # A release archive is a complete installation snapshot. It is unpacked beside the installation first, so a
         # broken download changes nothing. Then each of its top-level entries replaces the installed one.
-        # ZipFile rather than Expand-Archive, which draws its own progress display for every file and is much slower.
         $StagingPath = Join-Path $WorkPath 'staging'
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [IO.Compression.ZipFile]::ExtractToDirectory($ZipFilePath, $StagingPath)
+        $Unpacked = $false
+        if ($UseZstd) {
+            Save-Archive $ZstdArchiveName
+            New-Item $StagingPath -ItemType Directory | Out-Null
+            # Relative paths, because tar.exe cannot open a path with characters outside the system's code page, and the
+            # user folder's name may have them.
+            Push-Location -LiteralPath $WorkPath
+            try {
+                & $TarPath -xf $ZstdArchiveName -C staging
+                $Unpacked = $LASTEXITCODE -eq 0
+            } catch {
+                # tar.exe did not start. The ZIP needs no other program.
+            } finally {
+                Pop-Location
+            }
+            if (-not $Unpacked) {
+                Write-Host "${Muted}Could not unpack $ZstdArchiveName. Downloading ${Reset}$ArchiveName${Muted} instead.${Reset}"
+                Remove-Item $StagingPath -Recurse -Force
+            }
+        }
+        if (-not $Unpacked) {
+            Save-Archive $ArchiveName
+            # ZipFile rather than Expand-Archive, which draws its own progress display for every file and is much slower.
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $WorkPath $ArchiveName), $StagingPath)
+        }
         if (!(Test-Path (Join-Path $StagingPath 'stacktape.exe'))) {
-            throw "$ArchiveName does not contain stacktape.exe. Nothing was installed."
+            throw "The release archive does not contain stacktape.exe. Nothing was installed."
         }
 
         # Payloads that earlier releases bundled and newer ones omit: stale MCP documentation, an obsolete production

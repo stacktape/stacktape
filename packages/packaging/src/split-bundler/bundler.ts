@@ -11,15 +11,16 @@ import type {
   BuildSplitBundleOptions,
   ChunkUsageAnalysis,
   LambdaSplitOutput,
+  LayerAssignmentResult,
+  PackagedChunk,
   SplitBundleResult
 } from './types';
 import type { ResolvedPackageDependency } from '../runtime-contracts';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, win32 } from 'node:path';
 import type { TextEdit } from '../es/source-map-edits';
-import { assertNoRootChunkImports, getChunkImportEdits } from './chunk-rewriter';
-import { copy, emptyDir, ensureDir, outputJSON, readFile, remove } from 'fs-extra';
+import { assertOnlyLayerChunkImportsAbsolute, getChunkImportEdits, getChunkPrefixFor } from './chunk-rewriter';
+import { copy, emptyDir, ensureDir, outputJSON, remove } from 'fs-extra';
 import { IGNORED_MODULES } from '../es/config';
 import { createPackageAnalysisCache, getProductionDependencies } from '../es/installed-packages';
 import {
@@ -57,7 +58,8 @@ import {
   isNodeBuiltinImport
 } from '../es/import-classification';
 import { getBunMinifyConfig } from '../es/minify';
-import { writeEditedJavaScript } from '../es/source-map-edits';
+import { editJavaScript, getSourceMappingUrlEdit, writeJavaScript } from '../es/source-map-edits';
+import type { EmittedJavaScript } from '../es/artifact-identity';
 import { normalizeSplitBuildIdentity, projectRelativeSource, resolveBunOutputPath } from '../es/artifact-identity';
 import { resolvePrisma } from '../bundlers/es/utils';
 import { rewriteLambdaAssetReferences } from '../artifact/lambda-assets';
@@ -95,6 +97,7 @@ export const buildSplitBundle = async ({
   isLambda = true,
   nodeTarget,
   architecture = 'x64',
+  assignLayers,
   installDependencies,
   createPackagingError,
   packageAnalysisCache = createPackageAnalysisCache()
@@ -114,56 +117,59 @@ export const buildSplitBundle = async ({
   const shouldIgnoreAllDeps = dependenciesToExcludeFromBundle.includes('*');
 
   // Build all entrypoints together with code splitting (with metafile enabled)
-  const { buildResult, metafile, tracker, bunBuildStartedAt, bunBuildFinishedAt } = await executeBunBuild({
-    entrypoints,
-    sharedOutdir,
-    cwd,
-    monorepoRoot,
-    ...(tsConfigPath ? { tsConfigPath } : {}),
-    minify,
-    minifyIdentifiers,
-    sourceMaps,
-    sourceMapBannerType,
-    chunkNaming,
-    excludeDependencies,
-    dependenciesToExcludeFromBundle,
-    bundleAwsSdk,
-    isLambda,
-    nodeTarget,
-    shouldIgnoreAllDeps,
-    aliases,
-    packageAnalysisCache,
-    createPackagingError
-  });
+  const { buildResult, outdir, files, metafile, tracker, bunBuildStartedAt, bunBuildFinishedAt } =
+    await executeBunBuild({
+      entrypoints,
+      sharedOutdir,
+      cwd,
+      monorepoRoot,
+      ...(tsConfigPath ? { tsConfigPath } : {}),
+      minify,
+      minifyIdentifiers,
+      sourceMaps,
+      sourceMapBannerType,
+      chunkNaming,
+      excludeDependencies,
+      dependenciesToExcludeFromBundle,
+      bundleAwsSdk,
+      isLambda,
+      nodeTarget,
+      shouldIgnoreAllDeps,
+      aliases,
+      packageAnalysisCache,
+      createPackagingError
+    });
 
   // Separate entry files from chunk files
-  const { entryFiles, chunkFiles, assetFiles } = categorizeOutputFiles(buildResult.outputs);
+  const { chunkFiles, assetFiles } = categorizeOutputFiles(buildResult.outputs);
 
   // Build mapping from metafile relative paths to absolute paths on disk
-  const metafileToAbsolutePath = buildMetafilePathMapping(buildResult.outputs, sharedOutdir);
+  const metafileToAbsolutePath = buildMetafilePathMapping(buildResult.outputs, outdir);
 
-  // Process lambdas using metafile for chunk dependency analysis
-  const { lambdaOutputs, chunkUsageMap } = await processLambdaOutputsWithMetafile({
+  // What each function needs comes from the metafile alone; nothing is written yet.
+  const { functions, chunkUsageMap } = await analyzeFunctions({
     entrypoints,
-    cwd,
     projectRoot: monorepoRoot || cwd,
-    architecture,
     packageAnalysisCache,
     metafile,
     tracker,
-    assetFiles,
-    javascriptFiles: [...entryFiles, ...chunkFiles].filter((path) => path.endsWith('.js')),
+    assetsFor: createAssetAttribution(assetFiles, files),
     metafileToAbsolutePath,
     createPackagingError
   });
-
-  // Build chunk usage analysis from the metafile plus the sizes of the source maps as Bun emitted them.
-  const chunkAnalysis = buildChunkAnalysisFromMetafile(
-    metafile,
-    chunkUsageMap,
-    metafileToAbsolutePath,
-    new Map(buildResult.outputs.filter(({ kind }) => kind === 'sourcemap').map(({ path, size }) => [path, size]))
-  );
+  const chunkAnalysis = buildChunkAnalysisFromMetafile(metafile, chunkUsageMap, metafileToAbsolutePath, files);
+  const layerAssignment: LayerAssignmentResult = assignLayers?.({
+    chunkAnalysis,
+    needsDependencyLayer: functions.some(({ externalDependencies }) => externalDependencies.length > 0)
+  }) ?? { layeredChunks: [], unLayeredChunks: [], layers: [], totalBytesSaved: 0 };
+  const { chunks, lambdaOutputs } = await writeFunctionPackages({
+    functions,
+    files,
+    layeredChunkNames: new Set(layerAssignment.layeredChunks.map(({ chunkName }) => chunkName)),
+    cwd,
+    architecture,
+    createPackagingError
+  });
   const finishedAt = performance.now();
 
   return {
@@ -176,23 +182,46 @@ export const buildSplitBundle = async ({
       postprocessMs: finishedAt - bunBuildFinishedAt,
       totalMs: finishedAt - startedAt
     },
-    chunkAnalysis
+    chunkAnalysis,
+    layerAssignment,
+    chunks
   };
 };
 
 /** Dependency tracking state during bundling (source files now from metafile) */
 type DependencyTracker = {
+  /** `canonicalizeEntrypointPath`, resolving each path once per build. */
+  canonicalize: (path: string) => string;
   resolvedModulesByImporter: Map<string, Set<string>>;
   dependenciesByImporter: Map<string, ResolvedPackageDependency[]>;
+  /** What the build leaves out of the bundle, by the import (`getImportKey`) and by the specifier as written. */
+  externalImports: Map<string, { path: string; external: true }>;
+  externalSpecifiers: Set<string>;
 };
 
-const createDependencyTracker = (): DependencyTracker => ({
-  resolvedModulesByImporter: new Map(),
-  dependenciesByImporter: new Map()
-});
+const getImportKey = ({ path, importer, kind }: Pick<Bun.OnResolveArgs, 'path' | 'importer' | 'kind'>) =>
+  [path, importer, kind].join('\0');
+
+const createDependencyTracker = (): DependencyTracker => {
+  const canonicalPaths = new Map<string, string>();
+  return {
+    canonicalize: (path) => {
+      let canonical = canonicalPaths.get(path);
+      if (canonical === undefined) {
+        canonical = canonicalizeEntrypointPath(path);
+        canonicalPaths.set(path, canonical);
+      }
+      return canonical;
+    },
+    resolvedModulesByImporter: new Map(),
+    dependenciesByImporter: new Map(),
+    externalImports: new Map(),
+    externalSpecifiers: new Set()
+  };
+};
 
 const trackResolvedModule = (tracker: DependencyTracker, importer: string, moduleName: string) => {
-  const importerKey = canonicalizeEntrypointPath(importer);
+  const importerKey = tracker.canonicalize(importer);
   const resolvedModules = tracker.resolvedModulesByImporter.get(importerKey) ?? new Set<string>();
   resolvedModules.add(moduleName);
   tracker.resolvedModulesByImporter.set(importerKey, resolvedModules);
@@ -200,7 +229,7 @@ const trackResolvedModule = (tracker: DependencyTracker, importer: string, modul
 
 const trackDependencies = (tracker: DependencyTracker, importer: string, dependencies: ResolvedPackageDependency[]) => {
   if (dependencies.length === 0) return;
-  const importerKey = canonicalizeEntrypointPath(importer);
+  const importerKey = tracker.canonicalize(importer);
   const trackedDependencies = tracker.dependenciesByImporter.get(importerKey) ?? [];
   trackedDependencies.push(...dependencies);
   tracker.dependenciesByImporter.set(importerKey, trackedDependencies);
@@ -252,8 +281,12 @@ const executeBunBuild = async ({
   chunkNaming: 'input-set' | 'content';
   createPackagingError: BuildSplitBundleOptions['createPackagingError'];
 }): Promise<{
-  /** The emitted files after identity normalization: their final paths, kinds and sizes. */
-  buildResult: { outputs: { path: string; kind: string; size: number }[] };
+  /** The folder Bun wrote the kept build to. */
+  outdir: string;
+  /** The emitted files after identity normalization: their final paths and kinds. */
+  buildResult: { outputs: { path: string; kind: string }[] };
+  /** The JavaScript among them by final path. The shared output directory keeps what Bun wrote. */
+  files: Map<string, EmittedJavaScript>;
   metafile: BuildMetafile;
   tracker: DependencyTracker;
   /** `performance.now()` around the `Bun.build` call, so the caller can time it apart from setup and rewriting. */
@@ -265,13 +298,33 @@ const executeBunBuild = async ({
   const buildRoot = monorepoRoot || cwd;
   const entryPaths = entrypoints.map((ep) => ep.entryfilePath);
   const anchorEntry = getOwnCodeAnchorEntry(buildRoot);
-  const runBunBuild = async (anchorSource?: string) => {
-    // Each pass owns its files and dependency attribution. A rejected anchor must leave neither behind.
-    await emptyDir(sharedOutdir);
-    const tracker = createDependencyTracker();
+  const tracker = createDependencyTracker();
+  const analyzeImport = createImportAnalyzer({
+    cwd,
+    monorepoRoot,
+    excludeDependencies,
+    dependenciesToExcludeFromBundle,
+    bundleAwsSdk,
+    isLambda,
+    nodeTarget,
+    shouldIgnoreAllDeps,
+    aliases,
+    tracker,
+    packageAnalysisCache
+  });
+  const runBunBuild = async ({
+    outdir,
+    analyzePlugin,
+    anchorSource
+  }: {
+    outdir: string;
+    analyzePlugin: BunPlugin;
+    anchorSource?: string | undefined;
+  }) => {
+    await emptyDir(outdir);
     const result = await Bun.build({
       entrypoints: anchorSource ? [...entryPaths, anchorEntry] : entryPaths,
-      outdir: sharedOutdir,
+      outdir,
       target: 'node',
       format: 'esm',
       splitting: true,
@@ -286,19 +339,7 @@ const executeBunBuild = async ({
       },
       plugins: [
         createBunFfiShimPlugin(),
-        createAnalyzePlugin({
-          cwd,
-          monorepoRoot,
-          excludeDependencies,
-          dependenciesToExcludeFromBundle,
-          bundleAwsSdk,
-          isLambda,
-          nodeTarget,
-          shouldIgnoreAllDeps,
-          aliases,
-          tracker,
-          packageAnalysisCache
-        }),
+        analyzePlugin,
         createNativeNodeModulesPlugin(),
         createPrismaLambdaClientPlugin(),
         createWindowsPathNormalizationPlugin({ cwd, monorepoRoot }),
@@ -316,30 +357,43 @@ const executeBunBuild = async ({
       throw: false
     });
 
-    return { result, tracker };
+    return { result, metafile: result.success ? (result.metafile as BuildMetafile) : undefined, outdir };
   };
 
   let build: Awaited<ReturnType<typeof runBunBuild>>;
   const bunBuildStartedAt = performance.now();
   try {
     // Keep the first build unless separating application code from installed packages needs another pass.
-    build = await runBunBuild();
-    const plan = build.result.success && entrypoints.length > 1 ? (build.result.metafile as BuildMetafile) : undefined;
+    build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analyzeImport) });
+    const plan = entrypoints.length > 1 ? build.metafile : undefined;
     if (plan) {
       const anchor = await createOwnCodeAnchorSource({
         metafile: plan,
         resolveInput: (path) => resolveBunOutputPath(process.cwd(), path)
       }).catch(() => undefined);
       if (anchor) {
-        build = await runBunBuild(anchor);
-        const candidate = build.result.metafile as BuildMetafile;
+        // Its own folder leaves the first pass's files in place for when the anchor is rejected.
+        const outdir = `${sharedOutdir}-anchored`;
+        // The same modules again, so the first pass already decided about their imports.
+        let anchored = await runBunBuild({ outdir, analyzePlugin: createReplayPlugin(tracker), anchorSource: anchor });
+        if (
+          anchored.metafile &&
+          (await leavesOutUnseenImport({ metafile: anchored.metafile, seen: plan.inputs, analyzeImport }))
+        ) {
+          anchored = await runBunBuild({
+            outdir,
+            analyzePlugin: createAnalyzePlugin(analyzeImport),
+            anchorSource: anchor
+          });
+        }
+        const candidate = anchored.metafile;
         // Reject unsafe execution order or additional package code that tree shaking would have removed.
         if (
-          !build.result.success ||
-          hasMixedChunk(candidate) ||
-          getPackageBytes(candidate) > getPackageBytes(plan) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024
+          candidate &&
+          !hasMixedChunk(candidate) &&
+          getPackageBytes(candidate) <= getPackageBytes(plan) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024
         ) {
-          build = await runBunBuild();
+          build = anchored;
         }
       }
     }
@@ -352,9 +406,9 @@ const executeBunBuild = async ({
     });
   }
   const bunBuildFinishedAt = performance.now();
-  const { result, tracker } = build;
+  const { result, metafile: emittedMetafile, outdir } = build;
 
-  if (!result.success) {
+  if (!emittedMetafile) {
     const errors = formatBuildLogs(result.logs, { cwd });
     throw createPackagingError({
       message: `Split bundle build failed: ${errors}`
@@ -365,9 +419,9 @@ const executeBunBuild = async ({
   await Promise.all(result.outputs.filter(({ path }) => isOwnCodeAnchorOutput(path)).map(({ path }) => remove(path)));
   const builtOutputs = result.outputs.filter(({ path }) => !isOwnCodeAnchorOutput(path));
   const builtMetafile: BuildMetafile = {
-    inputs: result.metafile!.inputs,
+    inputs: emittedMetafile.inputs,
     outputs: Object.fromEntries(
-      Object.entries(result.metafile!.outputs).filter(
+      Object.entries(emittedMetafile.outputs).filter(
         ([path, output]) =>
           !isOwnCodeAnchorOutput(path) && !(output.entryPoint && isOwnCodeAnchorOutput(output.entryPoint))
       )
@@ -376,10 +430,8 @@ const executeBunBuild = async ({
 
   // Point asset references at `/var/task`, shifting each output's source map with the edits before normalization.
   const assetFiles = builtOutputs.filter((output) => output.kind === 'asset').map(({ path }) => path);
-  await rewriteLambdaAssetReferences(
-    builtOutputs.filter(({ path }) => path.endsWith('.js')).map(({ path }) => path),
-    assetFiles
-  );
+  const javascriptFiles = builtOutputs.filter(({ path }) => path.endsWith('.js')).map(({ path }) => path);
+  await rewriteLambdaAssetReferences(javascriptFiles, assetFiles);
 
   // Chunk names, debug IDs and map sources must not depend on the build directory (`es/artifact-identity`). Renamed
   // chunks are carried into the outputs and the metafile every later step reads.
@@ -388,10 +440,9 @@ const executeBunBuild = async ({
     const absolute = resolveBunOutputPath(process.cwd(), input);
     return projectRelativeSource(existsSync(absolute) ? realpathSync(absolute) : absolute, monorepoRoot || cwd);
   };
-  const renames = await normalizeSplitBuildIdentity({
-    javascriptFiles: builtOutputs.filter(({ path }) => path.endsWith('.js')).map(({ path }) => path),
+  const { files, renames } = await normalizeSplitBuildIdentity({
+    javascriptFiles,
     projectRoot: monorepoRoot || cwd,
-    sourcesResolveFrom: sharedOutdir,
     chunkNaming,
     chunkKeys: new Map(
       Object.entries(builtMetafile.outputs)
@@ -408,16 +459,13 @@ const executeBunBuild = async ({
     )
   });
   const renamed = (text: string) => text.replace(/chunk-[a-z0-9]{8}/g, (name) => renames.get(name) ?? name);
-  const outputs = await Promise.all(
-    builtOutputs.map(async ({ path, kind }) => {
-      const finalPath = renamed(path);
-      return { path: finalPath, kind, size: (await stat(finalPath)).size };
-    })
-  );
+  const outputs = builtOutputs.map(({ path, kind }) => ({ path: renamed(path), kind }));
   const metafile = JSON.parse(renamed(JSON.stringify(builtMetafile))) as BuildMetafile;
 
   return {
     buildResult: { outputs },
+    outdir,
+    files,
     tracker,
     metafile,
     bunBuildStartedAt,
@@ -427,14 +475,18 @@ const executeBunBuild = async ({
 
 // Module resolver is created per-build in createAnalyzePlugin
 
+type ImportAnalyzer = (
+  args: Pick<Bun.OnResolveArgs, 'path' | 'importer' | 'kind'>
+) => Promise<{ path: string; external: true } | undefined>;
+
 /**
- * Create plugin for analyzing and tracking dependencies.
+ * Decides whether an import stays out of the bundle, and tracks what the importer depends on.
  *
  * The decisions come from `es/import-classification`, which the per-Lambda bundler uses too. Only
  * the recording is local: one split build serves many Lambdas, so every answer is attributed to the
  * importer that asked.
  */
-const createAnalyzePlugin = ({
+const createImportAnalyzer = ({
   cwd,
   monorepoRoot,
   excludeDependencies,
@@ -446,62 +498,110 @@ const createAnalyzePlugin = ({
   aliases,
   tracker,
   packageAnalysisCache
-}: AnalyzePluginOptions): BunPlugin => {
+}: AnalyzePluginOptions): ImportAnalyzer => {
   // Create module resolver with loose resolution (mimics esbuild behavior)
   const moduleResolver = createModuleResolver({ cwd, monorepoRoot });
 
-  return {
-    name: 'stp-analyze-deps',
-    setup(build) {
-      // Note: Source file tracking moved to metafile.inputs (more accurate, no plugin overhead)
+  return async (args) => {
+    const leaveOut = (specifier: string) => {
+      const resolution = { path: specifier, external: true } as const;
+      tracker.externalImports.set(getImportKey(args), resolution);
+      tracker.externalSpecifiers.add(args.path);
+      return resolution;
+    };
+    const specifier = await getClassifiedSpecifier(args);
+    if (specifier === undefined) return undefined;
 
-      // Analyze and handle external dependencies
-      build.onResolve({ filter: /^[^.]/ }, async (args): Promise<{ path: string; external?: boolean } | undefined> => {
-        const specifier = await getClassifiedSpecifier(args);
-        if (specifier === undefined) return undefined;
+    const moduleName = getModuleName(specifier);
+    trackResolvedModule(tracker, args.importer, moduleName);
 
-        const moduleName = getModuleName(specifier);
-        trackResolvedModule(tracker, args.importer, moduleName);
+    const preResolution = classifyBeforeResolution({
+      aliases,
+      bundleAwsSdk,
+      isLambda,
+      moduleName,
+      nodeTarget,
+      specifier
+    });
+    if (preResolution.outcome === 'runtime-provided') return leaveOut(specifier);
+    if (preResolution.outcome !== 'continue') return undefined;
 
-        const preResolution = classifyBeforeResolution({
-          aliases,
-          bundleAwsSdk,
-          isLambda,
-          moduleName,
-          nodeTarget,
-          specifier
-        });
-        if (preResolution.outcome === 'runtime-provided') {
-          return { path: specifier, external: true };
-        }
-        if (preResolution.outcome !== 'continue') {
-          return undefined;
-        }
+    // Find module using loose resolution (handles nested node_modules)
+    const modulePath = moduleResolver.findModulePath(moduleName, args.importer);
 
-        // Find module using loose resolution (handles nested node_modules)
-        const modulePath = moduleResolver.findModulePath(moduleName, args.importer);
-
-        const verdict = await classifyResolvedModule({
-          dependenciesToExcludeFromBundle,
-          excludeDependencies,
-          ignoredModules: IGNORED_MODULES,
-          modulePath,
-          moduleName,
-          shouldIgnoreAllDeps,
-          importer: args.importer,
-          importKind: args.kind,
-          cache: packageAnalysisCache
-        });
-        trackDependencies(tracker, args.importer, verdict.externalDependencies);
-
-        if (verdict.outcome === 'external') {
-          return { path: specifier, external: true };
-        }
-
-        return undefined;
-      });
-    }
+    const verdict = await classifyResolvedModule({
+      dependenciesToExcludeFromBundle,
+      excludeDependencies,
+      ignoredModules: IGNORED_MODULES,
+      modulePath,
+      moduleName,
+      shouldIgnoreAllDeps,
+      importer: args.importer,
+      importKind: args.kind,
+      cache: packageAnalysisCache
+    });
+    trackDependencies(tracker, args.importer, verdict.externalDependencies);
+    return verdict.outcome === 'external' ? leaveOut(specifier) : undefined;
   };
+};
+
+/** Imports that can name a package: everything but relative paths. */
+const ANALYZED_IMPORT = /^[^.]/;
+
+/** Source files are tracked from the metafile's inputs, not here. */
+const createAnalyzePlugin = (analyzeImport: ImportAnalyzer): BunPlugin => ({
+  name: 'stp-analyze-deps',
+  setup(build) {
+    build.onResolve({ filter: ANALYZED_IMPORT }, analyzeImport);
+  }
+});
+
+/**
+ * Leaves out of a second build of the same modules what `createAnalyzePlugin` left out of the first. Only those
+ * specifiers reach JavaScript; asking about every import again took longer than the build itself.
+ */
+const createReplayPlugin = ({ externalImports, externalSpecifiers }: DependencyTracker): BunPlugin => ({
+  name: 'stp-replay-external-imports',
+  setup(build) {
+    if (!externalSpecifiers.size) return;
+    const specifiers = [...externalSpecifiers].map((specifier) => specifier.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'));
+    build.onResolve({ filter: new RegExp(`^(?:${specifiers.join('|')})$`) }, (args) =>
+      externalImports.get(getImportKey(args))
+    );
+  }
+});
+
+/**
+ * Analyzes the imports of modules a first build never read, and tells whether one of them belongs outside the bundle.
+ * Bun skips a module that a package without side effects only re-exports and nobody uses; the anchor can use it.
+ */
+const leavesOutUnseenImport = async ({
+  metafile,
+  seen,
+  analyzeImport
+}: {
+  metafile: BuildMetafile;
+  seen: BuildMetafile['inputs'];
+  analyzeImport: ImportAnalyzer;
+}) => {
+  const resolutions = await Promise.all(
+    Object.entries(metafile.inputs)
+      .filter(([path]) => !(path in seen) && !isOwnCodeAnchorOutput(path))
+      .flatMap(([path, { imports }]) =>
+        imports.flatMap(({ original, kind }) =>
+          original !== undefined && ANALYZED_IMPORT.test(original)
+            ? [
+                analyzeImport({
+                  path: original,
+                  importer: resolveBunOutputPath(process.cwd(), path),
+                  kind: kind as Bun.ImportKind
+                })
+              ]
+            : []
+        )
+      )
+  );
+  return resolutions.some((resolution) => resolution !== undefined);
 };
 
 /**
@@ -667,11 +767,10 @@ const buildMetafilePathMapping = (outputs: Array<{ path: string }>, sharedOutdir
 const resolveMetafileOutputPath = (mapping: Map<string, string>, metafilePath: string): string | undefined =>
   mapping.get(metafilePath) ?? mapping.get(posix.normalize(transformToUnixPath(metafilePath)));
 
-/** Categorize build outputs into entry files and chunk files */
+/** The shared chunks and the emitted assets among the build outputs. */
 const categorizeOutputFiles = (
   outputs: Array<{ path: string; kind?: string | undefined }>
-): { entryFiles: string[]; chunkFiles: string[]; assetFiles: string[] } => {
-  const entryFiles: string[] = [];
+): { chunkFiles: string[]; assetFiles: string[] } => {
   const chunkFiles: string[] = [];
   const assetFiles: string[] = [];
 
@@ -681,12 +780,10 @@ const categorizeOutputFiles = (
       assetFiles.push(outputPath);
     } else if (outputPath.includes('chunks/') || outputPath.includes('chunks\\')) {
       chunkFiles.push(outputPath);
-    } else if (outputPath.endsWith('.js')) {
-      entryFiles.push(outputPath);
     }
   }
 
-  return { entryFiles, chunkFiles, assetFiles };
+  return { chunkFiles, assetFiles };
 };
 
 /** Find all chunks required by an output (direct + transitive) using metafile */
@@ -695,8 +792,7 @@ export const findAllChunksFromMetafile = (outputPath: string, metafile: BuildMet
   const toProcess = [outputPath];
   const processed = new Set<string>();
 
-  while (toProcess.length > 0) {
-    const current = toProcess.pop()!;
+  for (let current = toProcess.pop(); current !== undefined; current = toProcess.pop()) {
     if (processed.has(current)) continue;
     processed.add(current);
 
@@ -811,113 +907,61 @@ const getTrackedModulesForInputs = (tracker: DependencyTracker, inputPaths: stri
  * a chunk that later moves into a layer, so a function needs the assets named in its entry or in any chunk it loads.
  * An asset that no emitted JavaScript names has no known user, so it goes to every function, as it always has.
  */
-const createAssetAttribution = async (assetFiles: string[], javascriptFiles: string[]) => {
+const createAssetAttribution = (assetFiles: string[], javascriptFiles: Map<string, EmittedJavaScript>) => {
   const referencedBy = new Map(assetFiles.map((asset) => [asset, new Set<string>()]));
-  if (assetFiles.length > 0) {
-    await Promise.all(
-      javascriptFiles.map(async (javascriptFile) => {
-        const contents = await readFile(javascriptFile, 'utf-8');
-        for (const asset of assetFiles) {
-          if (contents.includes(basename(asset))) referencedBy.get(asset)!.add(javascriptFile);
-        }
-      })
-    );
+  for (const [asset, users] of referencedBy) {
+    for (const [path, { code }] of javascriptFiles) if (code.includes(basename(asset))) users.add(path);
   }
   return (closure: string[]) =>
-    assetFiles.filter((asset) => {
-      const users = referencedBy.get(asset)!;
-      return users.size === 0 || closure.some((file) => users.has(file));
-    });
+    [...referencedBy]
+      .filter(([, users]) => users.size === 0 || closure.some((file) => users.has(file)))
+      .map(([asset]) => asset);
 };
 
-/** Process lambda outputs using metafile for chunk dependency analysis */
-const processLambdaOutputsWithMetafile = async ({
+/** One function's part of the build, before its package is written. */
+type FunctionBuild = Omit<LambdaSplitOutput, 'entryFile' | 'files'> & {
+  distFolderPath: string;
+  /** Its emitted entry, the chunks it loads and the assets they name, by their paths in the shared outdir. */
+  entryPath: string;
+  chunkPaths: string[];
+  assetPaths: string[];
+};
+
+/** What each function consists of and depends on, from the metafile and the imports the build recorded. */
+const analyzeFunctions = async ({
   entrypoints,
-  cwd,
   projectRoot,
-  architecture,
   packageAnalysisCache,
   metafile,
   tracker,
-  assetFiles,
-  javascriptFiles,
+  assetsFor,
   metafileToAbsolutePath,
   createPackagingError
 }: {
   entrypoints: BuildSplitBundleOptions['entrypoints'];
-  cwd: string;
   /** The project the functions belong to, whose manifests say what it depends on in production. */
   projectRoot: string;
-  architecture: 'x64' | 'arm64';
   packageAnalysisCache: PackageAnalysisCache;
   metafile: BuildMetafile;
   tracker: DependencyTracker;
-  assetFiles: string[];
-  /** Every emitted entry and chunk file, already rewritten to read assets from `/var/task`. */
-  javascriptFiles: string[];
+  assetsFor: (closure: string[]) => string[];
   metafileToAbsolutePath: Map<string, string>;
   createPackagingError: BuildSplitBundleOptions['createPackagingError'];
-}): Promise<{
-  lambdaOutputs: Map<string, LambdaSplitOutput>;
-  chunkUsageMap: Map<string, Set<string>>;
-}> => {
+}): Promise<{ functions: FunctionBuild[]; chunkUsageMap: Map<string, Set<string>> }> => {
   const chunkUsageMap = new Map<string, Set<string>>();
-  const assetsFor = await createAssetAttribution(assetFiles, javascriptFiles);
 
   const entryPointToOutput = mapEntryPointsToOutputs(metafile);
-  // A shared chunk can contribute thousands of inputs to every function. Resolve symlinks once per build.
-  const canonicalPaths = new Map<string, string>();
-  const canonicalize = (path: string) => {
-    const cached = canonicalPaths.get(path);
-    if (cached !== undefined) return cached;
-    const canonical = canonicalizeEntrypointPath(path);
-    canonicalPaths.set(path, canonical);
-    return canonical;
-  };
 
-  // Pre-create all lambda directories
-  await Promise.all(
-    entrypoints.map(async (ep) => {
-      // Rebuilding into the same invocation path must not retain chunks or source maps from an earlier graph.
-      await emptyDir(ep.distFolderPath);
-      await ensureDir(join(ep.distFolderPath, 'chunks'));
-    })
-  );
-
-  // Every consumer needs the same rewritten chunk and map. Prepare them once per build, then copy the bytes;
-  // decoding a large shared source map separately for every function dominates split-build postprocessing.
-  const packagedChunks = new Map<string, Promise<string>>();
-  const copyChunk = async (chunkPath: string, destination: string) => {
-    let prepared = packagedChunks.get(chunkPath);
-    if (!prepared) {
-      prepared = (async () => {
-        const content = await writeEditedJavaScript({
-          from: chunkPath,
-          to: destination,
-          edits: (code) => getChunkImportEdits(code, () => './'),
-          packaged: true
-        });
-        assertNoRootChunkImports(content);
-        return destination;
-      })();
-      packagedChunks.set(chunkPath, prepared);
-    }
-    const source = await prepared;
-    if (source === destination) return;
-    await copy(source, destination);
-    if (existsSync(`${source}.map`)) await copy(`${source}.map`, `${destination}.map`);
-  };
-
-  // Process all lambdas in parallel. Outputs keep the entrypoints' order, not the order in which functions finish.
-  const outputs = await Promise.all(
-    entrypoints.map(async (entrypoint): Promise<[string, LambdaSplitOutput]> => {
+  // Process all lambdas in parallel. They keep the entrypoints' order, not the order in which functions finish.
+  const functions = await Promise.all(
+    entrypoints.map(async ({ name, entryfilePath, distFolderPath }): Promise<FunctionBuild> => {
       // Find output file for this entrypoint using metafile's entryPoint field
-      const normalizedEntryPath = canonicalizeEntrypointPath(entrypoint.entryfilePath);
+      const normalizedEntryPath = canonicalizeEntrypointPath(entryfilePath);
       const outputPath = entryPointToOutput.get(normalizedEntryPath);
 
       if (!outputPath) {
         throw createPackagingError({
-          message: `Could not find output for lambda: ${entrypoint.name}.\nEntry: ${normalizedEntryPath}\nAvailable entries: ${Array.from(entryPointToOutput.keys()).join(', ')}`
+          message: `Could not find output for lambda: ${name}.\nEntry: ${normalizedEntryPath}\nAvailable entries: ${Array.from(entryPointToOutput.keys()).join(', ')}`
         });
       }
 
@@ -927,147 +971,156 @@ const processLambdaOutputsWithMetafile = async ({
 
       // Track chunk usage for layer analysis
       for (const chunk of allRequiredChunks) {
-        if (!chunkUsageMap.has(chunk)) {
-          chunkUsageMap.set(chunk, new Set());
-        }
-        chunkUsageMap.get(chunk)!.add(entrypoint.name);
+        chunkUsageMap.set(chunk, (chunkUsageMap.get(chunk) ?? new Set()).add(name));
       }
 
       // Convert metafile relative paths to absolute paths for file operations
-      const absoluteOutputPath = resolveMetafileOutputPath(metafileToAbsolutePath, outputPath);
-      if (!absoluteOutputPath) {
+      const entryPath = resolveMetafileOutputPath(metafileToAbsolutePath, outputPath);
+      if (!entryPath) {
         throw createPackagingError({
           message: `Could not resolve absolute path for: ${outputPath}`
         });
       }
+      const chunkPaths = Array.from(allRequiredChunks, (path) =>
+        resolveMetafileOutputPath(metafileToAbsolutePath, path)
+      ).filter((path) => path !== undefined);
 
-      const absoluteChunkPaths = new Set<string>();
-      for (const chunkPath of allRequiredChunks) {
-        const absPath = resolveMetafileOutputPath(metafileToAbsolutePath, chunkPath);
-        if (absPath) {
-          absoluteChunkPaths.add(absPath);
-        }
-      }
-
-      const lambdaAssetFiles = assetsFor([absoluteOutputPath, ...absoluteChunkPaths]);
-      // Process the entry file (still need to read for rewriting imports)
-      await processLambdaEntrypointWithMetafile({
-        entrypoint,
-        outputPath: absoluteOutputPath,
-        allRequiredChunks: absoluteChunkPaths,
-        assetFiles: lambdaAssetFiles,
-        copyChunk
-      });
-
-      const canonicalInputs = Array.from(inputPaths, canonicalize);
-      const resolvedModules = getTrackedModulesForInputs(tracker, canonicalInputs);
-
-      /*
-       * Prisma's query engine is a binary no import reaches: the client loads it by path at run time, so
-       * the bundler never sees it and it is not in this Lambda's package. The per-Lambda buildpack copies
-       * it in after bundling; a split build has to do the same, or the function deploys and then fails its
-       * first invocation with "Query engine not found".
-       */
-      if (resolvedModules.some((module) => module.startsWith('@prisma/'))) {
-        await resolvePrisma({
-          distFolderPath: entrypoint.distFolderPath,
-          workingDir: cwd,
-          workloadName: entrypoint.name,
-          // Split output is a Lambda package, and Lambda runs on Amazon Linux with glibc.
-          isAlpine: false,
-          isLambda: true,
-          architecture,
-          createPackagingError: (details) => createPackagingError(details)
-        });
-      }
-
+      // A shared chunk can contribute thousands of inputs to every function.
+      const canonicalInputs = Array.from(inputPaths, tracker.canonicalize);
       const sourceFiles = Array.from(inputPaths)
         .filter((inputPath) => !transformToUnixPath(inputPath).includes('/node_modules/'))
         .map((path) => ({ path }));
-      const productionDependencies = await getProductionDependencies({
-        projectRoot,
-        sourcePaths: sourceFiles.map(({ path }) => canonicalize(path)),
-        cache: packageAnalysisCache
-      });
-      return [
-        entrypoint.name,
-        {
-          name: entrypoint.name,
-          entryFile: join(entrypoint.distFolderPath, 'index.js'),
-          files: [
-            join(entrypoint.distFolderPath, 'index.js'),
-            ...Array.from(absoluteChunkPaths, (path) => join(entrypoint.distFolderPath, 'chunks', basename(path))),
-            ...lambdaAssetFiles.map((path) => join(entrypoint.distFolderPath, basename(path)))
-          ],
-          sourceFiles,
-          externalDependencies: getTrackedDependenciesForInputs(tracker, canonicalInputs).filter(
-            (dependency) => !dependency.optionalPeer || productionDependencies.has(dependency.name)
-          ),
-          productionDependencies: [...productionDependencies].toSorted(),
-          resolvedModules
-        }
-      ];
+      const trackedDependencies = getTrackedDependenciesForInputs(tracker, canonicalInputs);
+      // Only packages beside the bundle depend on what a production install contains.
+      const productionDependencies = trackedDependencies.length
+        ? await getProductionDependencies({
+            projectRoot,
+            sourcePaths: sourceFiles.map(({ path }) => tracker.canonicalize(path)),
+            cache: packageAnalysisCache
+          })
+        : new Set<string>();
+      return {
+        name,
+        distFolderPath,
+        entryPath,
+        chunkPaths,
+        assetPaths: assetsFor([entryPath, ...chunkPaths]),
+        sourceFiles,
+        externalDependencies: trackedDependencies.filter(
+          (dependency) => !dependency.optionalPeer || productionDependencies.has(dependency.name)
+        ),
+        productionDependencies: [...productionDependencies].toSorted(),
+        resolvedModules: getTrackedModulesForInputs(tracker, canonicalInputs)
+      };
     })
   );
 
-  return { lambdaOutputs: new Map(outputs), chunkUsageMap };
+  return { functions, chunkUsageMap };
 };
 
-/** The edit that renames the map a file's `sourceMappingURL` comment names. */
-const getSourceMappingUrlEdit = (code: string, mapName: string): TextEdit | null => {
-  const match = /\/\/# sourceMappingURL=.+\.js\.map/.exec(code);
-  return match && { start: match.index, end: match.index + match[0].length, text: `//# sourceMappingURL=${mapName}` };
+/** `file` with `edits` applied, as a package ships it. */
+const toPackagedJavaScript = (file: EmittedJavaScript, edits: TextEdit[]): PackagedChunk => {
+  const { code, sourceMap } = editJavaScript(file, edits);
+  assertOnlyLayerChunkImportsAbsolute(code);
+  return { code, ...(sourceMap && { sourceMap: JSON.stringify(sourceMap) }) };
 };
 
-/** Process a single lambda entrypoint (simplified - chunk deps already known from metafile) */
-const processLambdaEntrypointWithMetafile = async ({
-  entrypoint,
-  outputPath,
-  allRequiredChunks,
-  assetFiles,
-  copyChunk
+/** The file the build emitted as `name`, which its own output names. */
+const getEmitted = <File>(files: Map<string, File>, name: string) => {
+  const file = files.get(name);
+  if (!file) throw new Error(`The split build emitted no ${name}.`);
+  return file;
+};
+
+/** Writes every function's package once: its entry, the chunks that are not in a layer, its assets and Prisma engine. */
+const writeFunctionPackages = async ({
+  functions,
+  files,
+  layeredChunkNames,
+  cwd,
+  architecture,
+  createPackagingError
 }: {
-  entrypoint: BuildSplitBundleOptions['entrypoints'][0];
-  outputPath: string;
-  allRequiredChunks: Set<string>;
-  assetFiles: string[];
-  copyChunk: (chunkPath: string, destination: string) => Promise<void>;
-}): Promise<void> => {
-  /*
-   * The entry imports its chunks from the function's own `chunks/`, exports its handler as default too, and names its
-   * map after its new name. Its map, and each chunk's, moves with those edits; the packaged copies omit
-   * `sourcesContent`, while the shared outdir keeps the full maps.
-   */
-  const entryContent = await writeEditedJavaScript({
-    from: outputPath,
-    to: join(entrypoint.distFolderPath, 'index.js'),
-    edits: (code) => [
-      ...getChunkImportEdits(code, () => './chunks/'),
-      ...[getDefaultExportEdit(code), getSourceMappingUrlEdit(code, 'index.js.map')].filter((edit) => edit !== null)
-    ],
-    packaged: true
-  });
-  assertNoRootChunkImports(entryContent);
-
-  const chunksDestDir = join(entrypoint.distFolderPath, 'chunks');
-
-  await Promise.all(
-    assetFiles.map((assetPath) => copy(assetPath, join(entrypoint.distFolderPath, basename(assetPath))))
+  functions: FunctionBuild[];
+  files: Map<string, EmittedJavaScript>;
+  layeredChunkNames: Set<string>;
+  cwd: string;
+  architecture: 'x64' | 'arm64';
+  createPackagingError: BuildSplitBundleOptions['createPackagingError'];
+}): Promise<{ chunks: Map<string, PackagedChunk>; lambdaOutputs: Map<string, LambdaSplitOutput> }> => {
+  // Every consumer needs the same chunk and map, so both are prepared once per build.
+  const chunks = new Map(
+    [...new Set(functions.flatMap(({ chunkPaths }) => chunkPaths))].map((path) => {
+      const file = getEmitted(files, path);
+      return [
+        basename(path),
+        toPackagedJavaScript(file, getChunkImportEdits(file.code, getChunkPrefixFor(layeredChunkNames, './')))
+      ];
+    })
   );
+  const outputs = await Promise.all(
+    functions.map(
+      async ({ distFolderPath, entryPath, chunkPaths, assetPaths, ...rest }): Promise<[string, LambdaSplitOutput]> => {
+        const entryFile = join(distFolderPath, 'index.js');
+        const chunksDirectory = join(distFolderPath, 'chunks');
+        const localChunks = chunkPaths.map((path) => basename(path)).filter((name) => !layeredChunkNames.has(name));
+        // Rebuilding into the same invocation path must not retain chunks or source maps from an earlier graph.
+        await emptyDir(distFolderPath);
+        await ensureDir(chunksDirectory);
 
-  await Promise.all(
-    Array.from(allRequiredChunks).map((chunkPath) => copyChunk(chunkPath, join(chunksDestDir, basename(chunkPath))))
+        // The entry imports its chunks from the function's own `chunks/` or the layer mount, exports its handler as
+        // default too, and names its map after its new name.
+        const entry = getEmitted(files, entryPath);
+        const entryEdits = [
+          ...getChunkImportEdits(entry.code, getChunkPrefixFor(layeredChunkNames, './chunks/')),
+          ...[getDefaultExportEdit(entry.code), getSourceMappingUrlEdit(entry, 'index.js.map')].filter(
+            (edit) => edit !== null
+          )
+        ];
+        await Promise.all([
+          writeJavaScript(entryFile, toPackagedJavaScript(entry, entryEdits)),
+          ...localChunks.map((name) => writeJavaScript(join(chunksDirectory, name), getEmitted(chunks, name))),
+          ...assetPaths.map((path) => copy(path, join(distFolderPath, basename(path)))),
+          // Create package.json for ESM
+          outputJSON(join(distFolderPath, 'package.json'), { type: 'module' })
+        ]);
+
+        /*
+         * Prisma's query engine is a binary no import reaches: the client loads it by path at run time, so
+         * the bundler never sees it and it is not in this Lambda's package. The per-Lambda buildpack copies
+         * it in after bundling; a split build has to do the same, or the function deploys and then fails its
+         * first invocation with "Query engine not found".
+         */
+        if (rest.resolvedModules.some((module) => module.startsWith('@prisma/'))) {
+          await resolvePrisma({
+            distFolderPath,
+            workingDir: cwd,
+            workloadName: rest.name,
+            // Split output is a Lambda package, and Lambda runs on Amazon Linux with glibc.
+            isAlpine: false,
+            isLambda: true,
+            architecture,
+            createPackagingError: (details) => createPackagingError(details)
+          });
+        }
+        return [
+          rest.name,
+          {
+            ...rest,
+            entryFile,
+            files: [
+              entryFile,
+              ...localChunks.map((name) => join(chunksDirectory, name)),
+              ...assetPaths.map((path) => join(distFolderPath, basename(path)))
+            ]
+          }
+        ];
+      }
+    )
   );
-
-  // Create package.json for ESM
-  await outputJSON(join(entrypoint.distFolderPath, 'package.json'), { type: 'module' });
+  return { chunks, lambdaOutputs: new Map(outputs) };
 };
 
-/**
- * Build chunk usage analysis from metafile metadata and emitted sidecar source maps. A map's size is the size Bun
- * emitted it with (`sourceMapBytes`, by path), not its size on disk after the asset and `sources` edits, so layer
- * assignment does not depend on those edits.
- */
 /** Whose code a chunk holds, by its inputs. */
 const getChunkCode = (inputs: string[]): ChunkUsageAnalysis['code'] => {
   const own = inputs.some(isOwnSourcePath);
@@ -1075,11 +1128,12 @@ const getChunkCode = (inputs: string[]): ChunkUsageAnalysis['code'] => {
   return own && packages ? 'mixed' : own ? 'own' : 'packages';
 };
 
+/** Each chunk's users, size and imports. A chunk weighs its emitted code and its map with `sourcesContent`. */
 const buildChunkAnalysisFromMetafile = (
   metafile: BuildMetafile,
   chunkUsageMap: Map<string, Set<string>>,
   metafileToAbsolutePath: Map<string, string>,
-  sourceMapBytes: Map<string, number>
+  files: Map<string, EmittedJavaScript>
 ): ChunkUsageAnalysis[] => {
   const analysis: ChunkUsageAnalysis[] = [];
 
@@ -1091,7 +1145,7 @@ const buildChunkAnalysisFromMetafile = (
     const absoluteChunkPath = resolveMetafileOutputPath(metafileToAbsolutePath, relativeChunkPath) ?? relativeChunkPath;
 
     const chunkName = basename(relativeChunkPath);
-    const sizeBytes = chunkMeta.bytes + (sourceMapBytes.get(`${absoluteChunkPath}.map`) ?? 0);
+    const sizeBytes = chunkMeta.bytes + (files.get(absoluteChunkPath)?.sourceMapBytes ?? 0);
     const usedByLambdas = Array.from(lambdaNames);
     const usageCount = usedByLambdas.length;
     const deduplicationValue = sizeBytes * (usageCount - 1);
@@ -1103,7 +1157,6 @@ const buildChunkAnalysisFromMetafile = (
 
     analysis.push({
       chunkName,
-      chunkPath: absoluteChunkPath,
       sizeBytes,
       usedByLambdas,
       usageCount,

@@ -1699,6 +1699,7 @@ class StackManager {
     const skippedResources = new Set<string>();
     let resourceDeletesStarted = false;
     let lastBackgroundFinishCheck = Number.NEGATIVE_INFINITY;
+    let pendingAtLastBackgroundFinishCheck: number | undefined;
     /**
      * The resources a delete still has to remove, when `canFinishDeleteInBackground` says the user need not wait for
      * them. Undefined otherwise.
@@ -1706,8 +1707,6 @@ class StackManager {
     const pendingDeletesLeftToBackground = async (): Promise<PendingDelete[] | undefined> => {
       if (cfStackAction !== 'delete' || !canFinishDeleteInBackground || !resourceDeletesStarted) return undefined;
       if (Object.keys(potentialErrorCausingEvents).length) return undefined;
-      if (performance.now() - lastBackgroundFinishCheck < BACKGROUND_DELETE_CHECK_INTERVAL_MS) return undefined;
-      lastBackgroundFinishCheck = performance.now();
       const pending = this.existingStackResources
         .filter(
           ({ LogicalResourceId }) =>
@@ -1717,6 +1716,15 @@ class StackManager {
         .map(toPendingDelete);
       // Nothing left: CloudFormation reports the end of the delete in a moment.
       if (!pending.length) return undefined;
+      // The resource that just went may be the last one to wait for, so that is checked at once. Otherwise the check
+      // waits for something else, such as tasks that are stopping, and runs every few seconds.
+      if (
+        pending.length === pendingAtLastBackgroundFinishCheck &&
+        performance.now() - lastBackgroundFinishCheck < BACKGROUND_DELETE_CHECK_INTERVAL_MS
+      ) {
+        return undefined;
+      }
+      pendingAtLastBackgroundFinishCheck = pending.length;
       try {
         const leftToBackground = await canFinishDeleteInBackground(pending);
         return leftToBackground?.length ? leftToBackground : undefined;

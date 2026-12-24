@@ -6,7 +6,7 @@ import { toPythonPackageVersion } from '@utils/versioning';
 import { logInfo, logSuccess } from '@scripts/support/logging';
 import yargsParser from 'yargs-parser';
 import { parseReleaseChecksums, RELEASE_CHECKSUMS_FILE_NAME } from './release/checksums';
-import { EXPECTED_RELEASE_ARCHIVES } from './release/verify-candidate-assets';
+import { PUBLISHED_RELEASE_ARCHIVES } from './release/verify-candidate-assets';
 
 const run = async (cmd: string[], cwd: string) => {
   const child = Bun.spawn({ cmd, cwd, stdout: 'pipe', stderr: 'pipe' });
@@ -42,7 +42,7 @@ export const buildPypi = async ({
   }
   const checksums = await readFile(checksumsPath, 'utf8');
   const archives = [...parseReleaseChecksums(checksums).keys()].sort();
-  if (JSON.stringify(archives) !== JSON.stringify([...EXPECTED_RELEASE_ARCHIVES])) {
+  if (JSON.stringify(archives) !== JSON.stringify(PUBLISHED_RELEASE_ARCHIVES)) {
     throw new Error(`${checksumsPath} does not describe the exact supported archive set: ${archives.join(', ')}.`);
   }
   logInfo(`Building PyPI package stacktape ${pythonVersion} for release ${version}...`);

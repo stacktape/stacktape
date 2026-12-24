@@ -1778,11 +1778,6 @@
       "count": 3
     }
   },
-  "apps/cli/scripts/release/verify-candidate-assets.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/release/verify-external-tools.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
@@ -3488,7 +3483,7 @@
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/release-command.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 11
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
@@ -4469,7 +4464,7 @@
   },
   "apps/cli/src/domain/template-manager/service-lambda-created-resources.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 13
+      "count": 10
     },
     "complexity": {
       "count": 1
@@ -5209,7 +5204,7 @@
   },
   "apps/cli/tests/ministack/harness.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 5
+      "count": 4
     }
   },
   "apps/cli/tests/ministack/split-lambda-family.ts": {
@@ -6818,9 +6813,6 @@
     }
   },
   "packages/packaging/scripts/e2e-helpers.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
     }
@@ -7002,11 +6994,8 @@
     }
   },
   "packages/packaging/src/es/source-map-edits.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/packaging/src/fs/files.ts": {
@@ -7042,9 +7031,6 @@
     }
   },
   "packages/packaging/src/split-bundler/bundler.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 7
     },

@@ -382,6 +382,7 @@ describe('offline deploy loop against MiniStack', () => {
                 (result.changeSummary?.updates ?? 0) > 0,
                 'diff did not report the proposed configuration update'
               );
+              assert.equal(result.changeEvidence, 'aws-change-set', 'diff did not ask CloudFormation');
               assert.equal(
                 result.resourceChanges?.find(({ resourceName }) => resourceName === 'queue')?.action,
                 'update',

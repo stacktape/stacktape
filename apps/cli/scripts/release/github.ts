@@ -5,6 +5,7 @@ import { uploadReleaseAsset } from '@scripts/support/github-file-manipulation';
 import { logInfo, logSuccess } from '@scripts/support/logging';
 import { readdir, stat } from 'fs-extra';
 import { RELEASE_CHECKSUMS_FILE_NAME } from './checksums';
+import { isReleaseArchive } from './verify-candidate-assets';
 
 export const checkVersionDoesNotExist = async ({ version }: { version: string }) => {
   logInfo(`Checking if version ${version} already exists on GitHub...`);
@@ -39,7 +40,7 @@ export const uploadReleaseAssets = async ({ releaseId }: { uploadUrl: string; re
   for (const item of allItems) {
     const absolutePath = join(DIST_PACKAGE_FOLDER_PATH, item);
     const stats = await stat(absolutePath);
-    if (stats.isFile() && (item.endsWith('.tar.gz') || item.endsWith('.zip') || item === RELEASE_CHECKSUMS_FILE_NAME)) {
+    if (stats.isFile() && (isReleaseArchive(item) || item === RELEASE_CHECKSUMS_FILE_NAME)) {
       assetsToUpload.push(item);
     }
   }

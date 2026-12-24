@@ -9,7 +9,7 @@ import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { configManager } from '@domain-services/config-manager';
 import { askStageTypeForNetworkPlacement, prepareStageNetwork } from '@domain-services/shared-network';
 import { templateManager } from '@domain-services/template-manager';
-import { createNewResourcesThroughServiceLambda, finalizeTemplate } from '@domain-services/template-manager/finalize';
+import { finalizeTemplate, speedUpCreationOfNewResources } from '@domain-services/template-manager/finalize';
 import { type EndangeredResources, potentiallyPromptBeforeOperation } from '../_utils/common';
 import { createMissingSecrets, findMissingSecrets, planMissingSecrets } from '../_utils/secret-preflight';
 import { createMissingSsmParams, findMissingSsmParams, planMissingSsmParams } from '../_utils/ssm-param-preflight';
@@ -49,7 +49,7 @@ const previewTemplateDiff = async <T>({
       await calculatedStackOverviewManager.populateStackMetadata();
       await finalizeTemplate();
       // A deployed queue that the service Lambda created has its own resource type; without this it would look replaced.
-      createNewResourcesThroughServiceLambda();
+      speedUpCreationOfNewResources();
       cfTemplateDiff = templateManager.getOldTemplateDiff();
     } catch (error) {
       tuiManager.debug(

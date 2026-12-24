@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import stripAnsi from 'strip-ansi';
 import { x as extractTar } from 'tar';
-import { EXPECTED_RELEASE_ARCHIVES, verifyCandidateArchives } from './verify-candidate-assets';
+import { PUBLISHED_RELEASE_ARCHIVES, verifyCandidateArchives } from './verify-candidate-assets';
 import { parseReleaseChecksums, RELEASE_CHECKSUMS_FILE_NAME, verifyReleaseChecksum } from './checksums';
 import { toPythonPackageVersion } from '@utils/versioning';
 import { validateReleaseInput } from './validate-release-input';
@@ -166,7 +166,7 @@ export const verifyPublishedRelease = async ({
   const manifestPath = join(resolvedDirectory, RELEASE_CHECKSUMS_FILE_NAME);
   const manifest = parseReleaseChecksums(await readFile(manifestPath, 'utf8'));
   assert(
-    JSON.stringify([...manifest.keys()].sort()) === JSON.stringify([...EXPECTED_RELEASE_ARCHIVES]),
+    JSON.stringify([...manifest.keys()].sort()) === JSON.stringify(PUBLISHED_RELEASE_ARCHIVES),
     'Release checksum manifest does not describe the exact supported archive set.'
   );
 
@@ -174,7 +174,7 @@ export const verifyPublishedRelease = async ({
   try {
     const tarballPath = await findNpmTarball(resolvedDirectory);
     await assertTarballManifest(tarballPath, manifestPath, temporaryDirectory);
-    for (const fileName of EXPECTED_RELEASE_ARCHIVES) {
+    for (const fileName of PUBLISHED_RELEASE_ARCHIVES) {
       const downloadedPath = join(temporaryDirectory, fileName);
       await downloadWithRetry(
         `https://github.com/stacktape/stacktape/releases/download/${encodeURIComponent(version)}/${fileName}`,

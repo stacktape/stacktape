@@ -437,10 +437,11 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   // A new stack's deployment bucket and image repository are created directly, while the workloads build; the upload
   // waits for them. The stack is then created in one CloudFormation operation. When the deploy fails and leaves no
   // stack, they are deleted again.
-  const artifactStoreCreation = createsStack ? deploymentArtifacts.createArtifactStore() : undefined;
-  if (artifactStoreCreation !== undefined) {
-    // A build failure is the error to report; this one is reported where the upload waits for it.
-    artifactStoreCreation.catch(() => {});
+  const artifactStore = createsStack ? deploymentArtifacts.createArtifactStore() : undefined;
+  if (artifactStore) {
+    // A build failure is the error to report; these are reported where the deploy waits for them.
+    artifactStore.usable.catch(() => {});
+    artifactStore.completed.catch(() => {});
     application.registerCleanUpHook(async ({ success, interrupted, err }) => {
       if (success) return;
       // Not after Ctrl+C, which leaves the creation running, or when monitoring failed and the outcome is unknown.
@@ -620,7 +621,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     await ensureManagedEmailSenders();
     await ensureApiGatewayCloudWatchRole(template.getTemplate());
   }
-  await artifactStoreCreation;
+  await artifactStore?.usable;
 
   progress.setPhase('UPLOAD');
   // A deploy of an existing stack took the lock when it started, before it read the stack, and this shares it. A new
@@ -641,6 +642,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     await sharedLayerPublication?.settle();
     throw error;
   }
+  await artifactStore?.completed;
   // The new template names a settings revision; its record is in place before CloudFormation applies the template.
   if (!fastDeployPlan) await nameStageReleaseBeforeUpdate({ price });
   const sourceMapManifest = await recordSourceMapsBeforeSwitch(template.getTemplate());

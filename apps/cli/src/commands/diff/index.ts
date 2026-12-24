@@ -168,14 +168,27 @@ export const commandDiff = async () => {
     cfTemplateDiff
   });
 
-  const { templateUrl, deleteTemplate } = await deploymentArtifacts.uploadPreviewTemplate();
-  let changes: NonNullable<Awaited<ReturnType<typeof stack.getChangeSet>>['changes']>;
-  try {
-    await stack.validateTemplate({ templateUrl });
-    const changeSet = await stack.getChangeSet({ templateUrl, includePropertyValues: true });
-    changes = requireAwsField(changeSet.changes, 'Changes');
-  } finally {
-    await deleteTemplate();
+  // When nothing or only code changed, `deploy` does not go through CloudFormation, and the local comparison already
+  // shows everything. A change set would take 7 to 20 seconds. A stack that a failed deploy left behind may differ from
+  // its template, so AWS is asked about that one.
+  const needsChangeSet = Boolean(
+    stack.reasonToContinueFailedStack ??
+    stack.findChangedStackSetting() ??
+    deployedStackOverview.findReasonForFullDeployment({
+      cfTemplateDiff: template.getOldTemplateDiff(),
+      builtImageRepositoryUrl: deploymentArtifacts.repositoryUrl
+    })
+  );
+  let changes: NonNullable<Awaited<ReturnType<typeof stack.getChangeSet>>['changes']> = [];
+  if (needsChangeSet) {
+    const { templateUrl, deleteTemplate } = await deploymentArtifacts.uploadPreviewTemplate();
+    try {
+      await stack.validateTemplate({ templateUrl });
+      const changeSet = await stack.getChangeSet({ templateUrl, includePropertyValues: true });
+      changes = requireAwsField(changeSet.changes, 'Changes');
+    } finally {
+      await deleteTemplate();
+    }
   }
   const resourceChanges = buildPreviewResourceChanges({
     calculatedStackInfoMap: calculatedStackOverview.stackInfoMap,
@@ -193,7 +206,7 @@ export const commandDiff = async () => {
       stackName: stackContext.stackName
     },
     action: 'update',
-    changeEvidence: 'aws-change-set',
+    changeEvidence: needsChangeSet ? 'aws-change-set' : 'local-template-diff',
     deploymentVersion: stack.nextVersion,
     stackId: stack.existingStackDetails?.StackId,
     previousDeploymentVersion: stack.lastVersion ?? undefined,
