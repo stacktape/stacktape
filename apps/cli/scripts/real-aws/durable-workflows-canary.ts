@@ -541,9 +541,13 @@ const readRun = (clients: Clients, arn: string) =>
 const waitForCallback = async (clients: Clients, arn: string, name: string, deadlineMs: number) => {
   const startedAt = Date.now();
   for (;;) {
-    const { Events } = await clients.lambda.send(
-      new GetDurableExecutionHistoryCommand({ DurableExecutionArn: arn, MaxItems: 100 })
-    );
+    // Lambda does not know a run for a moment after it was started.
+    const { Events } = await clients.lambda
+      .send(new GetDurableExecutionHistoryCommand({ DurableExecutionArn: arn, MaxItems: 100 }))
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'ResourceNotFoundException') return { Events: undefined };
+        throw error;
+      });
     const callbackId = Events?.find(({ EventType, Name }) => EventType === 'CallbackStarted' && Name === name)
       ?.CallbackStartedDetails?.CallbackId;
     if (callbackId) return callbackId;
