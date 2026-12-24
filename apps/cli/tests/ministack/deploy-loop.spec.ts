@@ -528,6 +528,7 @@ describe('failed deployment artifacts', () => {
         await expect(
           performFullDeploy({
             deploymentArtifacts: deploymentArtifactManager,
+            lock: { confirmIfStale: async () => {}, isHeld: () => true },
             stack: {
               rollsBackOnFailure: true,
               getTemplateBeforeReplacing: () => undefined,
@@ -592,6 +593,7 @@ test('repairing UPDATE_FAILED removes abandoned attempts while retaining the dep
     await deploymentArtifactManager.loadPreviousBucketObjects(bucket, 'update');
     await performFullDeploy({
       deploymentArtifacts: deploymentArtifactManager,
+      lock: { confirmIfStale: async () => {}, isHeld: () => true },
       stack: {
         rollsBackOnFailure: false,
         getTemplateBeforeReplacing: () => undefined,

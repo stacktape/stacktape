@@ -720,10 +720,13 @@ class DeploymentArtifactManager {
           .sort(({ version: v1 }, { version: v2 }) => v2.localeCompare(v1))
           .find(({ digest: existingArtifactDigest }) => existingArtifactDigest === digest)?.s3Key
       : undefined;
+    const releaseS3Key = buildLambdaS3Key(name, stackManager.nextVersion, digest);
     // Reusing a stored object the template already references would change nothing, so it is copied instead when the
-    // function runs other code (see `shouldRedeployStoredFunctionCode`).
+    // function runs other code (see `shouldRedeployStoredFunctionCode`). A deployment that stopped after its uploads
+    // left the object under this release's key already: it is used from there, as S3 refuses to copy it to itself.
     if (
       storedS3Key &&
+      storedS3Key !== releaseS3Key &&
       shouldRedeployStoredFunctionCode({
         devStack: globalStateManager.command === 'dev',
         inDevSession: !configManager.devSkippedFunctionNames.has(name),
@@ -734,7 +737,7 @@ class DeploymentArtifactManager {
         artifactName: name,
         artifactPath: null,
         digest,
-        s3Key: buildLambdaS3Key(name, stackManager.nextVersion, digest),
+        s3Key: releaseS3Key,
         alreadyUploaded: false,
         copyFromS3Key: storedS3Key
       };
@@ -751,7 +754,7 @@ class DeploymentArtifactManager {
       artifactName: name,
       artifactPath,
       digest,
-      s3Key: skipped && storedS3Key ? storedS3Key : buildLambdaS3Key(name, stackManager.nextVersion, digest),
+      s3Key: skipped && storedS3Key ? storedS3Key : releaseS3Key,
       alreadyUploaded: skipped
     };
   };
@@ -1060,8 +1063,11 @@ class DeploymentArtifactManager {
       upload.succeed({ message: 'Content uploaded' });
     });
 
-  // this is ran when the stack is rolled back
-  deleteArtifactsRollbackedDeploy = async () => {
+  /**
+   * Runs when CloudFormation rolled the stack back. `lock` is the stack's lock, when the command holds it. A deploy that
+   * took it over uses the same version, and can reuse the files this one uploaded.
+   */
+  deleteArtifactsRollbackedDeploy = async ({ lock }: { lock?: StackLockGuard } = {}) => {
     // we are deleting all artifacts of specific version:
     // 1. all objects/images/templates which were uploaded during this attempt
     // 2. all previous objects/images which are in the same version as the stack version for current (failed) attempt
@@ -1070,21 +1076,37 @@ class DeploymentArtifactManager {
       kind: 'DELETE_OBSOLETE_ARTIFACTS',
       title: 'Deleting obsolete artifacts'
     });
-    await Promise.all([
-      this.deleteImagesFromEcrRepo(
-        [
-          ...this.successfullyUploadedImages.map((image) => image.tag),
-          ...this.previousImages
-            .filter(({ version }) => version === stackManager.nextVersion)
-            .flatMap(({ tag }) => (tag ? [tag] : []))
-        ],
-        this.previousImages.filter(({ tag }) => !tag).map(({ dockerDigest }) => dockerDigest)
-      ),
-      this.deleteObjectsFromDeploymentBucket([
-        ...this.successfullyCreatedObjects.map((obj) => obj.s3Key),
-        ...this.previousObjects.filter(({ version }) => version === stackManager.nextVersion).map(({ s3Key }) => s3Key)
-      ])
-    ]);
+    const beforeBatch = lock?.confirmIfStale;
+    try {
+      await Promise.all([
+        this.deleteImagesFromEcrRepo(
+          [
+            ...this.successfullyUploadedImages.map((image) => image.tag),
+            ...this.previousImages
+              .filter(({ version }) => version === stackManager.nextVersion)
+              .flatMap(({ tag }) => (tag ? [tag] : []))
+          ],
+          this.previousImages.filter(({ tag }) => !tag).map(({ dockerDigest }) => dockerDigest),
+          { beforeBatch }
+        ),
+        this.deleteObjectsFromDeploymentBucket(
+          [
+            ...this.successfullyCreatedObjects.map((obj) => obj.s3Key),
+            ...this.previousObjects
+              .filter(({ version }) => version === stackManager.nextVersion)
+              .map(({ s3Key }) => s3Key)
+          ],
+          { beforeBatch }
+        )
+      ]);
+    } catch (error) {
+      if (!lock || lock.isHeld()) throw error;
+      deleteObsoleteArtifactsActivity.warn({ message: 'Obsolete artifacts kept' });
+      tuiManager.warn(
+        'Another operation may have taken over this stack, so the files and container images of this failed deploy were not cleaned up.'
+      );
+      return;
+    }
     deleteObsoleteArtifactsActivity.succeed({ message: 'Obsolete artifacts deleted' });
   };
 
@@ -1802,9 +1824,13 @@ class DeploymentArtifactManager {
 
   #ecrLogin: { startedAt: number; login: Promise<void> } | undefined;
 
-  deleteImagesFromEcrRepo = (imageTags: string[], imageDigests: string[]) => {
+  deleteImagesFromEcrRepo = (
+    imageTags: string[],
+    imageDigests: string[],
+    options: { beforeBatch?: () => Promise<void> } = {}
+  ) => {
     if (imageDigests.length || imageTags.length) {
-      return awsSdkManager.ecr.deleteImages(this.repositoryName, imageTags, imageDigests);
+      return awsSdkManager.ecr.deleteImages(this.repositoryName, imageTags, imageDigests, options);
     }
   };
 
@@ -1855,12 +1881,16 @@ class DeploymentArtifactManager {
     return { s3Key };
   };
 
-  deleteObjectsFromDeploymentBucket = async (objectKeys: string[]) => {
+  deleteObjectsFromDeploymentBucket = async (
+    objectKeys: string[],
+    options: { beforeBatch?: () => Promise<void> } = {}
+  ) => {
     if (objectKeys.length) {
       try {
         return await awsSdkManager.s3.deleteObjects(
           this.deploymentBucketName,
-          objectKeys.map((objKey) => ({ Key: objKey }))
+          objectKeys.map((objKey) => ({ Key: objKey })),
+          options
         );
       } catch (err) {
         throw new ExpectedError(
