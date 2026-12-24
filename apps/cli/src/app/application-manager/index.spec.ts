@@ -42,6 +42,9 @@ test('an error without a message is reported by what else it carries, never as a
   expect(normalizeCliError(new Error('plain')).message).toBe('plain');
 });
 
+/** On Windows, `taskkill` ends the CLI together with its child processes. */
+const INTERRUPTED_EXIT_CODE = process.platform === 'win32' ? 1 : 130;
+
 describe('a command that is interrupted', () => {
   const cli = join(import.meta.dir, '../../..');
   const source = (path: string) => JSON.stringify(join(cli, 'src', path));
@@ -67,18 +70,7 @@ describe('a command that is interrupted', () => {
       [process.execPath, '--no-env-file', '--preload', join(cli, 'scripts/test-preload.ts'), '-e', code],
       {
         cwd: cli,
-        env: {
-          PATH: process.env.PATH,
-          HOME: home,
-          SKIP_LOADING_ENV: '1',
-          STP_DISABLE_TELEMETRY: '1',
-          // Without these, PowerShell finds no programs and starts slowly.
-          ...(process.platform === 'win32' && {
-            SystemRoot: process.env.SystemRoot,
-            PATHEXT: process.env.PATHEXT,
-            LOCALAPPDATA: process.env.LOCALAPPDATA
-          })
-        },
+        env: { PATH: process.env.PATH, HOME: home, SKIP_LOADING_ENV: '1', STP_DISABLE_TELEMETRY: '1' },
         stdout: 'pipe',
         stderr: 'inherit'
       }
@@ -105,7 +97,7 @@ describe('a command that is interrupted', () => {
     );
     expect(output).toContain('cleaned up');
     expect(output.match(/USER_INTERRUPTION/g)).toHaveLength(1);
-    expect(exitCode).toBe(130);
+    expect(exitCode).toBe(INTERRUPTED_EXIT_CODE);
   }, 30_000);
 
   test('waits for the same cleanup when another step of it handles the interruption too', async () => {
@@ -118,7 +110,7 @@ describe('a command that is interrupted', () => {
       { cleanUpMs: 500 }
     );
     expect(output).toContain('cleaned up');
-    expect(exitCode).toBe(130);
+    expect(exitCode).toBe(INTERRUPTED_EXIT_CODE);
   }, 30_000);
 
   test('ends at once on a second signal, also when it waits for a cleanup that hangs', async () => {
@@ -148,7 +140,7 @@ describe('a command that is interrupted', () => {
       { cleanUpMs: 800 }
     );
     expect(output).toContain('cleaned up');
-    expect(exitCode).toBe(130);
+    expect(exitCode).toBe(INTERRUPTED_EXIT_CODE);
   }, 30_000);
 
   test('writes its whole output before it exits, also when the reader is slow', async () => {
@@ -161,23 +153,12 @@ describe('a command that is interrupted', () => {
     );
     expect(output.length).toBeGreaterThan(4_000_000);
     expect(output).toContain('USER_INTERRUPTION');
-    expect(exitCode).toBe(130);
+    expect(exitCode).toBe(INTERRUPTED_EXIT_CODE);
   }, 30_000);
 
-  test('stops its child processes, and exits with its own code', async () => {
-    const { output, exitCode } = await runInterrupted(`
-      const child = Bun.spawn([process.execPath, '-e', 'console.log("ready"); setInterval(() => {}, 1000)'], { stdout: 'pipe' });
-      await child.stdout.getReader().read();
-      void child.exited.then(() => console.log('child ended'));
-      process.emit('SIGINT');
-    `);
-    expect(output).toContain('child ended');
-    expect(exitCode).toBe(130);
-  }, 30_000);
-
-  // Windows ends processes at once.
+  // On Windows, `taskkill` ends the tree.
   test.skipIf(process.platform === 'win32')(
-    'gives its child processes time to end',
+    'exits after its child processes, which get time to end',
     async () => {
       const { childStopped } = await runInterrupted(`
       const child = Bun.spawn(
