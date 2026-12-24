@@ -1,6 +1,6 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type { CdnCachingOptions, CdnForwardingOptions, CdnRouteRewrite } from '@stacktape/config/cdn';
-import { beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 import {
   ApplicationLoadBalancer,
@@ -16,7 +16,8 @@ import {
   JsBundleLambdaPackaging,
   defineConfig
 } from '@stacktape/config-authoring';
-import { recordAt } from '../../scripts/support/json-path';
+import { tuiManager } from '@application-services/tui-manager';
+import { at, recordAt } from '../../scripts/support/json-path';
 import { synthesizeFixture } from './synthesis-fixture';
 
 /**
@@ -463,5 +464,135 @@ describe('the policies of a CDN', () => {
         ...Object.values(templates).flatMap(({ policies }) => Object.keys(policies).map(({ length }) => length))
       );
     expect(longest(current)).toBeLessThanOrEqual(longest(of430));
+  });
+});
+
+const cachePolicyOf = (template: CloudFormationTemplate, route: string) => {
+  const { CachePolicyId } = behaviorOf(template, route);
+  return recordAt(template.Resources[(CachePolicyId as { Ref: string }).Ref], 'Properties', 'CachePolicyConfig');
+};
+
+const behaviorOf = (template: CloudFormationTemplate, path: string) => {
+  const behavior = behaviorsOf(template).find(({ route }) => route === path || route.endsWith(` ${path}`));
+  if (!behavior) throw new Error(`No CDN route ${path}.`);
+  return behavior;
+};
+
+const keyHeadersOf = (template: CloudFormationTemplate, route: string) =>
+  at(cachePolicyOf(template, route), 'ParametersInCacheKeyAndForwardedToOrigin', 'HeadersConfig');
+
+describe('a list of headers for the cache key is applied when it is the only option', () => {
+  const synthesizeList = (cachingOptions: CdnCachingOptions) =>
+    synthesize(() => {
+      const files = new Bucket({});
+      const handler = newFunction();
+      return {
+        files,
+        handler,
+        balancer: newApplicationLoadBalancerWithCdn({ cdn: { enabled: true, cachingOptions } }),
+        api: newHttpApiGatewayWithCdn({
+          cdn: {
+            enabled: true,
+            routeRewrites: [
+              { path: '/files/*', routeTo: new CdnBucketRoute({ bucketName: files }), cachingOptions },
+              { path: '/api/*', cachingOptions },
+              { path: '/function/*', routeTo: new CdnLambdaFunctionRoute({ functionName: handler }), cachingOptions },
+              { path: '/custom/*', routeTo: new CdnCustomDomainRoute({ domainName: 'example.com' }), cachingOptions }
+            ]
+          }
+        })
+      };
+    });
+  const dynamicRoutes = ['BalancerCdnDistribution0 (default)', '/api/*', '/function/*', '/custom/*'];
+  const listOf = (...whitelist: string[]): CdnCachingOptions => ({ cacheKeyParameters: { headers: { whitelist } } });
+
+  test('dynamic routes keep `Authorization` next to it, and only the headers differ from the default policy', async () => {
+    const template = await synthesizeList(listOf('accept-language', 'x-tenant'));
+    for (const route of dynamicRoutes) {
+      expect(cachePolicyOf(template, route)).toMatchObject({
+        DefaultTTL: 0,
+        MinTTL: 0,
+        MaxTTL: 31536000,
+        ParametersInCacheKeyAndForwardedToOrigin: {
+          CookiesConfig: { CookieBehavior: 'none' },
+          EnableAcceptEncodingBrotli: true,
+          EnableAcceptEncodingGzip: true,
+          HeadersConfig: { HeaderBehavior: 'whitelist', Headers: ['Authorization', 'accept-language', 'x-tenant'] },
+          QueryStringsConfig: { QueryStringBehavior: 'all' }
+        }
+      });
+    }
+    // The bucket has always had the list as written, now under its own name.
+    expect(keyHeadersOf(template, '/files/*')).toEqual({
+      HeaderBehavior: 'whitelist',
+      Headers: ['accept-language', 'x-tenant']
+    });
+  });
+
+  test('`Authorization` is in the key once, and `Accept-Encoding` only when CloudFront accepts it', async () => {
+    expect(keyHeadersOf(await synthesizeList(listOf('authorization', 'Accept-Encoding', 'rsc')), '/api/*')).toEqual({
+      HeaderBehavior: 'whitelist',
+      Headers: ['Authorization', 'rsc']
+    });
+    expect(
+      keyHeadersOf(await synthesizeList({ ...listOf('Accept-Encoding'), disableCompression: true }), '/api/*')
+    ).toEqual({ HeaderBehavior: 'whitelist', Headers: ['Authorization', 'Accept-Encoding'] });
+  });
+
+  test.each([[['AUTHORIZATION']], [['accept-encoding']], [[]]])(
+    '%j adds nothing, so the default policy stays',
+    async (headers) => {
+      const template = await synthesize(() => ({
+        api: newHttpApiGatewayWithCdn({
+          cdn: { enabled: true, cachingOptions: { cacheKeyParameters: { headers: { whitelist: headers } } } }
+        })
+      }));
+      expect(behaviorOf(template, '(default)').CachePolicyId).toEqual({ Ref: 'StpCdnDefDynamicCachePolicy' });
+    }
+  );
+
+  test('more than the 10 headers CloudFront allows give a warning, with `Authorization` counted', async () => {
+    const warn = spyOn(tuiManager, 'warn').mockImplementation(() => {});
+    const warningsFor = async (count: number) => {
+      warn.mockClear();
+      const headers = Array.from({ length: count }, (_, index) => `x-header-${index}`);
+      await synthesize(() => ({
+        api: newHttpApiGatewayWithCdn({ cdn: { enabled: true, cachingOptions: listOf(...headers) } })
+      }));
+      return warn.mock.calls.map(([message]) => message).filter((message) => message.includes('CDN cache key'));
+    };
+    try {
+      expect(await warningsFor(9)).toEqual([]);
+      expect(await warningsFor(10)).toEqual([expect.stringContaining('has 11 headers')]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('`Host` is refused for HTTP APIs and functions, which reject the domain of the CDN', async () => {
+    const withHost = (resource: (cdn: object) => unknown) =>
+      synthesize(() => ({ target: resource({ enabled: true, cachingOptions: listOf('Host') }) }));
+    for (const resource of [(cdn: object) => newHttpApiGatewayWithCdn({ cdn }), newFunction]) {
+      const error = await withHost(resource).catch((caught: Error) => caught);
+      expect((error as Error).message).toContain('Remove `Host` from the list');
+    }
+    const template = await withHost((cdn) => newApplicationLoadBalancerWithCdn({ cdn }));
+    expect(keyHeadersOf(template, '(default)')).toMatchObject({ Headers: ['Authorization', 'Host'] });
+  });
+
+  test("a list the customer sets for a Next.js web is applied, and Stacktape's own list stays unused", async () => {
+    const template = await synthesize(() => ({
+      web: new NextjsWeb({
+        appDirectory: './web',
+        cdn: { pathCachingOverrides: [{ path: 'shop/*', cachingOptions: listOf('x-tenant') }] }
+      })
+    }));
+    expect(keyHeadersOf(template, 'shop/*')).toEqual({
+      HeaderBehavior: 'whitelist',
+      Headers: ['Authorization', 'x-tenant']
+    });
+    for (const route of ['(default)', 'api/*', '_next/data/*']) {
+      expect(behaviorOf(template, route).CachePolicyId).toEqual({ Ref: 'StpCdnDefDynamicCachePolicy' });
+    }
   });
 });

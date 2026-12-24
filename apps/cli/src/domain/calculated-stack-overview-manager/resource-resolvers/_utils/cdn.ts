@@ -23,6 +23,7 @@ import type {
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, join, ref, select, split } from '@stacktape/cloudformation/intrinsics';
+import { tuiManager } from '@application-services/tui-manager';
 import type { Entries } from '@utils/type-helpers';
 import type { StpResolvedLoadBalancerReference } from '@domain-services/config-manager/resolved-types/application-load-balancers';
 import type {
@@ -33,7 +34,11 @@ import type {
 } from '@domain-services/config-manager/resolved-types/resources';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
-import { bucketNeedsOriginRequestLambda, readCdnSelector } from '@domain-services/config-manager/utils/cdn';
+import {
+  NEXTJS_SERVER_CACHE_KEY_HEADERS,
+  bucketNeedsOriginRequestLambda,
+  readCdnSelector
+} from '@domain-services/config-manager/utils/cdn';
 import { resolveReferenceToApplicationLoadBalancer } from '@domain-services/config-manager/utils/application-load-balancers';
 import { resolveReferenceToBucket } from '@domain-services/config-manager/utils/buckets';
 import { resolveReferenceToEdgeLambdaFunction } from '@domain-services/config-manager/utils/edge-functions';
@@ -106,6 +111,7 @@ export const getCloudfrontDefaultDynamicCachePolicyResource = (stackName: string
   });
 
 export const getCloudfrontCustomizedCachePolicyResource = (props: CustomCachePolicyProps) => {
+  if (isHeaderListTheOnlyDifference(props)) validateNewlyAppliedHeaderList(props);
   const { ParametersInCacheKeyAndForwardedToOrigin, ...times } = getCustomizedCachePolicyContent(props);
   return cfnResource('AWS::CloudFront::CachePolicy', {
     CachePolicyConfig: {
@@ -171,9 +177,11 @@ const getCustomizedCachePolicyContent = ({
         : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.CookiesConfig,
       EnableAcceptEncodingGzip: !cachingOptions.disableCompression,
       EnableAcceptEncodingBrotli: !cachingOptions.disableCompression,
-      HeadersConfig: cachingOptions?.cacheKeyParameters?.headers
-        ? formatCacheHeadersConfig(cachingOptions?.cacheKeyParameters?.headers, stpResourceName)
-        : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.HeadersConfig,
+      HeadersConfig: isHeaderListTheOnlyDifference({ cachingOptions, originType, stackName })
+        ? { HeaderBehavior: 'whitelist', Headers: ['Authorization', ...getHeadersToAddToCacheKey(cachingOptions)] }
+        : cachingOptions?.cacheKeyParameters?.headers
+          ? formatCacheHeadersConfig(cachingOptions?.cacheKeyParameters?.headers, stpResourceName)
+          : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.HeadersConfig,
       QueryStringsConfig: cachingOptions?.cacheKeyParameters?.queryString
         ? formatCacheQueryStringConfig(cachingOptions?.cacheKeyParameters?.queryString, stpResourceName)
         : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.QueryStringsConfig
@@ -181,7 +189,11 @@ const getCustomizedCachePolicyContent = ({
   };
 };
 
-export const isCustomCachePolicyNeeded = ({
+export const isCustomCachePolicyNeeded = (props: Omit<CustomCachePolicyProps, 'stpResourceName'>) =>
+  differsFromDefaultCachePolicy(props) || isHeaderListTheOnlyDifference(props);
+
+/** Compares only the kind of each selector, so a list of headers looks the same as the default list. */
+const differsFromDefaultCachePolicy = ({
   cachingOptions,
   originType,
   stackName
@@ -210,6 +222,56 @@ export const isCustomCachePolicyNeeded = ({
 };
 
 /**
+ * Whether a list of headers for the cache key is all that differs from the default policy of a dynamic origin.
+ *
+ * Until 4.3.0 such a list was ignored. `Authorization` stays in the key next to it, because the route has had it so far
+ * and the origin receives it: without it, one user could get a response that was cached for another. A list next to
+ * another option that needs its own policy, such as a TTL, always replaced the default list, and still does.
+ */
+const isHeaderListTheOnlyDifference = ({
+  cachingOptions,
+  originType,
+  stackName
+}: Omit<CustomCachePolicyProps, 'stpResourceName'>) =>
+  originType !== 'bucket' &&
+  !cachingOptions.cachePolicyId &&
+  !differsFromDefaultCachePolicy({ cachingOptions, originType, stackName }) &&
+  getHeadersToAddToCacheKey(cachingOptions).length > 0;
+
+/** The customer's headers that the default cache key of a dynamic origin does not have yet. */
+const getHeadersToAddToCacheKey = ({ cacheKeyParameters, disableCompression }: CdnCachingOptions) => {
+  const headers = cacheKeyParameters?.headers?.whitelist ?? [];
+  // Sites on 4.3.0 run without these headers in the key; changing that is a decision of its own.
+  if (objectHash(headers) === objectHash(NEXTJS_SERVER_CACHE_KEY_HEADERS)) return [];
+  // With compression CloudFront has `Accept-Encoding` in the key already, and rejects it in the list.
+  const alreadyInKey = ['authorization', ...(disableCompression ? [] : ['accept-encoding'])];
+  return headers.filter((header) => !alreadyInKey.includes(header.toLowerCase()));
+};
+
+/** 4.3.0 deployed these lists without applying them, so say what would go wrong before the deployment starts. */
+const validateNewlyAppliedHeaderList = ({
+  cachingOptions,
+  originType,
+  stpResourceName
+}: Omit<CustomCachePolicyProps, 'stackName'>) => {
+  const headers = getHeadersToAddToCacheKey(cachingOptions);
+  if (
+    (originType === 'http-api-gateway' || originType === 'function') &&
+    headers.some((header) => header.toLowerCase() === 'host')
+  ) {
+    throw new ExpectedError(
+      'CONFIG_VALIDATION',
+      `Error in ${stpResourceName}: cacheKeyParameters.headers lists \`Host\`. CloudFront also sends the headers of the cache key to the origin, and an HTTP API or a Lambda function rejects requests with the domain of the CDN in \`Host\`. Remove \`Host\` from the list.`
+    );
+  }
+  if (headers.length > 9) {
+    tuiManager.warn(
+      `${stpResourceName}: the CDN cache key has ${headers.length + 1} headers, including \`Authorization\`, which Stacktape always adds to this list. CloudFront allows 10 unless AWS raised the quota of your account, so the deployment can fail.`
+    );
+  }
+};
+
+/**
  * The part of a policy's logical ID and name that says what is in it.
  *
  * CloudFormation changes a policy in place before it updates the distribution. So an ID must never change its meaning:
@@ -217,9 +279,10 @@ export const isCustomCachePolicyNeeded = ({
  * until the distribution is updated. 4.3.0 named every policy by the customer's options alone. Those names stay for the
  * dynamic origins (an API, function, load balancer or custom origin), whose content follows from the options; an SSR
  * web adds the same header to all of its own. A bucket has other defaults, so its policies are named by their content.
+ * So are those for a list of headers alone, which 4.3.0 ignored.
  */
 export const getCachePolicyHash = (props: CustomCachePolicyProps) =>
-  props.originType === 'bucket'
+  props.originType === 'bucket' || isHeaderListTheOnlyDifference(props)
     ? getPolicyContentHash(getCustomizedCachePolicyContent(props))
     : shortHash(objectHash(props.cachingOptions));
 

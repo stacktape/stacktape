@@ -9253,7 +9253,7 @@
         "name": "whitelist",
         "required": true,
         "shortDescription": "<p> Only the listed headers are included in the cache key.</p>",
-        "longDescription": "",
+        "longDescription": "<p>If this list is the only caching option on a route to an API, function, load balancer or custom origin, Stacktape\nadds <code>Authorization</code> to it, so that users with different credentials never share a cached response.</p>",
         "typeInfo": {
           "kind": "array",
           "itemType": {
@@ -9529,7 +9529,7 @@
                   "name": "whitelist",
                   "required": true,
                   "shortDescription": "<p> Only the listed headers are included in the cache key.</p>",
-                  "longDescription": "",
+                  "longDescription": "<p>If this list is the only caching option on a route to an API, function, load balancer or custom origin, Stacktape\nadds <code>Authorization</code> to it, so that users with different credentials never share a cached response.</p>",
                   "typeInfo": {
                     "kind": "array",
                     "itemType": {
