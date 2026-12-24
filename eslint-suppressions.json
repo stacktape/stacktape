@@ -1781,11 +1781,6 @@
       "count": 3
     }
   },
-  "apps/cli/scripts/release/verify-candidate-assets.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/release/verify-external-tools.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as tar from 'tar';
 import { generateReleaseChecksums } from '../checksums';
-import { EXPECTED_RELEASE_ARCHIVES } from '../verify-candidate-assets';
+import { PUBLISHED_RELEASE_ARCHIVES, toZstdArchiveName } from '../verify-candidate-assets';
 
 const PYTHON = Bun.which('python3') || Bun.which('python');
 const ARCHIVE_NAME =
@@ -16,6 +16,7 @@ const ARCHIVE_NAME =
     : process.arch === 'arm64'
       ? 'linux-arm.tar.gz'
       : 'linux.tar.gz';
+const ZSTD_ARCHIVE_NAME = toZstdArchiveName(ARCHIVE_NAME);
 const HELPER_LAMBDAS = [
   'stacktapeServiceLambda',
   'cdnOriginRequestLambda',
@@ -100,7 +101,10 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
       }
       const releaseDir = join(root, 'release');
       await mkdir(releaseDir);
-      await tar.c({ file: join(releaseDir, ARCHIVE_NAME), gzip: true, cwd: payload }, ['stacktape', 'helper-lambdas']);
+      // Python 3.14 and later takes the zstd archive.
+      const contents = ['stacktape', 'helper-lambdas'];
+      await tar.c({ file: join(releaseDir, ARCHIVE_NAME), gzip: true, cwd: payload }, contents);
+      await tar.c({ file: join(releaseDir, ZSTD_ARCHIVE_NAME), zstd: true, cwd: payload }, contents);
       await generateReleaseChecksums({ directory: releaseDir });
       const manifest = await readFile(join(releaseDir, 'SHA256SUMS'), 'utf8');
 
@@ -121,7 +125,7 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
 
       for (const invalid of [
         undefined,
-        `${'0'.repeat(64)}  ${ARCHIVE_NAME}\n`,
+        `${'0'.repeat(64)}  ${ARCHIVE_NAME}\n${'0'.repeat(64)}  ${ZSTD_ARCHIVE_NAME}\n`,
         'malformed checksum\n',
         manifest + manifest
       ]) {
@@ -151,6 +155,17 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
       const repaired = await run();
       expect(repaired.exitCode, repaired.stderr).toBe(0);
       expect(downloads).toBe(2);
+
+      // A zstd archive that matches its checksum but can't be unpacked here is replaced by the gzip one.
+      await writeFile(join(releaseDir, ZSTD_ARCHIVE_NAME), 'not zstd');
+      await generateReleaseChecksums({ directory: releaseDir });
+      await writeFile(manifestPath, await readFile(join(releaseDir, 'SHA256SUMS')));
+      await rm(join(installDir, 'helper-lambdas'), { recursive: true });
+      const code = '_launcher.CAN_UNPACK_ZSTD = True\n_launcher.main()';
+      const recovered = await launch({ packageRoot, home, releasesUrl, code });
+      expect(recovered.exitCode, recovered.stderr).toBe(0);
+      expect(recovered.stdout).toBe(`Stacktape version: ${version}.\n`);
+      expect(downloads).toBe(4);
 
       // Concurrent runs repairing the same broken directory all start the CLI, and none deletes another's install.
       await rm(join(installDir, 'helper-lambdas'), { recursive: true });
@@ -204,7 +219,10 @@ test.skipIf(!PYTHON)(
 import json
 selected = []
 for host in json.loads(${JSON.stringify(JSON.stringify(hosts))}):
-    selected.append(_launcher.ARCHIVES[_launcher.detect_platform_key(host["system"], host["machine"], host["musl"])])
+    for can_unpack_zstd in (False, True):
+        _launcher.CAN_UNPACK_ZSTD = can_unpack_zstd
+        platform_key = _launcher.detect_platform_key(host["system"], host["machine"], host["musl"])
+        selected.append(_launcher.archive_name_for(platform_key))
 errors = []
 for host in json.loads(${JSON.stringify(JSON.stringify(unsupported))}):
     try:
@@ -217,10 +235,10 @@ print(json.dumps({"selected": selected, "errors": errors}))
       });
       expect(result.exitCode, result.stderr).toBe(0);
       const { selected, errors } = JSON.parse(result.stdout) as { selected: string[]; errors: (string | null)[] };
-      expect(selected).toEqual(hosts.map(({ archive }) => archive));
+      expect(selected).toEqual(hosts.flatMap(({ archive }) => [archive, toZstdArchiveName(archive)]));
       for (const error of errors) expect(error).toContain("isn't supported");
       // Every host maps to a published archive, and every published archive has a host.
-      expect(hosts.map(({ archive }) => archive).sort()).toEqual([...EXPECTED_RELEASE_ARCHIVES]);
+      expect(selected.toSorted()).toEqual(PUBLISHED_RELEASE_ARCHIVES);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

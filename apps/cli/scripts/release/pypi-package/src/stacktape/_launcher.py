@@ -27,6 +27,14 @@ from typing import Dict, Iterator, List, Optional
 
 from ._release import RELEASE_VERSION
 
+try:
+    # Python 3.14 and later decompress zstd.
+    import compression.zstd  # noqa: F401
+
+    CAN_UNPACK_ZSTD = True
+except ImportError:
+    CAN_UNPACK_ZSTD = False
+
 RELEASES_URL = "https://github.com/stacktape/stacktape/releases/download"
 CHECKSUMS_FILE_NAME = "SHA256SUMS"
 INSTALL_MARKER_FILE_NAME = ".stacktape-install.json"
@@ -57,6 +65,16 @@ STALE_LOCK_SECONDS = 120
 
 class LauncherError(Exception):
     pass
+
+
+class UnpackError(LauncherError):
+    pass
+
+
+def archive_name_for(platform_key: str) -> str:
+    """Every release also publishes the same files compressed with zstd, about a fifth smaller."""
+    archive_name = ARCHIVES[platform_key]
+    return f"{archive_name.split('.', 1)[0]}.tar.zst" if CAN_UNPACK_ZSTD else archive_name
 
 
 def info(message: str) -> None:
@@ -178,7 +196,7 @@ def extract(archive_path: Path, destination: Path) -> None:
         with zipfile.ZipFile(archive_path) as archive:
             archive.extractall(destination)
         return
-    with tarfile.open(archive_path, "r:gz") as archive:
+    with tarfile.open(archive_path, "r:zst" if archive_path.name.endswith(".zst") else "r:gz") as archive:
         if hasattr(tarfile, "data_filter"):
             archive.extractall(destination, filter="data")
             return
@@ -226,21 +244,37 @@ def install_directory(platform_key: str) -> Path:
     return Path.home() / ".stacktape" / "pypi" / RELEASE_VERSION / platform_key
 
 
-def install(directory: Path, platform_key: str) -> None:
-    archive_name = ARCHIVES[platform_key]
+def install_archive(archive_name: str, destination: Path) -> None:
+    """Downloads a release archive, checks it and unpacks it into `destination`."""
     checksum = expected_checksum(archive_name)
+    archive_path = destination / f".download-{archive_name}"
+    actual = download(f"{RELEASES_URL}/{RELEASE_VERSION}/{archive_name}", archive_path)
+    if actual != checksum:
+        raise LauncherError(f"{archive_name} didn't match its checksum, so nothing was installed. Run the command again.")
+    try:
+        extract(archive_path, destination)
+    except Exception as error:
+        raise UnpackError(f"Couldn't unpack {archive_name} ({error}).") from error
+    finally:
+        archive_path.unlink()
+
+
+def install(directory: Path, platform_key: str) -> None:
+    archive_name = archive_name_for(platform_key)
     directory.parent.mkdir(parents=True, exist_ok=True)
     # Unpack beside the final directory and rename it into place, so a concurrent or interrupted run never sees a
     # half-installed release.
     staging = Path(tempfile.mkdtemp(prefix=f".{RELEASE_VERSION}-", dir=directory.parent))
     try:
         info(f"Installing Stacktape CLI {RELEASE_VERSION} for {platform_key}...")
-        archive_path = staging / f".download-{archive_name}"
-        actual = download(f"{RELEASES_URL}/{RELEASE_VERSION}/{archive_name}", archive_path)
-        if actual != checksum:
-            raise LauncherError(f"{archive_name} didn't match its checksum, so nothing was installed. Run the command again.")
-        extract(archive_path, staging)
-        archive_path.unlink()
+        try:
+            install_archive(archive_name, staging)
+        except UnpackError as error:
+            if archive_name == ARCHIVES[platform_key]:
+                raise
+            archive_name = ARCHIVES[platform_key]
+            info(f"{error} Trying {archive_name} instead.")
+            install_archive(archive_name, staging)
         make_executable(staging)
         (staging / INSTALL_MARKER_FILE_NAME).write_text(
             json.dumps(
