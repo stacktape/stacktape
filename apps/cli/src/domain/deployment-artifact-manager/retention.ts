@@ -1,4 +1,5 @@
 import { compareCodeUnits } from '@utils/misc';
+import { parseBucketObjectS3Key, parseImageTag } from './utils';
 /**
  * Which stored artifacts this deployment may delete.
  *
@@ -60,30 +61,38 @@ export const selectObsoleteArtifacts = <Artifact extends StoredArtifact>({
     );
 
   /*
-   * This run added a version under this name. The listing already contains it, so the window narrows by
-   * one to make room: the new version takes a slot instead of the kept count drifting up every deploy.
+   * This run added a version under this name that the listing, read before the uploads, does not contain. The window
+   * narrows by one to make room for it. A version an earlier attempt already stored has its slot.
    */
-  const gainedAVersionThisDeployment = (artifact: Artifact): boolean =>
-    Boolean(
-      (artifact.tag && usage.uploadedImages.some(({ name }) => name === artifact.name)) ||
-      (artifact.s3Key && usage.uploadedObjects.some(({ name }) => name === artifact.name))
+  const gainedAVersion = (artifact: Artifact, storedVersions: Set<string>): boolean => {
+    const isNew = (version: string | undefined) => !version || !storedVersions.has(version);
+    return Boolean(
+      (artifact.tag &&
+        usage.uploadedImages.some(({ name, tag }) => name === artifact.name && isNew(parseImageTag(tag).version))) ||
+      (artifact.s3Key &&
+        usage.uploadedObjects.some(
+          ({ name, s3Key }) => name === artifact.name && isNew(parseBucketObjectS3Key(s3Key)?.version)
+        ))
     );
+  };
 
   return artifacts.filter((artifact) => {
     if (isReferencedByThisDeployment(artifact)) return false;
     if (artifact.tag && usage.registryCacheTags.includes(artifact.tag)) return false;
 
-    const versionsUnderThisName = artifacts
-      .filter((other) => other.version && other.name === artifact.name)
-      .map((other) => other.version)
-      .sort((left, right) => compareCodeUnits(left ?? '', right ?? ''));
-    const keptVersions = versionsUnderThisName.slice(
-      Math.max(
-        versionsUnderThisName.length - usage.versionsToKeepPerName + (gainedAVersionThisDeployment(artifact) ? 1 : 0),
-        0
-      )
+    // Several attempts at one version count once: each can leave files with other code under the same version.
+    const storedVersions = new Set(
+      artifacts.flatMap(({ name, version }) => (version && name === artifact.name ? [version] : []))
     );
-    return !keptVersions.includes(artifact.version);
+    const keptVersions = [...storedVersions]
+      .sort(compareCodeUnits)
+      .slice(
+        Math.max(
+          storedVersions.size - usage.versionsToKeepPerName + (gainedAVersion(artifact, storedVersions) ? 1 : 0),
+          0
+        )
+      );
+    return !artifact.version || !keptVersions.includes(artifact.version);
   });
 };
 

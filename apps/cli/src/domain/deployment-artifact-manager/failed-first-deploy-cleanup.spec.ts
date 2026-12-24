@@ -1,5 +1,10 @@
 import { Readable } from 'node:stream';
-import { CreateRepositoryCommand, DeleteRepositoryCommand, ECRClient } from '@aws-sdk/client-ecr';
+import {
+  BatchDeleteImageCommand,
+  CreateRepositoryCommand,
+  DeleteRepositoryCommand,
+  ECRClient
+} from '@aws-sdk/client-ecr';
 import {
   CreateBucketCommand,
   DeleteBucketCommand,
@@ -41,6 +46,8 @@ let globalStateManager: typeof import('@application-services/global-state-manage
 let operationProgress: typeof import('@application-services/operation-manager').operationProgress;
 let tuiManager: typeof import('@application-services/tui-manager').tuiManager;
 let awsSdkManager: typeof import('@utils/aws-sdk-manager').awsSdkManager;
+let performFullDeploy: typeof import('../../commands/deploy').performFullDeploy;
+let ExpectedError: typeof import('@utils/errors').ExpectedError;
 beforeAll(async () => {
   ({ deploymentArtifactManager: manager } = await import('./index'));
   lockModule = await import('@domain-services/stack-operation-lock');
@@ -51,6 +58,8 @@ beforeAll(async () => {
   ({ operationProgress } = await import('@application-services/operation-manager'));
   ({ tuiManager } = await import('@application-services/tui-manager'));
   ({ awsSdkManager } = await import('@utils/aws-sdk-manager'));
+  ({ performFullDeploy } = await import('../../commands/deploy'));
+  ({ ExpectedError } = await import('@utils/errors'));
 });
 
 /** The bucket's objects, or `undefined` once the bucket is deleted. */
@@ -148,11 +157,15 @@ const answerS3 = async (command: unknown): Promise<unknown> => {
 };
 
 let repositoryDeletedUnder: string | undefined;
+let deletedImageTags: (string | undefined)[];
 const answerEcr = async (command: unknown): Promise<unknown> => {
   if (command instanceof CreateRepositoryCommand) repositoryExists = true;
   if (command instanceof DeleteRepositoryCommand) {
     repositoryExists = false;
     repositoryDeletedUnder = lockHolder();
+  }
+  if (command instanceof BatchDeleteImageCommand) {
+    deletedImageTags.push(...(command.input.imageIds ?? []).map(({ imageTag }) => imageTag));
   }
   return {};
 };
@@ -211,6 +224,7 @@ beforeEach(() => {
   beforeRequest = undefined;
   afterRequest = async () => {};
   beforeCreateBucket = undefined;
+  deletedImageTags = [];
   userObjects = new Map();
   applicationManager.cleanUpHooks.length = 0;
   applicationManager.finalCleanUpHooks.length = 0;
@@ -610,5 +624,59 @@ describe('a process that freezes for longer than the lock lasts deletes nothing 
       expect(objects!.has('api/v000001-aaaa.zip')).toBe(true);
       expect(repositoryExists).toBe(true);
     });
+  });
+});
+
+describe('the cleanup after a full deploy that CloudFormation rolled back', () => {
+  /** The deploy of version 2 fails. `duringUpdate` runs while CloudFormation works. */
+  const deployAndRollBack = async (duringUpdate: () => Promise<void>) => {
+    Object.defineProperty(stackManager, 'nextVersion', { configurable: true, value: 'v000002' });
+    const failure = new ExpectedError('STACK', 'The update failed.');
+    const s3Key = 'api/v000002-aaaa.zip';
+    put(s3Key, 'code');
+    manager.previousObjects = [{ name: 'api', version: 'v000002', digest: 'aaaa', type: 'user-lambda', s3Key }];
+    manager.successfullyUploadedImages = [{ name: 'web', tag: 'web--aaaa--v000002' }];
+    try {
+      const lock = await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+      const deploy = performFullDeploy({
+        deploymentArtifacts: manager,
+        lock,
+        stack: {
+          rollsBackOnFailure: true,
+          getTemplateBeforeReplacing: () => undefined,
+          getTemplateBeforeBoundary: () => undefined,
+          stackActionType: 'update',
+          createStack: async () => ({}),
+          deployStack: async () => {
+            await duringUpdate();
+            throw failure;
+          }
+        },
+        tui: tuiManager
+      });
+      await expect(deploy).rejects.toBe(failure);
+    } finally {
+      Reflect.deleteProperty(stackManager, 'nextVersion');
+      manager.previousObjects = [];
+      manager.successfullyUploadedImages = [];
+    }
+  };
+
+  test('deletes the files and images of the failed version', async () => {
+    await deployAndRollBack(async () => {});
+    expect([...objects!.keys()]).toEqual(['api/v000001-aaaa.zip', STACK_LOCK_S3_KEY]);
+    expect(deletedImageTags).toEqual(['web--aaaa--v000002']);
+    expect(tuiManager.warn).not.toHaveBeenCalled();
+  });
+
+  test('keeps them when another deploy took the stack over, which can use the same ones', async () => {
+    await deployAndRollBack(async () => {
+      setSystemTime(Date.now() + STACK_LOCK_LEASE_MS + 1000);
+      expect(await otherDeploy()).toBeDefined();
+    });
+    expect(objects!.has('api/v000002-aaaa.zip')).toBe(true);
+    expect(deletedImageTags).toEqual([]);
+    expect(lockHolder()).toBe('other-deploy');
+    expect(tuiManager.warn).toHaveBeenCalledWith(expect.stringContaining('were not cleaned up'));
   });
 });

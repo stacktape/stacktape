@@ -52,13 +52,56 @@ describe('what a deployment may delete', () => {
   });
 
   test('a version uploaded now takes a slot from the history rather than growing it', () => {
-    // The listing already contains what this run uploaded, so without this the kept count would drift
-    // up by one on every deploy that changed something.
+    // The listing is read before the uploads, so without this the kept count would drift up by one on every deploy
+    // that changed something.
     const artifacts = ['v1', 'v2', 'v3', 'v4'].map((version) => objectArtifact('api', version));
-    const withUpload = { ...noUsage, uploadedObjects: [{ s3Key: 'api/v4.zip', name: 'api' }] };
+    const withUpload = { ...noUsage, uploadedObjects: [{ s3Key: 'api/v5.zip', name: 'api' }] };
 
     expect(namesOf(selectObsoleteArtifacts({ artifacts, usage: noUsage }))).toEqual(['api/v1.zip']);
     expect(namesOf(selectObsoleteArtifacts({ artifacts, usage: withUpload }))).toEqual(['api/v1.zip', 'api/v2.zip']);
+  });
+
+  describe('several attempts at one version take one slot', () => {
+    const usage = { ...noUsage, versionsToKeepPerName: 2 };
+    const stored = (...keys: string[]) =>
+      keys.map((s3Key) => ({ name: s3Key.split('/')[0], version: s3Key.split(/[/.-]/)[1], s3Key }));
+
+    test('when a retry reuses the file of one of them', () => {
+      const artifacts = stored('api/v1-a.zip', 'api/v2-b.zip', 'api/v3-c.zip', 'api/v3-d.zip');
+
+      expect(
+        namesOf(selectObsoleteArtifacts({ artifacts, usage: { ...usage, reusedS3Keys: ['api/v3-d.zip'] } }))
+      ).toEqual(['api/v1-a.zip']);
+    });
+
+    test('when the retry uploads other code or writes the template again', () => {
+      const artifacts = stored(
+        'api/v1-a.zip',
+        'api/v2-b.zip',
+        'api/v3-c.zip',
+        'tpl/v1.yml',
+        'tpl/v2.yml',
+        'tpl/v3.yml'
+      );
+      const uploadedObjects = [
+        { name: 'api', s3Key: 'api/v3-d.zip' },
+        { name: 'tpl', s3Key: 'tpl/v3.yml' }
+      ];
+
+      expect(namesOf(selectObsoleteArtifacts({ artifacts, usage: { ...usage, uploadedObjects } }))).toEqual([
+        'api/v1-a.zip',
+        'tpl/v1.yml'
+      ]);
+    });
+
+    test('for container images', () => {
+      const artifacts = ['v1', 'v2', 'v3'].map((version) => ({ name: 'web', version, tag: `web--old--${version}` }));
+      const uploadedImages = [{ name: 'web', tag: 'web--new--v3' }];
+
+      expect(namesOf(selectObsoleteArtifacts({ artifacts, usage: { ...usage, uploadedImages } }))).toEqual([
+        'web--old--v1'
+      ]);
+    });
   });
 });
 

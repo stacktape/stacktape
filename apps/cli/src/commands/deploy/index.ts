@@ -13,7 +13,7 @@ import {
   startReleaseCommandLogs,
   waitForEarlierReleaseCommands
 } from '@domain-services/release-command';
-import { holdStackLock } from '@domain-services/stack-operation-lock';
+import { holdStackLock, type StackLockGuard } from '@domain-services/stack-operation-lock';
 import { operationProgress } from '@application-services/operation-manager';
 import type { PackagingManager } from '@domain-services/packaging-manager';
 import { declareDeployWork } from './work-plan';
@@ -121,11 +121,13 @@ import { addBoundaryToDeployedRoles } from '../_utils/deploy-limits';
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
 
 type FullDeployOperation = {
+  /** The stack's lock. */
+  lock: StackLockGuard;
   deploymentArtifacts: {
     cloudformationTemplateUrl: string;
     deleteAllObsoleteArtifacts: (input: { deployedTemplate: CloudFormationTemplate }) => Promise<unknown>;
     deleteArtifactsFixedDeploy: (input: { deployedTemplate: CloudFormationTemplate }) => Promise<unknown>;
-    deleteArtifactsRollbackedDeploy: () => Promise<unknown>;
+    deleteArtifactsRollbackedDeploy: (input: { lock: StackLockGuard }) => Promise<unknown>;
     uploadPreviewTemplate: (input: {
       body: string;
     }) => Promise<{ templateUrl: string; deleteTemplate: () => Promise<unknown> }>;
@@ -754,7 +756,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
         confirmLock: lock.confirm
       });
     } else {
-      await performFullDeploy({ deploymentArtifacts, stack, tui });
+      await performFullDeploy({ deploymentArtifacts, lock, stack, tui });
     }
   } catch (error) {
     stackOperationFailed = true;
@@ -1020,7 +1022,7 @@ export const prepareArtifactsForStackDeployment = async ({
   return { packagedWorkloads, cfTemplateDiff };
 };
 
-export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: FullDeployOperation) => {
+export const performFullDeploy = async ({ deploymentArtifacts, lock, stack, tui }: FullDeployOperation) => {
   try {
     await addBoundaryToDeployedRoles({ deploymentArtifacts, stack, tui });
     // Continuing a failed first deploy cannot replace resources, so the ones to replace are deleted first and the full
@@ -1067,7 +1069,7 @@ export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: Ful
       (err as ExpectedError).type !== 'STACK_MONITORING' &&
       !(err as ExpectedError).metadata?.stackOperationStillRunning
     ) {
-      await deploymentArtifacts.deleteArtifactsRollbackedDeploy();
+      await deploymentArtifacts.deleteArtifactsRollbackedDeploy({ lock });
       // The release from before this deploy is deployed again: its functions are the ones in effect.
       await settleStageAfterUpdate({ rolledBack: true });
     }
