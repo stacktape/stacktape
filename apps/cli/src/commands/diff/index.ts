@@ -3,6 +3,7 @@ import { requireAwsField } from 'src/aws/response';
 import { describeSleepOffForProduction } from '@domain-services/config-manager/utils/production-sleep';
 import { deployedTemplateUsesSharedNetwork, prepareStageNetwork } from '@domain-services/shared-network';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
+import { changesCodeOnlyCloudFormationDeploys } from '../deploy/fast-deploy';
 import { initializeDiffOperation } from '../_utils/initialization';
 import { isAgentMode } from '../_utils/agent-mode';
 import { ensureMissingSecretsCreated } from '../_utils/secret-preflight';
@@ -171,14 +172,20 @@ export const commandDiff = async () => {
   // When nothing or only code changed, `deploy` does not go through CloudFormation, and the local comparison already
   // shows everything. A change set would take 7 to 20 seconds. A stack that a failed deploy left behind may differ from
   // its template, so AWS is asked about that one.
-  const needsChangeSet = Boolean(
-    stack.reasonToContinueFailedStack ??
-    stack.findChangedStackSetting() ??
-    deployedStackOverview.findReasonForFullDeployment({
-      cfTemplateDiff: template.getOldTemplateDiff(),
-      builtImageRepositoryUrl: deploymentArtifacts.repositoryUrl
-    })
-  );
+  const deployTemplateDiff = template.getOldTemplateDiff();
+  const needsChangeSet =
+    Boolean(
+      stack.reasonToContinueFailedStack ??
+      stack.findChangedStackSetting() ??
+      deployedStackOverview.findReasonForFullDeployment({
+        cfTemplateDiff: deployTemplateDiff,
+        builtImageRepositoryUrl: deploymentArtifacts.repositoryUrl
+      })
+    ) ||
+    changesCodeOnlyCloudFormationDeploys({
+      config,
+      changedLogicalNames: Object.keys(deployTemplateDiff.resources.changes)
+    });
   let changes: NonNullable<Awaited<ReturnType<typeof stack.getChangeSet>>['changes']> = [];
   if (needsChangeSet) {
     const { templateUrl, deleteTemplate } = await deploymentArtifacts.uploadPreviewTemplate();

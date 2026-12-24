@@ -930,10 +930,10 @@ describe('loading a deployed stack', () => {
           }
         ]),
         // The tags arrive only once the template is loading, so reading the template after them would never finish.
-        spyOn(awsSdkManager.lambda, 'getFunctionWithTags').mockImplementation(async () => {
+        spyOn(awsSdkManager.lambda, 'getFunctionTags').mockImplementation(async () => {
           await templateLoading.promise;
           reads.push('tags');
-          return { configuration: {}, tags: { team: 'payments' } };
+          return { team: 'payments' };
         })
       ];
       try {

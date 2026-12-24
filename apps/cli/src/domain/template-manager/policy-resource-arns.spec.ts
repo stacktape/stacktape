@@ -86,6 +86,16 @@ describe('createNewRolesBesideTheirResources', () => {
     expect(template.Resources.OrdersGlobalTable.DependsOn).toBeUndefined();
   });
 
+  test('a name that Fn::Sub takes from its own map is not a reference to the resource with that name', () => {
+    const template = buildTemplate(role(bucketArn));
+    template.Resources.ApiFunction.Properties = {
+      Role: { 'Fn::GetAtt': ['ApiRole', 'Arn'] },
+      Environment: { Variables: { FILES: { 'Fn::Sub': ['${FilesBucket}/${EventsStream}', { FilesBucket: 'text' }] } } }
+    };
+    convert(template);
+    expect(template.Resources.ApiFunction.DependsOn).toEqual(['ApiRole', 'FilesBucket']);
+  });
+
   test('a deployed role keeps waiting for its resources, new ones included', () => {
     const deployed = buildTemplate();
     const updated = convert(buildTemplate(role(tableArn, bucketArn)), deployed);

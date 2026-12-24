@@ -21,7 +21,6 @@ import type {
 } from '@aws-sdk/client-cloudformation';
 import type { MonitoredStackEvent } from 'src/aws/cloudformation-stacks';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
-import type { Tag } from '@aws-sdk/client-ecs';
 import { operationProgress, operationSession, selectStackProgress } from '@application-services/operation-manager';
 import { maskChangeSetSecrets } from './mask-change-set-secrets';
 import { applicationManager } from '@application-services/application-manager';
@@ -70,7 +69,7 @@ import type { PendingDelete } from './background-delete';
 import { planBackgroundDeleteChecks } from './background-delete';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
-import { ExpectedError } from '@utils/errors';
+import { CliError, ExpectedError } from '@utils/errors';
 import { requireAwsField } from 'src/aws/response';
 import { recordFailedStackResources } from '@utils/telemetry-context';
 import { getAwsSynchronizedTime, startAwsClockSync } from '@utils/time';
@@ -397,6 +396,8 @@ class StackManager {
    * them, but they are no longer the stack's resources.
    */
   #resourcesRemovedByUpdate: Set<string> | undefined;
+  /** The stack a delete was requested for, while it is the loaded one. */
+  #deleteRequestedFor: StackDetails | undefined;
   #nextVersionAfterRefetch: string | null = null;
 
   /** The activity of the stack operation being monitored, for output that belongs to it, such as release commands. */
@@ -1308,6 +1309,29 @@ class StackManager {
     }
   };
 
+  /**
+   * The resources of the stack to delete, or `undefined` when they cannot be read. Stops the delete when the stack is
+   * already gone.
+   */
+  #readResourcesBeforeDelete = async (stackId: string) => {
+    const unreadable = (err: unknown) => {
+      tuiManager.debug(`Could not read the stack before deleting it: ${err}`);
+      return undefined;
+    };
+    const [details, resources] = await Promise.all([
+      awsSdkManager.cloudFormation.getDetails(stackId).catch(unreadable),
+      awsSdkManager.cloudFormation.getResources(stackId).catch(unreadable)
+    ]);
+    if (details === null || details?.StackStatus === StackStatus.DELETE_COMPLETE) {
+      throw new ExpectedError(
+        'STACK',
+        `Another operation deleted stack ${this.#stackName} while this delete was running. This delete stopped here.`,
+        'If the stack exists again, another operation created it since. Run the delete again to delete that one.'
+      );
+    }
+    return resources;
+  };
+
   #deleteStack = async (
     deleteStackActivity: Activity,
     { beforeDelete, beforeDeleteRequest, onDeleteRequested, finishInBackground = false }: DeleteStackOptions
@@ -1353,10 +1377,13 @@ class StackManager {
         );
       }
     });
-    disabling = this.#disableDistributionsBeforeDelete(disabledDistributionIds, deleteStackActivity);
+    // An earlier request of this command did this already. By now the services' names can belong to a stack that was
+    // created again under the same name.
+    const isRepeated = this.#deleteRequestedFor === this.deployedStackDetails;
+    if (!isRepeated) disabling = this.#disableDistributionsBeforeDelete(disabledDistributionIds, deleteStackActivity);
     const [beforeDeleteResult] = await Promise.allSettled([
       beforeDelete?.(),
-      this.#scaleDownEcsServicesBeforeDelete(scaledDownServiceArns, deleteStackActivity),
+      isRepeated ? undefined : this.#scaleDownEcsServicesBeforeDelete(scaledDownServiceArns, deleteStackActivity),
       disabling
     ]);
     if (beforeDeleteResult.status === 'rejected') {
@@ -1371,10 +1398,7 @@ class StackManager {
     deleteRequested = true;
     // From the resources the stack has now: a deploy since loading the stack may have added a type that needs the
     // standard mode. When they cannot be read, the standard mode is the safe choice.
-    const currentResources = await awsSdkManager.cloudFormation.getResources(stackId).catch((err) => {
-      tuiManager.debug(`Could not read the stack's resources before deleting it: ${err}`);
-      return undefined;
-    });
+    const currentResources = await this.#readResourcesBeforeDelete(stackId);
     const retainResources = defaultDomainResourcesToRetain({
       stackStatus: this.deployedStackDetails.StackStatus,
       resources: currentResources ?? []
@@ -1396,11 +1420,13 @@ class StackManager {
     }
     try {
       await beforeDeleteRequest?.();
-      await awsSdkManager.cloudFormation.delete(this.#stackName, {
+      // By ID: the name can belong to a stack that was created again since this one was read.
+      await awsSdkManager.cloudFormation.delete(stackId, {
         roleArn,
         express: deleteMode === 'EXPRESS',
         retainResources
       });
+      this.#deleteRequestedFor = this.deployedStackDetails;
     } catch (err) {
       deleteRequested = false;
       throw err;
@@ -2721,9 +2747,7 @@ class StackManager {
             };
           }
           if (resource.ResourceType === 'AWS::Lambda::Function') {
-            const { tags } = await awsSdkManager.lambda.getFunctionWithTags({ lambdaResourceName: physicalId });
-            const resourceTags: Tag[] = Object.entries(tags).map(([key, value]) => ({ key, value }));
-            return { ...resource, tags: resourceTags };
+            return { ...resource, ...(await this.#getFunctionTags(physicalId)) };
           }
           if (resource.ResourceType === 'AWS::AutoScaling::AutoScalingGroup') {
             const asgDetail = await awsSdkManager.autoScaling.getGroup({
@@ -2752,6 +2776,36 @@ class StackManager {
         }
       })
     );
+  };
+
+  /**
+   * The tags say which code and layers a function runs. When they cannot be read, the function gets the tags of an
+   * interrupted update, so every reader treats its code and layers as unknown and deploys them again.
+   */
+  #getFunctionTags = async (functionName: string): Promise<Pick<EnrichedStackResourceInfo, 'tags' | 'tagsUnknown'>> => {
+    try {
+      const tags = await awsSdkManager.lambda.getFunctionTags({
+        lambdaResourceName: functionName,
+        lambdaArn: arns.lambdaFromFullName({
+          accountId: globalStateManager.targetAwsAccountId,
+          region: globalStateManager.region,
+          lambdaAwsName: functionName
+        })
+      });
+      return { tags: Object.entries(tags).map(([key, value]) => ({ key, value })) };
+    } catch (error) {
+      // Deleted outside CloudFormation: it runs no code.
+      const reason = error instanceof CliError ? error.cause : error;
+      if (reason instanceof Error && reason.name === 'ResourceNotFoundException') return {};
+      tuiManager.debug(`[STP_DEBUG] Unable to read the tags of function ${functionName}: ${error}`);
+      return {
+        tags: [tagNames.codeDigest(), tagNames.artifactDigest(), tagNames.sharedLayers()].map((key) => ({
+          key,
+          value: 'updating'
+        })),
+        tagsUnknown: true
+      };
+    }
   };
 
   /**

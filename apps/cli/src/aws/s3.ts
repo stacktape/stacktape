@@ -183,22 +183,28 @@ export class AwsS3 {
       this.#getErrorHandler(`Failed to configure bucket ${bucketName}.`)
     );
 
-  /** Deletes a bucket with every object version in it. A bucket that does not exist counts as deleted. */
-  deleteBucket = async ({ bucketName }: { bucketName: string }) => {
-    if (!(await this.bucketExists({ bucketName }))) return;
+  /** Deletes every object version in a bucket, except those of `exceptKey`. */
+  emptyBucket = async ({ bucketName, exceptKey }: { bucketName: string; exceptKey?: string }) => {
     // A later pass deletes what was written while the previous one ran.
     for (let pass = 0; pass < 3; pass++) {
-      const versions = await this.listObjectVersions(bucketName);
+      const versions = (await this.listObjectVersions(bucketName)).filter(({ Key }) => Key !== exceptKey);
       if (!versions.length) break;
       await this.deleteObjects(bucketName, versions as ObjectIdentifier[]);
     }
-    await retryWhile(isRecentBucketOperationConflict, () =>
-      this.#createClient().send(new DeleteBucketCommand({ Bucket: bucketName }))
-    ).catch((error) => {
-      if (error?.name === 'NoSuchBucket') return;
-      return this.#getErrorHandler(`Failed to delete bucket ${bucketName}.`)(error);
-    });
   };
+
+  /** False when the bucket holds an object again. A missing bucket counts as deleted. */
+  deleteEmptyBucket = async ({ bucketName }: { bucketName: string }) =>
+    retryWhile(isRecentBucketOperationConflict, () =>
+      this.#createClient().send(new DeleteBucketCommand({ Bucket: bucketName }))
+    ).then(
+      () => true,
+      (error) => {
+        if (error?.name === 'NoSuchBucket') return true;
+        if (error?.name === 'BucketNotEmpty') return false;
+        return this.#getErrorHandler(`Failed to delete bucket ${bucketName}.`)(error);
+      }
+    );
 
   bucketExists = async ({ bucketName }: { bucketName: string }) => {
     const errorHandler = this.#getErrorHandler(`Error when checking for bucket with name ${bucketName}.`);
@@ -408,8 +414,10 @@ export class AwsS3 {
       return response.ETag;
     } catch (error) {
       const { name, $metadata } = error as { name?: string; $metadata?: { httpStatusCode?: number } };
-      // 412: the condition doesn't hold. 409: a concurrent conditional write. 404: `IfMatch` on a deleted object.
-      if (name === 'PreconditionFailed' || [404, 409, 412].includes($metadata?.httpStatusCode ?? 0)) return undefined;
+      // 412: the condition doesn't hold. 409: a concurrent conditional write. 404: `IfMatch` on a deleted object, while a
+      // write of a new object gets it only when the bucket does not exist.
+      const conflicts = 'ifMatch' in condition ? [404, 409, 412] : [409, 412];
+      if (name === 'PreconditionFailed' || conflicts.includes($metadata?.httpStatusCode ?? 0)) return undefined;
       return this.#getErrorHandler(`Failed to put object to bucket ${bucketName}. S3 key: ${s3Key}.`)(error as Error);
     }
   };

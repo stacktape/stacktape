@@ -231,6 +231,11 @@ const withDeleteFixture = async (
           })) as never
       )
     );
+    spies.push(
+      spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(
+        async () => stackManager.deployedStackDetails
+      )
+    );
     stackManager.existingStackDetails = {
       StackName: stackName,
       StackId: stackName,
@@ -931,6 +936,78 @@ describe('early database and cache deletes', () => {
         expect(calls.filter((call) => call.startsWith('cloudformation:delete'))).toEqual([]);
       });
     }
+  });
+
+  describe('when another operation deletes the stack and creates it again under the same name', () => {
+    const originalId = 'arn:aws:cloudformation:eu-west-1:123456789012:stack/delete-test/original';
+    const locked = 'The function could not be updated due to a concurrent update operation.';
+    /** The original stack fails its first delete on a locked function, and is gone once `replace` ran. */
+    const withReplaceableStack = async (run: (fixture: { calls: string[]; replace: () => void }) => Promise<void>) =>
+      withDeleteFixture([resource('AWS::ECS::Service', serviceArn)], async ({ calls }) => {
+        stackManager.existingStackDetails = { ...stackManager.existingStackDetails!, StackId: originalId };
+        let originalStatus = 'UPDATE_COMPLETE';
+        const spies = [
+          // The name now means the replacement; only the ID still means the original stack.
+          spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(
+            async (stack) => ({ StackStatus: stack === originalId ? originalStatus : 'CREATE_COMPLETE' }) as never
+          ),
+          spyOn(awsSdkManager.cloudFormation, 'getResources').mockResolvedValue([
+            {
+              LogicalResourceId: 'Permission',
+              ResourceType: 'AWS::Lambda::Permission',
+              ResourceStatus: 'DELETE_FAILED',
+              ResourceStatusReason: locked
+            }
+          ] as never)
+        ];
+        monitorThat(() => {
+          originalStatus = 'DELETE_FAILED';
+          throw new Error('DELETE_FAILED');
+        });
+        try {
+          await run({
+            calls,
+            replace: () => {
+              originalStatus = 'DELETE_COMPLETE';
+            }
+          });
+        } finally {
+          spies.forEach((spy) => spy.mockRestore());
+        }
+      });
+    const deleteRequests = (calls: string[]) => calls.filter((call) => call.startsWith('cloudformation:delete'));
+
+    test('both delete requests name the original stack by its ID', async () => {
+      await withReplaceableStack(async ({ calls }) => {
+        await expect(stackManager.deleteStack()).rejects.toThrow('DELETE_FAILED');
+        expect(deleteRequests(calls)).toEqual(Array(2).fill(`cloudformation:delete ${originalId} (express mode)`));
+        // The replacement's services have the names of the original's, so only the first request may scale them down.
+        expect(calls.filter((call) => call.startsWith('ecs:scale'))).toHaveLength(1);
+      });
+    });
+
+    test('the retry stops once the original stack is gone', async () => {
+      await withReplaceableStack(async ({ calls, replace }) => {
+        // The CLI is paused just after it found the locked function.
+        const info = spyOn(tuiManager, 'info').mockImplementation(replace);
+        try {
+          await expect(stackManager.deleteStack()).rejects.toThrow('Another operation deleted stack');
+        } finally {
+          info.mockRestore();
+        }
+        expect(deleteRequests(calls)).toHaveLength(1);
+        expect(calls.filter((call) => call.startsWith('ecs:scale'))).toHaveLength(1);
+      });
+    });
+
+    test('a first request stops as well when the stack is gone by then', async () => {
+      await withReplaceableStack(async ({ calls, replace }) => {
+        await expect(stackManager.deleteStack({ beforeDelete: async () => replace() })).rejects.toThrow(
+          'Another operation deleted stack'
+        );
+        expect(deleteRequests(calls)).toEqual([]);
+      });
+    });
   });
 
   test('deletes a load balancer early unless it is protected or gone, and does not warn about it', async () => {

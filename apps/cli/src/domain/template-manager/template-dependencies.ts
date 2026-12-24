@@ -1,9 +1,11 @@
 /** The resources of the template that a resource refers to or lists in `DependsOn`. */
 export const getTemplateDependencies = (resource: object | undefined, logicalIds: ReadonlySet<string>) => {
   const found = new Set<string>();
-  const addFromSub = (text: string) => {
-    for (const [, name] of text.matchAll(/\$\{([^!}.]+)(?:\.[^}]*)?\}/g)) {
-      if (name && logicalIds.has(name)) found.add(name);
+  const addFromSub = (value: unknown) => {
+    const [text, variables] = [value].flat() as unknown[];
+    for (const [, name] of String(text).matchAll(/\$\{([^!}.]+)(?:\.[^}]*)?\}/g)) {
+      // A name in the function's own map is a variable, also when a resource has the same name.
+      if (name && logicalIds.has(name) && !Object.hasOwn(variables ?? {}, name)) found.add(name);
     }
   };
   const visit = (value: unknown) => {
@@ -18,7 +20,7 @@ export const getTemplateDependencies = (resource: object | undefined, logicalIds
         const name = Array.isArray(item) ? item[0] : String(item).split('.')[0];
         if (logicalIds.has(name)) found.add(name);
       }
-      if (key === 'Fn::Sub') addFromSub(Array.isArray(item) ? String(item[0]) : String(item));
+      if (key === 'Fn::Sub') addFromSub(item);
       visit(item);
     }
   };

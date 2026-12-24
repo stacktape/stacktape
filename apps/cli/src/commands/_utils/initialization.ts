@@ -473,7 +473,7 @@ export const initializeStackOperationLifecycle = async ({
   });
 
   // Only the summary of a deployment shows what the stack spends. A new stack has spent nothing, so its deploy waits for
-  // the answer while it builds (see `deployLocally`).
+  // the answer only at the end of the initialization.
   const budgetsLoaded = commandModifiesStack ? budgetManager.init({ parent: loadMetadataFromAwsActivity }) : undefined;
   budgetsLoaded?.catch(() => {});
 
@@ -579,6 +579,9 @@ export const initializeStackOperationLifecycle = async ({
       phase: 'INITIALIZE'
     });
   }
+  // Credentials that may not read budgets stop the deploy here. The hooks, and whatever the command does next, change
+  // things: a missing secret is created, or the EC2 runner starts.
+  await budgetsLoaded;
   if (!deferStartHooks) await commandLifecycle.processHooks({ captureType: 'START' });
 
   return { args: captureCommandArgs(), stackContext } as const;

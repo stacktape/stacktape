@@ -173,14 +173,21 @@ const getQueuePolicyProps = (
  * IAM statements that name a queue the service Lambda creates use the queue's ARN, built from its name, instead of
  * `Fn::GetAtt`. The ARN is the same, but a role no longer waits for the queue: on a first deploy the function's role
  * and the queue are created at the same time. The function itself still waits for the queue when it references its
- * URL, and event source mappings still reference the queue.
+ * URL, and event source mappings still reference the queue. A reference inside another function stays: only a transform
+ * writes one, and nothing says that what uses the role waits for the queue itself.
  */
 const nameQueuesByArnInPolicies = (template: CloudFormationTemplate, queueNames: Map<string, string>) => {
   for (const resource of Object.values(template.Resources)) {
-    replaceArnsInPolicyStatements(resource, (logicalName) => {
-      const queueName = queueNames.get(logicalName);
-      return queueName ? sub(`arn:\${AWS::Partition}:sqs:\${AWS::Region}:\${AWS::AccountId}:${queueName}`) : undefined;
-    });
+    replaceArnsInPolicyStatements(
+      resource,
+      (logicalName) => {
+        const queueName = queueNames.get(logicalName);
+        return queueName
+          ? sub(`arn:\${AWS::Partition}:sqs:\${AWS::Region}:\${AWS::AccountId}:${queueName}`)
+          : undefined;
+      },
+      { insideFunctions: false }
+    );
   }
 };
 

@@ -13,7 +13,7 @@ import {
   startReleaseCommandLogs,
   waitForEarlierReleaseCommands
 } from '@domain-services/release-command';
-import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
+import { holdStackLock } from '@domain-services/stack-operation-lock';
 import { operationProgress } from '@application-services/operation-manager';
 import type { PackagingManager } from '@domain-services/packaging-manager';
 import { declareDeployWork } from './work-plan';
@@ -449,8 +449,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
         !interrupted &&
         stack.rollsBackOnFailure &&
         !(typeof err === 'object' && err !== null && 'type' in err && err.type === 'STACK_MONITORING');
-      // Releasing writes to the bucket, so it has to finish before the bucket is emptied.
-      await releaseHeldStackLock();
+      // Under the stack's lock, which is released only after every cleanup hook.
       await deploymentArtifacts.deleteArtifactStoreOfFailedFirstDeploy(stackContext.stackName, { endCreation });
     });
   }
@@ -486,10 +485,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       }
     }),
     // @note this can take a long time, so we do it in parallel with other stack activities
-    cloudformationRegistry.registerLatestCfPrivateTypes(config.requiredCloudformationPrivateTypes),
-    // Started during the initialization, which waits for it only when the stack exists. Credentials that may not read
-    // budgets still stop a first deploy before it creates the stack.
-    budget.init()
+    cloudformationRegistry.registerLatestCfPrivateTypes(config.requiredCloudformationPrivateTypes)
   ]);
 
   // When only code changed, the changed functions and container services are updated directly instead of through

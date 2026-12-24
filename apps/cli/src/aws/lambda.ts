@@ -14,6 +14,7 @@ import {
   ListDurableExecutionsByFunctionCommand,
   ListFunctionsCommand,
   ListLayerVersionsCommand,
+  ListTagsCommand,
   PublishLayerVersionCommand,
   PublishVersionCommand,
   TagResourceCommand,
@@ -132,19 +133,40 @@ export class AwsLambda {
 
   /**
    * One GetFunction call. Reading the configuration and the tags separately takes two calls from the 15 requests per
-   * second that all other Lambda management calls of the account share, CloudFormation's included.
+   * second that all other Lambda management calls of the account share, CloudFormation's included. A role that may not
+   * use GetFunction still gets both that way.
    */
   getFunctionWithTags = async ({
     lambdaResourceName
   }: {
     lambdaResourceName: string;
   }): Promise<{ configuration: FunctionConfiguration; tags: Record<string, string> }> => {
-    const errorHandler = this.#getErrorHandler(`Failed to read function ${lambdaResourceName}.`);
-    const { Configuration, Tags, TagsError } = await this.#readFunctionStatus(() =>
+    const read = await this.#readFunctionWithTags(lambdaResourceName);
+    if (read) return read;
+    const configuration = await this.getFunction({ lambdaResourceName });
+    return { configuration, tags: await this.#listTags(configuration.FunctionArn) };
+  };
+
+  /** The function's tags only: with `getFunctionWithTags`'s call or, when that is refused, with ListTags. */
+  getFunctionTags = async ({ lambdaResourceName, lambdaArn }: { lambdaResourceName: string; lambdaArn: string }) =>
+    (await this.#readFunctionWithTags(lambdaResourceName))?.tags ?? (await this.#listTags(lambdaArn));
+
+  /** `undefined` when AWS refused the function or left out its tags. */
+  #readFunctionWithTags = (lambdaResourceName: string) =>
+    this.#readFunctionStatus(() =>
       this.#createClient().send(new GetFunctionCommand({ FunctionName: lambdaResourceName }))
-    ).catch(errorHandler);
-    if (TagsError) errorHandler(new Error(TagsError.Message ?? 'Failed to read the tags.'));
-    return { configuration: Configuration ?? {}, tags: Tags ?? {} };
+    ).then(
+      ({ Configuration, Tags, TagsError }) =>
+        TagsError ? undefined : { configuration: Configuration ?? {}, tags: Tags ?? {} },
+      () => undefined
+    );
+
+  #listTags = async (lambdaArn: string | undefined) => {
+    const errorHandler = this.#getErrorHandler('Failed to get lambda tags.');
+    const { Tags } = await this.#createClient()
+      .send(new ListTagsCommand({ Resource: lambdaArn }))
+      .catch(errorHandler);
+    return Tags ?? {};
   };
 
   /** Download locations stay inside the deployment workflow; never include these signed URLs in diagnostics. */

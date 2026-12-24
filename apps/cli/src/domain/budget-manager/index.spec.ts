@@ -96,10 +96,8 @@ test('keeps loading for a first deploy, whose metadata step ends without waiting
   const metadata = operationProgress.start({ kind: 'LOAD_METADATA_FROM_AWS', title: 'Loading metadata from AWS' });
   const loading = budgetManager.init({ parent: metadata });
   metadata.succeed();
-  // The deploy waits here, while it builds.
-  const awaitedByDeploy = budgetManager.init();
   listed.resolve([]);
-  await Promise.all([loading, awaitedByDeploy]);
+  await loading;
   expect(operationSession.lastActivity).toMatchObject({ eventType: 'FETCH_BUDGET_INFO', status: 'success' });
   expect(awsSdkManager.costManagement.listBudgets).toHaveBeenCalledTimes(1);
 });

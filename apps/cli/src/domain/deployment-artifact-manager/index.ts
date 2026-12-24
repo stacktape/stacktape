@@ -1,6 +1,7 @@
 import { keepDatabaseProtectionForCommand } from '@domain-services/template-manager/database-protection';
 import { keepFargateCapacityProvidersForRollback } from '@domain-services/template-manager/fargate-capacity';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
+import { cleanUpUnderStackLock, type StackLockOperation } from '@domain-services/stack-operation-lock';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { STAGE_DELETE_RECONCILED_S3_KEY } from '@domain-services/stacktape-features/stage-records';
 import { DATABASE_RESIZE_RECORD_S3_KEY } from '@domain-services/database-resize/types';
@@ -20,7 +21,7 @@ import {
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { needsCloudMapDrain } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/cloud-map-drain';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import type { StackActionType } from '@domain-services/cloudformation-stack-manager/types';
+import type { StackActionType, StackDetails } from '@domain-services/cloudformation-stack-manager/types';
 import type { DeploymentBucketObjectType } from '@domain-services/deployment-artifact-manager/types';
 import type { Activity } from '@application-services/operation-manager';
 import type { HelperLambdaPackaging } from '@domain-services/packaging-manager/types';
@@ -177,6 +178,10 @@ const keptUntilDeleteRequested = (key: string) =>
 /** Code-swap objects and untagged images have no deployment version, so lookups by version leave them out. */
 const hasVersion = <T extends { version: string | null | undefined }>(item: T): item is T & { version: string } =>
   typeof item.version === 'string';
+
+/** Also while CloudFormation still deletes it: from then on the stack needs neither its bucket nor its images. */
+const isStackGone = (stack: StackDetails | null) =>
+  !stack || stack.StackStatus === 'DELETE_IN_PROGRESS' || stack.StackStatus === 'DELETE_COMPLETE';
 
 class DeploymentArtifactManager {
   #packagingSource: ArtifactPackagingSource | undefined;
@@ -344,12 +349,7 @@ class DeploymentArtifactManager {
     const tags = stackManager.getTags();
     const usable = Promise.all([
       awsSdkManager.s3.createBucket({ bucketName, region, policy: getDeploymentBucketPolicy({ bucketName, region }) }),
-      awsSdkManager.ecr.createRepository({
-        repositoryName: this.repositoryName,
-        scanOnPush: true,
-        lifecyclePolicyText: DEPLOYMENT_REPOSITORY_LIFECYCLE_POLICY_TEXT,
-        tags
-      })
+      this.#createRepository()
     ]).then(
       () => createResourcesForArtifactsActivity.succeed(),
       (error) => {
@@ -371,36 +371,87 @@ class DeploymentArtifactManager {
     return { usable, completed };
   };
 
-  /** Deletes the deployment bucket and image repository with their contents. Missing ones count as deleted. */
-  deleteArtifactStore = async () => {
-    await Promise.all([
-      awsSdkManager.s3.deleteBucket({ bucketName: this.deploymentBucketName }),
-      awsSdkManager.ecr.deleteRepository(this.repositoryName)
-    ]);
-  };
+  #createRepository = () =>
+    awsSdkManager.ecr.createRepository({
+      repositoryName: this.repositoryName,
+      scanOnPush: true,
+      lifecyclePolicyText: DEPLOYMENT_REPOSITORY_LIFECYCLE_POLICY_TEXT,
+      tags: stackManager.getTags()
+    });
 
   /**
-   * After a first deploy failed: deletes the bucket and repository `createArtifactStore` made, unless a stack uses them.
-   * A stack whose creation rolls back is being deleted and no longer needs them. The CLI reports some failures, such as a
-   * container that cannot start, while the creation still runs; with `endCreation`, the stack this command created is
-   * deleted, as CloudFormation's automatic rollback would once the creation fails. A stack whose creation failed without
-   * rollback keeps them for the next deploy, which updates it.
+   * Deletes the deployment bucket and image repository with their contents. Missing ones count as deleted. Their names
+   * come from the stage, so a first deploy that starts meanwhile uses the same ones: they are deleted only under the
+   * stack's lock, and stay when that deploy has the lock or `isUnused` answers no.
+   */
+  #deleteArtifactStoreIfUnused = async ({
+    operation,
+    isUnused
+  }: {
+    operation: StackLockOperation;
+    isUnused: () => Promise<boolean>;
+  }) => {
+    const bucketName = this.deploymentBucketName;
+    if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) {
+      if (await isUnused()) await awsSdkManager.ecr.deleteRepository(this.repositoryName);
+      return;
+    }
+    await cleanUpUnderStackLock({
+      bucketName,
+      operation,
+      cleanUp: async (lock) => {
+        if (!(await isUnused())) return;
+        await awsSdkManager.ecr.deleteRepository(this.repositoryName);
+        await awsSdkManager.s3.emptyBucket({ bucketName, exceptKey: STACK_LOCK_S3_KEY });
+        // Emptying can take long. Nobody can take a lock that was just renewed.
+        await lock.confirm();
+        lock.detach();
+        // S3 deletes only an empty bucket, so the lock goes last. A deploy that takes the lock in the moment before the
+        // bucket is deleted makes S3 refuse. It then has the bucket, and gets the repository back.
+        const lockVersions = (await awsSdkManager.s3.listObjectVersions(bucketName)).flatMap(({ Key, VersionId }) =>
+          Key === STACK_LOCK_S3_KEY ? [{ Key, VersionId }] : []
+        );
+        await awsSdkManager.s3.deleteObjects(bucketName, lockVersions);
+        if (!(await awsSdkManager.s3.deleteEmptyBucket({ bucketName }))) await this.#createRepository();
+      }
+    });
+  };
+
+  /** After a stack delete: deletes the bucket and repository, unless a deploy is creating the stage again. */
+  deleteArtifactStore = () =>
+    this.#deleteArtifactStoreIfUnused({
+      operation: 'delete',
+      isUnused: async () =>
+        isStackGone(await awsSdkManager.cloudFormation.getDetails(globalStateManager.targetStack.stackName))
+    });
+
+  /**
+   * After a first deploy failed: deletes the bucket and repository `createArtifactStore` made, unless a stack or another
+   * first deploy uses them. A stack whose creation rolls back is being deleted and no longer needs them. The CLI reports
+   * some failures, such as a container that cannot start, while the creation still runs; with `endCreation`, the stack
+   * this command created is deleted, as CloudFormation's automatic rollback would once the creation fails. A stack whose
+   * creation failed without rollback keeps them for the next deploy, which updates it.
    */
   deleteArtifactStoreOfFailedFirstDeploy = async (stackName: string, { endCreation }: { endCreation: boolean }) => {
     // A failed command cancels the caller's wait for the creation, not the AWS calls. A build that fails first would
     // otherwise find no bucket yet and leave the one created a moment later.
     await this.#artifactStoreCreation?.catch(() => {});
-    const stack = await awsSdkManager.cloudFormation.getDetails(stackName);
-    const isDeleted = !stack || stack.StackStatus === 'DELETE_IN_PROGRESS' || stack.StackStatus === 'DELETE_COMPLETE';
-    if (!isDeleted) {
-      const ownCreationRuns =
-        stack.StackStatus === 'CREATE_IN_PROGRESS' && !!stack.StackId && stack.StackId === stackManager.createdStackId;
-      if (!endCreation || !ownCreationRuns || !stack.StackId) return;
-      await awsSdkManager.cloudFormation.delete(stack.StackId, {
-        roleArn: configManager.deploymentConfig?.cloudformationRoleArn
-      });
-    }
-    await this.deleteArtifactStore();
+    await this.#deleteArtifactStoreIfUnused({
+      operation: 'deploy',
+      isUnused: async () => {
+        const stack = await awsSdkManager.cloudFormation.getDetails(stackName);
+        if (!stack || isStackGone(stack)) return true;
+        const ownCreationRuns =
+          stack.StackStatus === 'CREATE_IN_PROGRESS' &&
+          !!stack.StackId &&
+          stack.StackId === stackManager.createdStackId;
+        if (!endCreation || !ownCreationRuns || !stack.StackId) return false;
+        await awsSdkManager.cloudFormation.delete(stack.StackId, {
+          roleArn: configManager.deploymentConfig?.cloudformationRoleArn
+        });
+        return true;
+      }
+    });
   };
 
   get baseS3Endpoint() {
@@ -2137,23 +2188,35 @@ class DeploymentArtifactManager {
    * rewrites a tag only when its value differs from the template it applied before, so a tag a fast deployment changed
    * in between keeps that value, although the function runs the template's code and layers again. Left alone, the
    * next deployment would update the function once more for nothing.
+   *
+   * When a function's tags could not be read, only new code in this deployment proves what it runs. Without that its
+   * tags stay as they are.
    */
   repairFunctionTags = async (template: CloudFormationTemplate) => {
     const repaired = [tagNames.codeDigest(), tagNames.artifactDigest(), tagNames.sharedLayers()];
     await Promise.all(
       stackManager.existingStackResources
         .filter(({ ResourceType }) => ResourceType === 'AWS::Lambda::Function')
-        .map(async ({ LogicalResourceId, PhysicalResourceId, tags }) => {
+        .map(async ({ LogicalResourceId, PhysicalResourceId, tags, tagsUnknown }) => {
           const logicalId = requireAwsField(LogicalResourceId, 'LogicalResourceId');
           const properties = template.Resources[logicalId]?.Properties as
             | { Tags?: { Key?: string; Value?: unknown }[] }
             | undefined;
+          // An override can make the tags an intrinsic function, which says nothing here.
+          if (properties?.Tags && !Array.isArray(properties.Tags)) return;
+          if (
+            tagsUnknown &&
+            this.#functionCodeS3Key(template, logicalId) ===
+              this.#functionCodeS3Key(templateManager.oldTemplate, logicalId)
+          ) {
+            return;
+          }
           const stale = (properties?.Tags ?? []).filter(
             ({ Key, Value }) =>
               Key && repaired.includes(Key) && typeof Value === 'string' && getTagValue(tags, Key) !== Value
           );
           const expectedKeys = new Set((properties?.Tags ?? []).map(({ Key }) => Key));
-          const obsolete = (tags ?? []).flatMap(({ key }) =>
+          const obsolete = (tagsUnknown ? [] : (tags ?? [])).flatMap(({ key }) =>
             key && repaired.includes(key) && !expectedKeys.has(key) ? [key] : []
           );
           if (!stale.length && !obsolete.length) return;

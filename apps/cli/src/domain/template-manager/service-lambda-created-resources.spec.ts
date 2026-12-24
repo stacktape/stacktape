@@ -163,6 +163,21 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
     });
   });
 
+  test('a role that names a queue inside another function keeps waiting for the queue', () => {
+    const template = buildTemplate();
+    const nested = {
+      'Fn::Sub': ['${Queue}', { Queue: { 'Fn::GetAtt': ['JobsQueue', 'Arn'] } }]
+    };
+    template.Resources.WorkerRole.Properties = {
+      Policies: [{ PolicyName: 'jobs', PolicyDocument: { Statement: [{ Effect: 'Allow', Resource: [nested] }] } }]
+    };
+    const { resources } = run({ template });
+    // Nothing else would order the role's consumers after the queue.
+    expect(valueAt(resources, 'WorkerRole.Properties.Policies.0.PolicyDocument.Statement.0.Resource')).toEqual([
+      nested
+    ]);
+  });
+
   test('the service Lambda may manage only queues and rules named after the stack, through a separate policy', () => {
     const { resources } = run();
     const policy = createdResourcesPolicy(resources);
