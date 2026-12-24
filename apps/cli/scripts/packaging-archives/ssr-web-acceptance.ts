@@ -90,7 +90,7 @@ const ADAPTERS: Adapter[] = [
   },
   {
     starter: 'tanstack-start-serverless',
-    frameworkPackage: '@tanstack/start',
+    frameworkPackage: '@tanstack/react-start',
     resourceType: 'tanstack-web',
     dynamicRoute: { path: '/probe/t13', expectedText: 'TANSTACK_DYNAMIC:t13' },
     expectsAssets: true
@@ -319,7 +319,7 @@ export async function loader({ request }: { request: Request }) {
     );
   } else if (starter === 'tanstack-start-serverless') {
     await write(
-      'app/routes/probe.$value.tsx',
+      'src/routes/probe.$value.tsx',
       `import { createFileRoute } from '@tanstack/react-router';
 export const Route = createFileRoute('/probe/$value')({
   loader: ({ params }) => ({ value: params.value }),
@@ -569,43 +569,52 @@ const runAdapter = async ({ adapter, work }: { adapter: Adapter; work: string })
       if (!imageZip) throw new Error('Next did not package its image optimizer ZIP.');
       const imageDirectory = await extractZip(imageZip.artifactPath);
       try {
-        // The original optimizer handles a real HTTP image source on loopback in the same Lambda container.
-        // It exercises the packaged native sharp dependency without any AWS stand-in or external request.
+        // The packaged optimizer handles an external image and one of the site's own, which it reads from the hosting
+        // bucket. One server in the same Lambda container answers for both, without AWS or an external request.
         await writeFile(
           join(imageDirectory, 'probe.mjs'),
           `import { createServer } from 'node:http';
-import { handler as optimize } from './index.mjs';
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 export const handler = async (event, context) => {
-  const server = createServer((_req, res) => { res.setHeader('content-type', 'image/png'); res.end(pixel); });
+  const server = createServer((_req, res) => { res.setHeader('content-type', 'image/png'); res.setHeader('content-length', pixel.length); res.end(pixel); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const query = { url: 'http://127.0.0.1:' + server.address().port + '/pixel.png', w: '64', q: '75' };
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  Object.assign(process.env, { AWS_ENDPOINT_URL_S3: origin, BUCKET_NAME: 'site', BUCKET_KEY_PREFIX: '_assets' });
+  const { handler: optimize } = await import('./index.mjs');
+  const query = { url: event.external ? origin + '/pixel.png' : '/pixel.png', w: '64', q: '75' };
   try { return await optimize({ ...event, rawQueryString: new URLSearchParams(query).toString(), queryStringParameters: query }, context); }
-  finally { await new Promise(resolve => server.close(resolve)); }
+  finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 };
 `
         );
-        const invocation = await invokeInLambdaRuntime({
-          functionDirectory: imageDirectory,
-          handler: 'probe.handler',
-          image: runtimeImage,
-          event: { ...httpEvent({ path: '/_next/image' }), headers: { accept: 'image/webp' } },
-          timeoutMs: 120_000
-        });
-        const response = JSON.parse(invocation.body) as HttpResponse;
-        const bytes = Buffer.from(response.body ?? '', 'base64');
-        check(
-          starter,
-          'the image optimizer ZIP converts PNG to WebP in Lambda',
-          invocation.status === 200 &&
-            response.statusCode === 200 &&
-            response.isBase64Encoded === true &&
-            headerOf(response, 'content-type') === 'image/webp' &&
-            bytes.subarray(0, 4).toString() === 'RIFF' &&
-            bytes.subarray(8, 12).toString() === 'WEBP',
-          JSON.stringify(response)
-        );
-        report.image = response;
+        const optimizeImage = async (source: 'external' | 'local') => {
+          const invocation = await invokeInLambdaRuntime({
+            functionDirectory: imageDirectory,
+            handler: 'probe.handler',
+            image: runtimeImage,
+            event: {
+              ...httpEvent({ path: '/_next/image' }),
+              headers: { accept: 'image/webp' },
+              external: source === 'external'
+            },
+            timeoutMs: 120_000
+          });
+          const response = JSON.parse(invocation.body) as HttpResponse;
+          const bytes = Buffer.from(response.body ?? '', 'base64');
+          check(
+            starter,
+            `the image optimizer ZIP converts ${source === 'external' ? 'an external' : "the site's own"} PNG to WebP in Lambda`,
+            invocation.status === 200 &&
+              response.statusCode === 200 &&
+              response.isBase64Encoded === true &&
+              headerOf(response, 'content-type') === 'image/webp' &&
+              bytes.subarray(0, 4).toString() === 'RIFF' &&
+              bytes.subarray(8, 12).toString() === 'WEBP',
+            JSON.stringify(response)
+          );
+          return response;
+        };
+        report.images = { external: await optimizeImage('external'), local: await optimizeImage('local') };
       } finally {
         await rm(imageDirectory, { recursive: true, force: true });
       }
