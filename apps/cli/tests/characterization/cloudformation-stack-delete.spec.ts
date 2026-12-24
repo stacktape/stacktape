@@ -861,6 +861,59 @@ describe('early database and cache deletes', () => {
     );
   });
 
+  test('requests the delete once more when it failed only because Lambda kept a function locked', async () => {
+    const locked =
+      'Resource handler returned message: "The function could not be updated due to a concurrent update operation. (Service: Lambda, Status Code: 409)"';
+    const failures = (reasons: string[], stackStatus = 'DELETE_FAILED') => {
+      const spies = [
+        spyOn(awsSdkManager.cloudFormation, 'getDetails').mockResolvedValue({ StackStatus: stackStatus } as never),
+        spyOn(awsSdkManager.cloudFormation, 'getResources').mockResolvedValue([
+          { LogicalResourceId: 'Role', ResourceType: 'AWS::IAM::Role', ResourceStatus: 'DELETE_COMPLETE' },
+          ...reasons.map((ResourceStatusReason, index) => ({
+            LogicalResourceId: `Permission${index}`,
+            ResourceType: 'AWS::Lambda::Permission',
+            ResourceStatus: 'DELETE_FAILED',
+            ResourceStatusReason
+          }))
+        ] as never)
+      ];
+      return () => spies.forEach((spy) => spy.mockRestore());
+    };
+    for (const { reasons, stackStatus, failingAttempts, requests } of [
+      { reasons: [locked, locked], failingAttempts: 1, requests: 2 },
+      // Only once: a lock that outlasts the second attempt is reported.
+      { reasons: [locked], failingAttempts: 2, requests: 2 },
+      { reasons: [locked, 'Cannot delete entity, must detach all policies first.'], failingAttempts: 1, requests: 1 },
+      { reasons: [], failingAttempts: 1, requests: 1 },
+      // The monitoring failed, not the delete, which goes on.
+      { reasons: [locked], stackStatus: 'DELETE_IN_PROGRESS', failingAttempts: 1, requests: 1 }
+    ]) {
+      await withDeleteFixture([resource('AWS::Lambda::Permission', 'permission')], async ({ calls }) => {
+        let attempts = 0;
+        monitorThat(() => {
+          if (++attempts <= failingAttempts) throw new Error('DELETE_FAILED');
+          return {};
+        });
+        let artifactDeletes = 0;
+        const restore = failures(reasons, stackStatus);
+        try {
+          const deleting = stackManager.deleteStack({
+            beforeDelete: async () => {
+              artifactDeletes++;
+            }
+          });
+          if (requests > failingAttempts) await deleting;
+          else await expect(deleting).rejects.toThrow('DELETE_FAILED');
+        } finally {
+          restore();
+        }
+        expect(calls.filter((call) => call.startsWith('cloudformation:delete'))).toHaveLength(requests);
+        // The buckets were emptied before the first request, and the stack's lock is gone since.
+        expect(artifactDeletes).toBe(1);
+      });
+    }
+  });
+
   test('deletes a load balancer early unless it is protected or gone, and does not warn about it', async () => {
     const lb = (name: string) =>
       resource(
