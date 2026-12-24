@@ -53,10 +53,9 @@ export interface DirectoryUpload {
    *
    * ---
    *
-   * - **`single-page-app`**: Browsers check HTML on each use and keep `static/` and framework build folders for a year.
-   *   Other files, such as Vite's `assets/`, get no cache header. For React/Vue/Angular SPAs.
-   * - **`static-website`**: CDN-cached; browsers check everything on each use except framework build folders (`_astro/`,
-   *   `_nuxt/`, `_next/static/`). For generic static sites.
+   * - **`single-page-app`**: Browsers check HTML on each use and keep `static/` for a year. Other files, such as Vite's
+   *   `assets/`, get no cache header. For React/Vue/Angular SPAs.
+   * - **`static-website`**: CDN-cached; browsers check every file on each use. For generic static sites.
    * - **`astro-static-website`** / **`sveltekit-static-website`** / **`nuxt-static-website`**: Framework-specific
    *   caching (hashed build assets cached forever, HTML always fresh).
    *
