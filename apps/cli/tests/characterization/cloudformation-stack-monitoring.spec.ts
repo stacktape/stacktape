@@ -19,6 +19,7 @@ import { operationProgress, operationSession, selectStackProgress } from '../../
 import { awsSdkManager } from '../../src/utils/aws-sdk-manager';
 import { EcsServiceDeploymentStatusPoller } from '../../src/aws/ecs-deployment-monitoring';
 import { calculatedStackOverviewManager } from '../../src/domain/calculated-stack-overview-manager';
+import { resetDomainServiceInitialization } from '../../src/utils/decorators';
 import * as time from '../../src/utils/time';
 import * as misc from '../../src/utils/misc';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
@@ -893,6 +894,73 @@ describe('a deploy that fails without automatic rollback', () => {
     expect(hints).toContain('delete');
     expect(hints).not.toContain('stack recover');
   });
+});
+
+describe('loading a deployed stack', () => {
+  test.each([
+    { loadsResourceDetails: true, reads: ['template', 'tags'] },
+    { loadsResourceDetails: false, reads: ['template'] }
+  ])('loads the template beside the function tags: %o', ({ loadsResourceDetails, reads: expectedReads }) =>
+    withCredentiallessSynthesisBoundary(async () => {
+      const { existingStackDetails, existingStackResources } = stackManager;
+      const { localTargetAwsAccount } = globalStateManager;
+      globalStateManager.localTargetAwsAccount = {
+        id: 'local-account',
+        organizationId: 'local',
+        name: 'local',
+        awsAccountId: '123456789012',
+        connectionMode: 'BASIC',
+        state: 'ACTIVE',
+        primaryRegions: ['eu-west-1'],
+        defaultRegion: 'eu-west-1'
+      };
+      globalStateManager.rawCommands = ['logs'];
+      globalStateManager.rawArgs = { region: 'eu-west-1' };
+      resetDomainServiceInitialization();
+      const reads: string[] = [];
+      const templateLoading = Promise.withResolvers<void>();
+      const spies = [
+        spyOn(awsSdkManager.cloudFormation, 'getDetails').mockResolvedValue(stackDetails('UPDATE_COMPLETE')),
+        spyOn(awsSdkManager.cloudFormation, 'getResources').mockResolvedValue([
+          {
+            LogicalResourceId: 'ApiFunction',
+            PhysicalResourceId: `${stackName}-api`,
+            ResourceType: 'AWS::Lambda::Function',
+            ResourceStatus: 'CREATE_COMPLETE',
+            LastUpdatedTimestamp: started
+          }
+        ]),
+        // The tags arrive only once the template is loading, so reading the template after them would never finish.
+        spyOn(awsSdkManager.lambda, 'getFunctionWithTags').mockImplementation(async () => {
+          await templateLoading.promise;
+          reads.push('tags');
+          return { configuration: {}, tags: { team: 'payments' } };
+        })
+      ];
+      try {
+        await stackManager.init({
+          stackName,
+          commandModifiesStack: false,
+          commandRequiresDeployedStack: true,
+          loadsResourceDetails,
+          whileLoadingResourceDetails: async () => {
+            expect(stackManager.existingStackDetails?.StackName).toBe(stackName);
+            reads.push('template');
+            templateLoading.resolve();
+          }
+        });
+        expect(reads).toEqual([...expectedReads]);
+        expect(
+          stackManager.existingStackResources.map(({ LogicalResourceId, tags }) => [LogicalResourceId, tags])
+        ).toEqual([['ApiFunction', loadsResourceDetails ? [{ key: 'team', value: 'payments' }] : undefined]]);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+        resetDomainServiceInitialization();
+        globalStateManager.localTargetAwsAccount = localTargetAwsAccount;
+        Object.assign(stackManager, { existingStackDetails, existingStackResources });
+      }
+    })
+  );
 });
 
 describe('continuing a stack an earlier deploy left failed', () => {
