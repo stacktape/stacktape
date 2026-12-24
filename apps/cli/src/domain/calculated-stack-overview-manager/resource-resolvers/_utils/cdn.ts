@@ -105,17 +105,30 @@ export const getCloudfrontDefaultDynamicCachePolicyResource = (stackName: string
     CachePolicyConfig: getCloudfrontDefaultDynamicCachePolicyConfig(stackName)
   });
 
-export const getCloudfrontCustomizedCachePolicyResource = ({
-  cachingOptions,
-  originType,
-  stpResourceNameName,
-  stackName
-}: {
-  stpResourceNameName: string;
+export const getCloudfrontCustomizedCachePolicyResource = (props: CustomCachePolicyProps) => {
+  const { ParametersInCacheKeyAndForwardedToOrigin, ...times } = getCustomizedCachePolicyContent(props);
+  return cfnResource('AWS::CloudFront::CachePolicy', {
+    CachePolicyConfig: {
+      ...times,
+      Name: awsResourceNames.cloudfrontCachePolicy(props.stpResourceName, props.stackName, getCachePolicyHash(props)),
+      ParametersInCacheKeyAndForwardedToOrigin
+    }
+  });
+};
+
+type CustomCachePolicyProps = {
+  stpResourceName: string;
   cachingOptions: CdnCachingOptions;
   originType: StpCdnOriginTargetableByRouteRewrite;
   stackName: string;
-}) => {
+};
+
+const getCustomizedCachePolicyContent = ({
+  cachingOptions,
+  originType,
+  stpResourceName,
+  stackName
+}: CustomCachePolicyProps): Omit<CachePolicyConfig, 'Name'> => {
   const defaultOptions =
     originType === 'bucket'
       ? getCloudfrontDefaultStaticCachePolicyConfig(stackName)
@@ -148,42 +161,31 @@ export const getCloudfrontCustomizedCachePolicyResource = ({
             (value) => value !== undefined
           )
         );
-  return cfnResource('AWS::CloudFront::CachePolicy', {
-    CachePolicyConfig: {
-      DefaultTTL: defaultTTL,
-      MaxTTL: maxTTL,
-      MinTTL: minTTL,
-      Name: awsResourceNames.cloudfrontCachePolicy(
-        stpResourceNameName,
-        stackName,
-        getCachePolicyHash({ cachingOptions })
-      ),
-      ParametersInCacheKeyAndForwardedToOrigin: {
-        CookiesConfig: cachingOptions?.cacheKeyParameters?.cookies
-          ? formatCacheCookiesConfig(cachingOptions?.cacheKeyParameters?.cookies, stpResourceNameName)
-          : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.CookiesConfig,
-        EnableAcceptEncodingGzip: !cachingOptions.disableCompression,
-        EnableAcceptEncodingBrotli: !cachingOptions.disableCompression,
-        HeadersConfig: cachingOptions?.cacheKeyParameters?.headers
-          ? formatCacheHeadersConfig(cachingOptions?.cacheKeyParameters?.headers, stpResourceNameName)
-          : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.HeadersConfig,
-        QueryStringsConfig: cachingOptions?.cacheKeyParameters?.queryString
-          ? formatCacheQueryStringConfig(cachingOptions?.cacheKeyParameters?.queryString, stpResourceNameName)
-          : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.QueryStringsConfig
-      }
+  return {
+    DefaultTTL: defaultTTL,
+    MaxTTL: maxTTL,
+    MinTTL: minTTL,
+    ParametersInCacheKeyAndForwardedToOrigin: {
+      CookiesConfig: cachingOptions?.cacheKeyParameters?.cookies
+        ? formatCacheCookiesConfig(cachingOptions?.cacheKeyParameters?.cookies, stpResourceName)
+        : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.CookiesConfig,
+      EnableAcceptEncodingGzip: !cachingOptions.disableCompression,
+      EnableAcceptEncodingBrotli: !cachingOptions.disableCompression,
+      HeadersConfig: cachingOptions?.cacheKeyParameters?.headers
+        ? formatCacheHeadersConfig(cachingOptions?.cacheKeyParameters?.headers, stpResourceName)
+        : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.HeadersConfig,
+      QueryStringsConfig: cachingOptions?.cacheKeyParameters?.queryString
+        ? formatCacheQueryStringConfig(cachingOptions?.cacheKeyParameters?.queryString, stpResourceName)
+        : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.QueryStringsConfig
     }
-  });
+  };
 };
 
 export const isCustomCachePolicyNeeded = ({
   cachingOptions,
   originType,
   stackName
-}: {
-  cachingOptions: CdnCachingOptions;
-  originType: StpCdnOriginTargetableByRouteRewrite;
-  stackName: string;
-}) => {
+}: Omit<CustomCachePolicyProps, 'stpResourceName'>) => {
   const defaultOptions =
     originType === 'bucket'
       ? getCloudfrontDefaultStaticCachePolicyConfig(stackName)
@@ -207,9 +209,23 @@ export const isCustomCachePolicyNeeded = ({
   );
 };
 
-export const getCachePolicyHash = ({ cachingOptions }: { cachingOptions: CdnCachingOptions }) => {
-  return shortHash(objectHash(cachingOptions));
-};
+/**
+ * The part of a policy's logical ID and name that says what is in it.
+ *
+ * CloudFormation changes a policy in place before it updates the distribution. So an ID must never change its meaning:
+ * if a bucket took over the ID of an API's policy, the API would be cached without `Authorization` and the query string
+ * until the distribution is updated. 4.3.0 named every policy by the customer's options alone. Those names stay for the
+ * dynamic origins (an API, function, load balancer or custom origin), whose content follows from the options; an SSR
+ * web adds the same header to all of its own. A bucket has other defaults, so its policies are named by their content.
+ */
+export const getCachePolicyHash = (props: CustomCachePolicyProps) =>
+  props.originType === 'bucket'
+    ? getPolicyContentHash(getCustomizedCachePolicyContent(props))
+    : shortHash(objectHash(props.cachingOptions));
+
+/** Starts with a letter that a hash of options, which is hexadecimal, never has, and is not longer than one. */
+export const getPolicyContentHash = (content: object) =>
+  `s${Number.parseInt(shortHash(objectHash(content)), 16).toString(36)}`;
 
 const getCloudfrontDefaultStaticCachePolicyConfig = (stackName: string) =>
   ({
@@ -251,41 +267,48 @@ export const getCloudfrontDefaultDynamicOriginRequestPolicyResource = (stackName
     OriginRequestPolicyConfig: getCloudfrontDefaultDynamicOriginRequestPolicyConfig(stackName)
   });
 
-export const getCloudfrontCustomizedOriginRequestPolicyResource = ({
-  forwardingOptions,
-  originType,
-  stackName,
-  stpResourceNameName
-}: {
-  stpResourceNameName: string;
+type CustomOriginRequestPolicyProps = {
+  stpResourceName: string;
   forwardingOptions: CdnForwardingOptions;
   originType: StpCdnOriginTargetableByRouteRewrite;
   stackName: string;
-}) => {
+};
+
+export const getCloudfrontCustomizedOriginRequestPolicyResource = (props: CustomOriginRequestPolicyProps) =>
+  cfnResource('AWS::CloudFront::OriginRequestPolicy', {
+    OriginRequestPolicyConfig: {
+      ...getCustomizedOriginRequestPolicyContent(props),
+      Name: awsResourceNames.cloudfrontOriginRequestPolicy(
+        props.stpResourceName,
+        props.stackName,
+        getOriginRequestPolicyHash(props)
+      )
+    }
+  });
+
+const getCustomizedOriginRequestPolicyContent = ({
+  forwardingOptions,
+  originType,
+  stackName,
+  stpResourceName
+}: CustomOriginRequestPolicyProps): Omit<OriginRequestPolicyConfig, 'Name'> => {
   const defaultOptions =
     originType === 'bucket'
       ? getCloudfrontDefaultStaticOriginRequestPolicyConfig(stackName)
       : // http-api-gateway application-load-balancer and custom-origin all use dynamic origin request policy
         // when using dynamic origin request policy everything is forwarded to the origin by default
         getCloudfrontDefaultDynamicOriginRequestPolicyConfig(stackName);
-  return cfnResource('AWS::CloudFront::OriginRequestPolicy', {
-    OriginRequestPolicyConfig: {
-      CookiesConfig: forwardingOptions.cookies
-        ? formatOriginRequestCookiesConfig(forwardingOptions.cookies, stpResourceNameName)
-        : defaultOptions.CookiesConfig,
-      HeadersConfig: forwardingOptions.headers
-        ? formatOriginRequestHeadersConfig(forwardingOptions.headers, stpResourceNameName)
-        : defaultOptions.HeadersConfig,
-      QueryStringsConfig: forwardingOptions.queryString
-        ? formatOriginRequestQueryStringConfig(forwardingOptions.queryString, stpResourceNameName)
-        : defaultOptions.QueryStringsConfig,
-      Name: awsResourceNames.cloudfrontOriginRequestPolicy(
-        stpResourceNameName,
-        stackName,
-        getOriginRequestPolicyHash({ forwardingOptions })
-      )
-    }
-  });
+  return {
+    CookiesConfig: forwardingOptions.cookies
+      ? formatOriginRequestCookiesConfig(forwardingOptions.cookies, stpResourceName)
+      : defaultOptions.CookiesConfig,
+    HeadersConfig: forwardingOptions.headers
+      ? formatOriginRequestHeadersConfig(forwardingOptions.headers, stpResourceName)
+      : defaultOptions.HeadersConfig,
+    QueryStringsConfig: forwardingOptions.queryString
+      ? formatOriginRequestQueryStringConfig(forwardingOptions.queryString, stpResourceName)
+      : defaultOptions.QueryStringsConfig
+  };
 };
 
 export const isCustomOriginRequestPolicyNeeded = ({
@@ -314,13 +337,15 @@ export const isCustomOriginRequestPolicyNeeded = ({
   );
 };
 
-export const getOriginRequestPolicyHash = ({ forwardingOptions }: { forwardingOptions: CdnForwardingOptions }) => {
-  return shortHash(
-    objectHash(forwardingOptions, {
-      excludeKeys: (key: keyof CdnForwardingOptions) => key === 'allowedMethods' || key === 'customRequestHeaders'
-    })
-  );
-};
+/** Follows the same rule as `getCachePolicyHash`. */
+export const getOriginRequestPolicyHash = (props: CustomOriginRequestPolicyProps) =>
+  props.originType === 'bucket'
+    ? getPolicyContentHash(getCustomizedOriginRequestPolicyContent(props))
+    : shortHash(
+        objectHash(props.forwardingOptions, {
+          excludeKeys: (key: keyof CdnForwardingOptions) => key === 'allowedMethods' || key === 'customRequestHeaders'
+        })
+      );
 
 const getCloudfrontDefaultDynamicOriginRequestPolicyConfig = (stackName: string) =>
   ({
@@ -1433,7 +1458,10 @@ const getCacheBehaviour = ({
       cachingOptions?.cachePolicyId ||
       ref(
         cachingOptions && isCustomCachePolicyNeeded({ cachingOptions, originType: targetOriginType, stackName })
-          ? cfLogicalNames.cloudfrontCustomCachePolicy(stpResourceName, getCachePolicyHash({ cachingOptions }))
+          ? cfLogicalNames.cloudfrontCustomCachePolicy(
+              stpResourceName,
+              getCachePolicyHash({ cachingOptions, originType: targetOriginType, stpResourceName, stackName })
+            )
           : cfLogicalNames.cloudfrontDefaultCachePolicy(targetOriginType === 'bucket' ? 'DefStatic' : 'DefDynamic')
       ),
     Compress: !cachingOptions?.disableCompression,
@@ -1448,7 +1476,12 @@ const getCacheBehaviour = ({
           })
           ? cfLogicalNames.cloudfrontCustomOriginRequestPolicy(
               stpResourceName,
-              getOriginRequestPolicyHash({ forwardingOptions })
+              getOriginRequestPolicyHash({
+                forwardingOptions,
+                originType: targetOriginType,
+                stpResourceName,
+                stackName
+              })
             )
           : cfLogicalNames.cloudfrontDefaultOriginRequestPolicy(
               targetOriginType === 'bucket' ? 'DefStatic' : 'DefDynamic'

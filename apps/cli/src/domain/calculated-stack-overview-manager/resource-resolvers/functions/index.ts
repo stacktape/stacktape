@@ -865,14 +865,14 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     ) {
       const cachePolicyLogicalName = cfLogicalNames.cloudfrontCustomCachePolicy(
         name,
-        getCachePolicyHash({ cachingOptions: cdn.cachingOptions })
+        getCachePolicyHash({ cachingOptions: cdn.cachingOptions, originType: type, stpResourceName: name, stackName })
       );
       if (!templateManager.getCfResourceFromTemplate(cachePolicyLogicalName)) {
         calculatedStackOverviewManager.addCfChildResource({
           cfLogicalName: cachePolicyLogicalName,
           nameChain,
           resource: getCloudfrontCustomizedCachePolicyResource({
-            stpResourceNameName: name,
+            stpResourceName: name,
             cachingOptions: cdn.cachingOptions,
             originType: configParentResourceType as StpCdnAttachableResourceType,
             stackName
@@ -903,14 +903,19 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
         ) {
           const cachePolicyLogicalName = cfLogicalNames.cloudfrontCustomCachePolicy(
             name,
-            getCachePolicyHash({ cachingOptions: routeRewriteRule.cachingOptions })
+            getCachePolicyHash({
+              cachingOptions: routeRewriteRule.cachingOptions,
+              originType: routeRewriteType,
+              stpResourceName: name,
+              stackName
+            })
           );
           if (!templateManager.getCfResourceFromTemplate(cachePolicyLogicalName)) {
             calculatedStackOverviewManager.addCfChildResource({
               cfLogicalName: cachePolicyLogicalName,
               nameChain,
               resource: getCloudfrontCustomizedCachePolicyResource({
-                stpResourceNameName: name,
+                stpResourceName: name,
                 cachingOptions: routeRewriteRule.cachingOptions,
                 originType: routeRewriteType,
                 stackName
@@ -953,14 +958,19 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     ) {
       const originRequestPolicyLogicalName = cfLogicalNames.cloudfrontCustomOriginRequestPolicy(
         name,
-        getOriginRequestPolicyHash({ forwardingOptions: cdn.forwardingOptions })
+        getOriginRequestPolicyHash({
+          forwardingOptions: cdn.forwardingOptions,
+          originType: type,
+          stpResourceName: name,
+          stackName
+        })
       );
       if (!templateManager.getCfResourceFromTemplate(originRequestPolicyLogicalName)) {
         calculatedStackOverviewManager.addCfChildResource({
           cfLogicalName: originRequestPolicyLogicalName,
           nameChain,
           resource: getCloudfrontCustomizedOriginRequestPolicyResource({
-            stpResourceNameName: name,
+            stpResourceName: name,
             forwardingOptions: cdn.forwardingOptions,
             originType: configParentResourceType as StpCdnAttachableResourceType,
             stackName
@@ -991,14 +1001,19 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
         ) {
           const originRequestPolicyLogicalName = cfLogicalNames.cloudfrontCustomOriginRequestPolicy(
             name,
-            getOriginRequestPolicyHash({ forwardingOptions: routeRewriteRule.forwardingOptions })
+            getOriginRequestPolicyHash({
+              forwardingOptions: routeRewriteRule.forwardingOptions,
+              originType: routeRewriteType,
+              stpResourceName: name,
+              stackName
+            })
           );
           if (!templateManager.getCfResourceFromTemplate(originRequestPolicyLogicalName)) {
             calculatedStackOverviewManager.addCfChildResource({
               cfLogicalName: originRequestPolicyLogicalName,
               nameChain,
               resource: getCloudfrontCustomizedOriginRequestPolicyResource({
-                stpResourceNameName: name,
+                stpResourceName: name,
                 forwardingOptions: routeRewriteRule.forwardingOptions,
                 originType: routeRewriteType,
                 stackName
