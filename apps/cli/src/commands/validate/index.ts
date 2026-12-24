@@ -64,18 +64,10 @@ const validateWithCloudFormation = async ({
 type ValidateOperation = Awaited<ReturnType<typeof initializeValidateOperation>>;
 
 export const commandValidate = async () => {
-  const {
-    args: { outFile, thorough, withPackage },
-    config,
-    deploymentArtifacts,
-    finalizeTemplate,
-    packaging,
-    stack,
-    stackContext,
-    template,
-    tui
-  } = await initializeValidateOperation();
+  const { outFile, thorough, withPackage } = globalStateManager.args;
   const shouldPackage = Boolean(withPackage || thorough);
+  const { config, deploymentArtifacts, finalizeTemplate, packaging, stack, stackContext, template, tui } =
+    await initializeValidateOperation({ packagesWorkloads: shouldPackage });
 
   config.validateGuardrails({ hasConfig: true });
   const securityAssessment = assessAndPrintSecurityPosture({ config, tui, command: 'validate' });
