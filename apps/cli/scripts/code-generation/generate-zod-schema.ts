@@ -238,6 +238,37 @@ const addBooleanCoercion = (code: string): string => {
   return modified;
 };
 
+// Post-process: leave out what only costs time.
+// Every command that reads a config builds this schema and validates once with it. So the validator drops descriptions,
+// each of which copies the schema it describes (the JSON schemas and the docs carry them), and the second `.optional()`
+// they separated. It also builds a strict object once, instead of an object and then its strict copy.
+const STRING_OR_PARENTHESIS = /"(?:[^"\\]|\\.)*"|[()]/g;
+
+export const simplifyForValidation = (code: string): string => {
+  const undescribed = code
+    .replace(/\.describe\("(?:[^"\\]|\\.)*"\)/g, '')
+    .replace(/(?:\.optional\(\)){2,}/g, '.optional()');
+
+  const openedAt: number[] = [];
+  const cuts: { from: number; to: number; text: string }[] = [];
+  for (const { 0: token, index } of undescribed.matchAll(STRING_OR_PARENTHESIS)) {
+    if (token === '(') openedAt.push(index);
+    if (token !== ')') continue;
+    const opened = openedAt.pop() ?? 0;
+    const constructor = opened - 'z.object'.length;
+    if (!undescribed.startsWith('z.object(', constructor) || !undescribed.startsWith('.strict()', index + 1)) continue;
+    cuts.push({ from: constructor, to: opened, text: 'z.strictObject' });
+    cuts.push({ from: index + 1, to: index + 1 + '.strict()'.length, text: '' });
+  }
+  let simplified = '';
+  let position = 0;
+  for (const { from, to, text } of cuts.toSorted((left, right) => left.from - right.from)) {
+    simplified += undescribed.slice(position, from) + text;
+    position = to;
+  }
+  return simplified + undescribed.slice(position);
+};
+
 // Post-process: define each repeated expression once.
 // json-schema-to-zod inlines a definition wherever it is referenced, so the same expressions (CloudFormation intrinsic
 // functions, shared property types) occur hundreds of thousands of times. A definition is evaluated once, and every use
@@ -284,6 +315,7 @@ const CONSTRUCTORS: Record<string, Argument[]> = {
   object: ['shape'],
   preprocess: ['coercion'],
   record: ['string-schema', 'schema'],
+  strictObject: ['shape'],
   string: [],
   tuple: ['items'],
   union: ['options']
@@ -706,7 +738,7 @@ export const convertJsonSchemaToZod = async (jsonSchema: object): Promise<string
 };
 
 export const generateZodSchema = async (jsonSchema: object, outputPath = ZOD_SCHEMA_OUTPUT_PATH): Promise<void> => {
-  const shared = shareRepeatedExpressions(await convertJsonSchemaToZod(jsonSchema));
+  const shared = shareRepeatedExpressions(simplifyForValidation(await convertJsonSchemaToZod(jsonSchema)));
   logInfo(
     `Defined ${shared.definitions} repeated expressions once (${shared.distinctExpressions} distinct of ${shared.occurrences})`
   );
@@ -725,9 +757,7 @@ export const generateZodSchema = async (jsonSchema: object, outputPath = ZOD_SCH
   // This makes TypeScript errors easier to locate by putting each property on its own line
   let formattedCode = zodSchemaCode
     .replace(/^(import .+;)$/gm, '$1\n') // Line break after imports
-    .replace(new RegExp(`"(\\w+)":\\s*(z\\.|${SHARED_NAME_PREFIX}\\d)`, 'g'), '\n"$1": $2') // Line break before each property definition
-    .replace(/\.strict\(\)\.optional\(\)/g, '.strict().optional()') // Keep these together
-    .replace(/\.strict\(\)/g, '.strict()\n'); // Line break after .strict()
+    .replace(new RegExp(`"(\\w+)":\\s*(z\\.|${SHARED_NAME_PREFIX}\\d)`, 'g'), '\n"$1": $2'); // Line break before each property definition
 
   // Add proper indentation (simple 2-space indent for readability)
   let depth = 0;

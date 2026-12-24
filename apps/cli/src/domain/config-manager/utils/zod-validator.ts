@@ -584,7 +584,9 @@ export const validateConfigWithZod = ({
   /** Absent for a configuration given in code. */
   configPath: string | undefined;
 }): { valid: true } | { valid: false; errorMessage: string } => {
-  const result = stacktapeConfigSchema.safeParse(config);
+  // `jitless`: Zod otherwise writes and compiles a function for every object it meets, which costs more than it saves
+  // when a command validates one config.
+  const result = stacktapeConfigSchema.safeParse(config, { jitless: true });
 
   if (result.success) {
     return { valid: true };
