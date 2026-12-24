@@ -3,7 +3,6 @@ import { Buffer } from 'node:buffer';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import get from 'lodash/get';
-import micromatch from 'micromatch';
 
 export const isPromise = (obj: unknown): obj is PromiseLike<unknown> => {
   return (
@@ -53,7 +52,9 @@ export const withTimeout = <T>(work: Promise<T>, ms: number, message: string, on
 };
 
 export const stringMatchesGlob = (testedString: string, globPattern: string): boolean => {
-  return micromatch.isMatch(testedString, globPattern, { windows: true });
+  // Loaded on first use: every command loads this module, and only file filters match globs.
+  const { isMatch }: typeof import('micromatch') = require('micromatch');
+  return isMatch(testedString, globPattern, { windows: true });
 };
 
 /**

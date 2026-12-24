@@ -19,7 +19,7 @@ import {
 import { parseYaml } from '@utils/yaml';
 import { parseDotenv } from '@utils/dotenv';
 import { CliError } from '@utils/errors';
-import { pythonBridge, serializePython } from '@utils/python-bridge';
+import { runningPythonBridge, serializePython } from '@utils/python-bridge';
 import fsExtra, { lstatSync, readFileSync } from 'fs-extra';
 
 const formatFilePathForError = (filePath: string) => {
@@ -132,18 +132,8 @@ export const getPythonExecutable = () => {
   return pythonExecutable;
 };
 
-let python;
-
-export const killPythonBridge = () => {
-  if (python) {
-    python.kill();
-  }
-};
-
 export const getCallablePythonFunc = (filePath: string, functionName = 'main') => {
-  if (!python || !python.connected) {
-    python = pythonBridge({ pythonExecutable: getPythonExecutable() });
-  }
+  const python = runningPythonBridge(getPythonExecutable);
   const userFileCache = {};
   if (!userFileCache[filePath]) {
     userFileCache[filePath] = readFileSync(filePath, { encoding: 'utf8' });
