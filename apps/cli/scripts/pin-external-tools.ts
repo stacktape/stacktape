@@ -1,10 +1,11 @@
 /**
  * Maintainer script: pins the upstream downloads of railpack and the Session Manager plugin, the trust anchor the
- * CLI's resolver (`src/utils/external-tools.ts`) checks every download against, and Railpack's BuildKit frontend image.
+ * CLI's resolver (`src/utils/external-tools.ts`) checks every download against, and Railpack's images.
  *
  * It downloads each platform's asset from its upstream release, compares railpack's with the SHA-256 in its release's
  * `checksums.txt`, extracts the executable with the resolver's own code to prove the recorded path, and writes
- * `src/config/external-tools.json` with each URL, size and SHA-256, and the frontend image's index digest. Change a version below, run it, and review the diff:
+ * `src/config/external-tools.json` with each URL, size and SHA-256, and the index digest of each of Railpack's images.
+ * Change a version below, run it, and review the diff:
  *
  *   bun scripts/pin-external-tools.ts [--record <file>]
  *
@@ -13,7 +14,7 @@
 import type { ExternalTool, ExternalToolAsset, ExternalToolManifest } from 'src/utils/external-tools';
 import type { SupportedPlatform } from '@utils/platform';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { extractExecutable } from 'src/utils/external-tools';
@@ -24,6 +25,9 @@ import { extractExecutable } from 'src/utils/external-tools';
  */
 const RAILPACK_VERSION = '0.40.1';
 const RAILPACK_FRONTEND_REPOSITORY = 'railwayapp/railpack-frontend';
+/** The images this release's plans build in and start from. The binary names them by the version of mise they carry. */
+const RAILPACK_MISE_VERSION = '2026.9.15';
+const RAILPACK_PLAN_REPOSITORIES = ['railwayapp/railpack-builder', 'railwayapp/railpack-runtime'];
 const SESSION_MANAGER_PLUGIN_VERSION = '1.2.707.0';
 
 type Source = Omit<ExternalToolAsset, 'sha256' | 'bytes'>;
@@ -136,6 +140,16 @@ const main = async () => {
     await writeFile(archivePath, bytes);
     const asset = { ...source, sha256, bytes: bytes.length };
     const executable = await extractExecutable({ archivePath, asset, directory });
+    const executableBytes = await readFile(executable);
+    if (tool === 'railpack') {
+      // A plan that names other images than the pinned ones would make every build ask the registry for them again.
+      for (const text of [
+        RAILPACK_MISE_VERSION,
+        ...RAILPACK_PLAN_REPOSITORIES.map((name) => `ghcr.io/${name}:mise-`)
+      ]) {
+        if (!executableBytes.includes(text)) throw new Error(`${source.url} does not contain "${text}".`);
+      }
+    }
     record.push({
       tool,
       url: source.url,
@@ -143,10 +157,8 @@ const main = async () => {
       sha256,
       publishedSha256: published,
       executable: source.executable,
-      executableBytes: (await stat(executable)).size,
-      executableSha256: createHash('sha256')
-        .update(await readFile(executable))
-        .digest('hex')
+      executableBytes: executableBytes.length,
+      executableSha256: createHash('sha256').update(executableBytes).digest('hex')
     });
     const facts = { sha256, bytes: bytes.length, published };
     downloaded.set(source.url, facts);
@@ -169,7 +181,11 @@ const main = async () => {
   }
   manifest.railpack.image = await pinGhcrImage(RAILPACK_FRONTEND_REPOSITORY, `v${RAILPACK_VERSION}`);
   console.info(`railpack frontend: ${manifest.railpack.image}`);
-  record.push({ tool: 'railpack', image: manifest.railpack.image });
+  manifest.railpack.planImages = await Promise.all(
+    RAILPACK_PLAN_REPOSITORIES.map((repository) => pinGhcrImage(repository, `mise-${RAILPACK_MISE_VERSION}`))
+  );
+  console.info(`railpack plan images: ${manifest.railpack.planImages.join(', ')}`);
+  record.push({ tool: 'railpack', image: manifest.railpack.image, planImages: manifest.railpack.planImages });
   await writeFile(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
   console.info(`Wrote ${MANIFEST_PATH}.`);
   if (recordPath) {

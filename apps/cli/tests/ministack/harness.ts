@@ -51,6 +51,8 @@ export type CliStepResult = {
   changeSummary: ChangeSummary | undefined;
   /** The planned Stacktape resource changes, with CloudFormation's replacement verdicts after a diff. */
   resourceChanges: Array<{ resourceName: string; action: string; willReplace: string[] }> | undefined;
+  /** Whether the planned changes come from CloudFormation or from comparing the templates locally. */
+  changeEvidence: string | undefined;
   packagedWorkloads: Array<{ skipped?: boolean }> | undefined;
   /** The monthly estimate of the new configuration and its comparison with the deployed version. */
   price: DeployPriceV1 | undefined;
@@ -268,6 +270,23 @@ export const runSourceCliCommand = async ({
   return { exitCode, stdout, stderr, ms: Math.round(performance.now() - started) };
 };
 
+const readChangePlan = (
+  changePlan: unknown
+): Pick<CliStepResult, 'changeSummary' | 'resourceChanges' | 'changeEvidence'> => {
+  const plan = changePlan as
+    | {
+        summary?: ChangeSummary;
+        stacktapeResourceChanges?: CliStepResult['resourceChanges'];
+        candidate?: { changeEvidence?: string };
+      }
+    | undefined;
+  return {
+    changeSummary: plan?.summary,
+    resourceChanges: plan?.stacktapeResourceChanges,
+    changeEvidence: plan?.candidate?.changeEvidence
+  };
+};
+
 /** One `deploy` or `delete` of the project through the source CLI. */
 export const runSourceCli = async ({
   project,
@@ -336,9 +355,7 @@ export const runSourceCli = async ({
     exitCode,
     timedOut,
     ms,
-    changeSummary: (result?.changePlan as { summary?: ChangeSummary } | undefined)?.summary,
-    resourceChanges: (result?.changePlan as { stacktapeResourceChanges?: CliStepResult['resourceChanges'] } | undefined)
-      ?.stacktapeResourceChanges,
+    ...readChangePlan(result?.changePlan),
     packagedWorkloads: result?.packagedWorkloads as CliStepResult['packagedWorkloads'],
     price: result?.price as DeployPriceV1 | undefined,
     tail: `${stdout}\n${stderr}`.slice(-3_000),

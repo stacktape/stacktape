@@ -1,81 +1,38 @@
-import type { LambdaSplitOutput, LayerAssignmentResult } from './types';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { outputFile } from 'fs-extra';
 import { getDirectoryChecksum } from '../artifact/hashing';
+import { readSourceMapBundle } from '../es/packaged-source-map';
 import { createLayerArtifacts } from './layer-builder';
 
 const workspaces: string[] = [];
 
-/**
- * Mirrors what the split bundler leaves on disk: a shared outdir holding every chunk, plus one lambda
- * package that already carries a copy of the chunks it imports.
- */
-const buildWorkspace = async ({ sharedChunkBody = 'import "./chunk-dep.js";\nexport const shared = 1;\n' } = {}) => {
+const createLayer = async (options: { keepSourceMapsInPackage?: boolean } = {}) => {
   const root = await mkdtemp(join(tmpdir(), 'stacktape-layer-builder-'));
   workspaces.push(root);
-
-  const sharedChunks = join(root, 'shared', 'chunks');
-  const lambdaDir = join(root, 'lambda-a');
-  const lambdaChunks = join(lambdaDir, 'chunks');
-
-  const chunkBodies = {
-    'chunk-shared.js': sharedChunkBody,
-    'chunk-dep.js': 'export const dep = 1;\n',
-    'chunk-local.js': 'import "./chunk-shared.js";\nexport const local = 1;\n'
+  const chunks = {
+    'chunk-shared.js': {
+      code: 'import "/opt/nodejs/chunks/chunk-dep.js";\nexport const shared = 1;\n',
+      sourceMap: '{"version":3}'
+    },
+    'chunk-dep.js': { code: 'export const dep = 1;\n' },
+    'chunk-local.js': { code: 'import "/opt/nodejs/chunks/chunk-shared.js";\nexport const local = 1;\n' }
   };
-
-  await Promise.all([
-    ...Object.entries(chunkBodies).flatMap(([name, body]) => [
-      outputFile(join(sharedChunks, name), body),
-      outputFile(join(lambdaChunks, name), body)
-    ]),
-    outputFile(join(sharedChunks, 'chunk-shared.js.map'), '{"version":3}'),
-    outputFile(join(lambdaChunks, 'chunk-shared.js.map'), '{"version":3}'),
-    outputFile(
-      join(lambdaDir, 'index.js'),
-      'import "./chunks/chunk-shared.js";\nimport "./chunks/chunk-local.js";\nexport const handler = () => 1;\n'
-    )
-  ]);
-
-  const layeredChunk = (name: string) => ({
-    chunkName: name,
-    chunkPath: join(sharedChunks, name),
-    layerNumber: 1
-  });
-
-  const layerAssignment: LayerAssignmentResult = {
-    layeredChunks: [layeredChunk('chunk-shared.js'), layeredChunk('chunk-dep.js')],
-    unLayeredChunks: [{ chunkName: 'chunk-local.js', chunkPath: join(sharedChunks, 'chunk-local.js'), layerNumber: 0 }],
-    layers: [{ layerNumber: 1, chunks: ['chunk-shared.js', 'chunk-dep.js'], totalSizeBytes: 4242 }],
-    totalBytesSaved: 4242
-  };
-
-  const output: LambdaSplitOutput = {
-    name: 'lambda-a',
-    entryFile: join(lambdaDir, 'index.js'),
-    files: [
-      join(lambdaDir, 'index.js'),
-      join(lambdaChunks, 'chunk-shared.js'),
-      join(lambdaChunks, 'chunk-dep.js'),
-      join(lambdaChunks, 'chunk-local.js')
-    ],
-    sourceFiles: [],
-    externalDependencies: [],
-    productionDependencies: [],
-    resolvedModules: []
-  };
-
-  return {
-    lambdaChunks,
-    lambdaDir,
+  const { layerArtifacts } = await createLayerArtifacts({
+    split: {
+      chunks: new Map(Object.entries(chunks)),
+      layerAssignment: {
+        layeredChunks: ['chunk-shared.js', 'chunk-dep.js'].map((chunkName) => ({ chunkName, layerNumber: 1 })),
+        unLayeredChunks: [{ chunkName: 'chunk-local.js', layerNumber: 0 }],
+        layers: [{ layerNumber: 1, chunks: ['chunk-shared.js', 'chunk-dep.js'], totalSizeBytes: 4242 }],
+        totalBytesSaved: 4242
+      }
+    },
     layerBasePath: join(root, 'layers'),
-    layerAssignment,
-    lambdaOutputs: new Map([['lambda-a', output]]),
-    output
-  };
+    ...options
+  });
+  return layerArtifacts[0]!;
 };
 
 afterEach(async () => {
@@ -85,10 +42,23 @@ afterEach(async () => {
 
 describe('createLayerArtifacts', () => {
   test('names a layer by a hash its pre-format ZIP never had, so that ZIP is not reused', async () => {
-    const [layer] = (await createLayerArtifacts(await buildWorkspace())).layerArtifacts;
+    const layer = await createLayer();
     // The hash, and so the S3 key, a layer had before Lambda archives had a format: its directory checksum alone.
-    const previousFormula = (await getDirectoryChecksum({ absoluteDirectoryPath: layer!.layerPath })).slice(0, 12);
+    const previousFormula = (await getDirectoryChecksum({ absoluteDirectoryPath: layer.layerPath })).slice(0, 12);
 
-    expect(layer!.contentHash).not.toBe(previousFormula);
+    expect(layer.contentHash).not.toBe(previousFormula);
+  });
+
+  test('holds only its own chunks, with their maps beside the layer or, when asked, inside it', async () => {
+    const files = (layerPath: string) => readdir(join(layerPath, 'nodejs', 'chunks')).then((names) => names.toSorted());
+    const layer = await createLayer();
+    expect(await files(layer.layerPath)).toEqual(['chunk-dep.js', 'chunk-shared.js']);
+    expect(await readSourceMapBundle(layer.sourceMapsPath!)).toEqual({
+      files: { '/opt/nodejs/chunks/chunk-shared.js': { version: 3 } }
+    });
+
+    const withMaps = await createLayer({ keepSourceMapsInPackage: true });
+    expect(await files(withMaps.layerPath)).toEqual(['chunk-dep.js', 'chunk-shared.js', 'chunk-shared.js.map']);
+    expect(withMaps.sourceMapsPath).toBeUndefined();
   });
 });

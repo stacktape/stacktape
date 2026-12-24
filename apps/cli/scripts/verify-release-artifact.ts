@@ -121,7 +121,8 @@ export const verifyNativeInstallation = async ({
     throw new Error('Native release archive is missing the init wizard interface (init-ui/index.html).');
   }
   const wizardEntry = await readFile(wizardEntryPath, 'utf8');
-  if (!/<script[^>]+src="[^"]+"/.test(wizardEntry)) {
+  const wizardScript = /<script[^>]+src="\/?([^"]+)"/.exec(wizardEntry)?.[1];
+  if (!wizardScript || !existsSync(join(binDirectory, 'init-ui', `${wizardScript}.br`))) {
     throw new Error('Native release archive contains an init wizard interface with no bundle to load.');
   }
 

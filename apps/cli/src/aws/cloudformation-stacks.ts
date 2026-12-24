@@ -27,6 +27,7 @@ import {
   ListStackResourcesCommand,
   ListStacksCommand,
   RollbackStackCommand,
+  StackStatus,
   UpdateStackCommand,
   UpdateTerminationProtectionCommand,
   ValidateTemplateCommand
@@ -59,6 +60,9 @@ const isMonitoredStackEvent = (event: StackEvent): event is MonitoredStackEvent 
 
 /** The reasons CloudFormation gives when it fails a change set only because nothing would change. */
 const NO_CHANGE_REASONS = ["didn't contain changes", 'No updates are to be performed'];
+
+/** CloudFormation lists a deleted stack for 90 days, so an account with preview stages has pages of them. */
+const EXISTING_STACK_STATUSES = Object.values(StackStatus).filter((status) => status !== StackStatus.DELETE_COMPLETE);
 
 const findOldestUsableTimestamp = (events: StackEvent[]): Date | undefined => {
   for (let index = events.length - 1; index >= 0; index -= 1) {
@@ -299,17 +303,18 @@ export class AwsCloudFormationStacks {
     return result;
   };
 
+  /** Every stack of the region, except the deleted ones. */
   list = async (): Promise<StackSummary[]> => {
     const handleError = this.#getErrorHandler('Could not list stacks');
     const result: StackSummary[] = [];
-    let { StackSummaries, NextToken } = await this.#createClient().send(new ListStacksCommand({})).catch(handleError);
-    result.push(...(StackSummaries || []));
-    while (NextToken) {
-      ({ StackSummaries, NextToken } = await this.#createClient()
-        .send(new ListStacksCommand({ NextToken }))
-        .catch(handleError));
-      result.push(...(StackSummaries || []));
-    }
+    let NextToken: string | undefined;
+    do {
+      const page = await this.#createClient()
+        .send(new ListStacksCommand({ StackStatusFilter: EXISTING_STACK_STATUSES, ...(NextToken && { NextToken }) }))
+        .catch(handleError);
+      result.push(...(page.StackSummaries || []));
+      NextToken = page.NextToken;
+    } while (NextToken);
     return result;
   };
 

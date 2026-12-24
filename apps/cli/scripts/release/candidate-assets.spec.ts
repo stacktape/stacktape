@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { EXTERNAL_TOOL_MANIFEST } from 'src/utils/external-tools';
 import { BUN_COMPILE_TARGETS, OPENTUI_PLATFORM_IDENTIFIERS } from './build-cli-sources';
 import {
-  EXPECTED_RELEASE_ARCHIVES,
   MAX_RELEASE_ARCHIVE_BYTES,
+  PUBLISHED_RELEASE_ARCHIVES,
   verifyCandidateArchives
 } from './verify-candidate-assets';
 
@@ -14,10 +14,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 describe('native candidate compatibility', () => {
-  test('bundles both Linux libc variants for cross-compiled candidates', () => {
-    expect(OPENTUI_PLATFORM_IDENTIFIERS.linux).toEqual(['linux-x64', 'linux-x64-musl']);
-    expect(OPENTUI_PLATFORM_IDENTIFIERS.alpine).toEqual(['linux-x64', 'linux-x64-musl']);
-    expect(OPENTUI_PLATFORM_IDENTIFIERS['linux-arm']).toEqual(['linux-arm64', 'linux-arm64-musl']);
+  test('gives each Linux candidate the native library and tools of its own libc', () => {
+    expect(OPENTUI_PLATFORM_IDENTIFIERS.linux).toEqual(['linux-x64']);
+    expect(OPENTUI_PLATFORM_IDENTIFIERS.alpine).toEqual(['linux-x64-musl']);
+    expect(OPENTUI_PLATFORM_IDENTIFIERS['linux-arm']).toEqual(['linux-arm64']);
     expect(BUN_COMPILE_TARGETS.alpine).toBe('bun-linux-x64-baseline-musl');
     expect(EXTERNAL_TOOL_MANIFEST.railpack.assets.alpine?.url).toEndWith('-x86_64-unknown-linux-musl.tar.gz');
   });
@@ -39,13 +39,15 @@ describe('native candidate compatibility', () => {
     const directory = await mkdtemp(join(tmpdir(), 'stacktape-release-candidate-'));
 
     try {
-      await Promise.all(EXPECTED_RELEASE_ARCHIVES.map((fileName) => writeFile(join(directory, fileName), fileName)));
-      expect(await verifyCandidateArchives(directory)).toEqual([...EXPECTED_RELEASE_ARCHIVES]);
+      await Promise.all(PUBLISHED_RELEASE_ARCHIVES.map((fileName) => writeFile(join(directory, fileName), 'archive')));
+      expect(await verifyCandidateArchives(directory)).toEqual(PUBLISHED_RELEASE_ARCHIVES);
 
-      await rm(join(directory, 'linux-arm.tar.gz'));
-      await expect(verifyCandidateArchives(directory)).rejects.toThrow('archive set mismatch');
+      for (const missing of ['linux-arm.tar.gz', 'windows.tar.zst']) {
+        await rm(join(directory, missing));
+        await expect(verifyCandidateArchives(directory)).rejects.toThrow('archive set mismatch');
+        await writeFile(join(directory, missing), 'archive');
+      }
 
-      await writeFile(join(directory, 'linux-arm.tar.gz'), 'linux-arm');
       await writeFile(join(directory, 'unexpected.zip'), 'unexpected');
       await expect(verifyCandidateArchives(directory)).rejects.toThrow('archive set mismatch');
     } finally {
@@ -57,7 +59,7 @@ describe('native candidate compatibility', () => {
     const directory = await mkdtemp(join(tmpdir(), 'stacktape-release-size-'));
 
     try {
-      await Promise.all(EXPECTED_RELEASE_ARCHIVES.map((fileName) => writeFile(join(directory, fileName), fileName)));
+      await Promise.all(PUBLISHED_RELEASE_ARCHIVES.map((fileName) => writeFile(join(directory, fileName), 'archive')));
       await truncate(join(directory, 'windows.zip'), MAX_RELEASE_ARCHIVE_BYTES['windows.zip'] + 1);
       await expect(verifyCandidateArchives(directory)).rejects.toThrow('reviewed ceiling');
     } finally {

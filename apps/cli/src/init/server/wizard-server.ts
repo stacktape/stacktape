@@ -17,6 +17,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Socket } from 'node:net';
 import { isRecord } from '@utils/misc';
 import { extname, join, normalize } from 'node:path';
+import { promisify } from 'node:util';
+import { brotliDecompress } from 'node:zlib';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
 import type { PriceEstimate } from '../pricing';
 import type { FileView } from './file-view';
@@ -685,6 +687,19 @@ const portOf = (server: Server) => {
 /** What `/api/aws-sign-in/<action>` can ask for. */
 const AWS_SIGN_IN_ACTIONS = ['start', 'cancel', 'browser', 'code'] as const;
 
+/**
+ * Reads one file of the wizard's interface. A release ships the larger ones brotli-compressed, with `.br` added to the
+ * name (`copyInitWizardBundle`): the editor's files are 18 MB and most runs never open it. They are sent decompressed,
+ * because the browser is on this machine and not every browser accepts brotli over HTTP.
+ */
+const readInterfaceFile = async (path: string) => {
+  try {
+    return await readFile(path);
+  } catch {
+    return promisify(brotliDecompress)(await readFile(`${path}.br`));
+  }
+};
+
 const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
@@ -958,7 +973,7 @@ export const startWizardServer = async ({
         const requested = url.pathname === '/' ? 'index.html' : normalize(url.pathname).replace(/^[\/]+/, '');
         if (!requested.split(/[\/]/).includes('..')) {
           try {
-            const body = await readFile(join(staticRoot, requested));
+            const body = await readInterfaceFile(join(staticRoot, requested));
             response.writeHead(200, {
               ...SECURITY_HEADERS,
               'Content-Type': CONTENT_TYPES[extname(requested).toLowerCase()] ?? 'application/octet-stream'

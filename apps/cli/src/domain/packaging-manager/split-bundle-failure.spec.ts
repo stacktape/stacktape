@@ -40,6 +40,8 @@ mock.module('@stacktape/packaging/split-bundler/bundler', () => ({
         ])
       ),
       chunkAnalysis: [],
+      layerAssignment: { layeredChunks: [], unLayeredChunks: [], layers: [], totalBytesSaved: 0 },
+      chunks: new Map(),
       sharedChunkCount: 0,
       timings: {}
     };

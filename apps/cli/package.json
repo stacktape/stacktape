@@ -295,7 +295,7 @@
     "terminal-link": "^5.0.0",
     "tldts": "^7.4.11",
     "tree-kill": "^1.2.2",
-    "typescript": "5.9.3",
+    "typescript": "catalog:",
     "web-tree-sitter": "0.25.10",
     "whoiser": "^1.18.0",
     "yaml": "2.9.0",

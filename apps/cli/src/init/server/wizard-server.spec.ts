@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
 import { startWizardServer, type WizardServer, type WizardServerHooks, type WizardState } from './wizard-server';
 import type { WizardSignInAction } from './wizard-sign-in';
 
@@ -168,6 +172,28 @@ describe('authorisation', () => {
 
     expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
     expect(response.headers.get('x-frame-options')).toBe('DENY');
+  });
+});
+
+describe('serving the interface', () => {
+  it('sends a file that the release stores compressed as the original', async () => {
+    const staticRoot = await mkdtemp(join(tmpdir(), 'stacktape-wizard-static-'));
+    try {
+      await writeFile(join(staticRoot, 'index.html'), '<script src="/app.js"></script>');
+      await writeFile(join(staticRoot, 'app.js.br'), brotliCompressSync('console.info("wizard")'));
+      const { origin } = await start({ staticRoot });
+      const load = (path: string) =>
+        fetch(`${origin}${path}`, { headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' } });
+
+      const script = await load('/app.js');
+
+      expect(await script.text()).toBe('console.info("wizard")');
+      expect(script.headers.get('content-type')).toContain('javascript');
+      expect(script.headers.get('content-encoding')).toBeNull();
+      expect(await (await load('/')).text()).toContain('/app.js');
+    } finally {
+      await rm(staticRoot, { recursive: true, force: true });
+    }
   });
 });
 

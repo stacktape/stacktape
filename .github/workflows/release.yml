@@ -218,6 +218,7 @@ jobs:
           bun scripts/build-dist-package.ts \
             --platform "${{ matrix.platform }}" \
             --version "$RELEASE_VERSION" \
+            --zstd \
             "${source_map_args[@]}"
       - name: Smoke-test Alpine runtime
         if: matrix.platform == 'alpine'
@@ -255,7 +256,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: binary-${{ matrix.platform }}
-          path: apps/cli/__dist/${{ matrix.archive }}
+          path: |
+            apps/cli/__dist/${{ matrix.archive }}
+            apps/cli/__dist/*.tar.zst
           if-no-files-found: error
           retention-days: 7
       - name: Upload error-tracking source map
@@ -449,6 +452,7 @@ jobs:
           name: stacktape-${{ inputs.version }}-candidate
           path: |
             apps/cli/__dist/*.tar.gz
+            apps/cli/__dist/*.tar.zst
             apps/cli/__dist/*.zip
             apps/cli/__dist/SHA256SUMS
             apps/cli/__dist/stacktape-*.tgz
@@ -603,6 +607,7 @@ jobs:
           echo "release-id=$release_id" >> "$GITHUB_OUTPUT"
           gh release upload "$RELEASE_VERSION" \
             apps/cli/__dist/*.tar.gz \
+            apps/cli/__dist/*.tar.zst \
             apps/cli/__dist/*.zip \
             apps/cli/__dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY"
@@ -752,7 +757,7 @@ jobs:
           fi
           existing_assets=$(gh release view "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           missing_assets=()
-          for asset in apps/cli/__dist/*.tar.gz apps/cli/__dist/*.zip apps/cli/__dist/SHA256SUMS; do
+          for asset in apps/cli/__dist/*.tar.gz apps/cli/__dist/*.tar.zst apps/cli/__dist/*.zip apps/cli/__dist/SHA256SUMS; do
             if ! printf '%s\n' "$existing_assets" | grep -Fxq "$(basename "$asset")"; then
               missing_assets+=("$asset")
             fi

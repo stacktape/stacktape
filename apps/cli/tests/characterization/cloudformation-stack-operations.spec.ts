@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
-import { DeleteChangeSetCommand, type ListStackResourcesCommand } from '@aws-sdk/client-cloudformation';
+import {
+  DeleteChangeSetCommand,
+  type ListStackResourcesCommand,
+  type ListStacksCommand,
+  StackStatus
+} from '@aws-sdk/client-cloudformation';
 import { AwsCloudFormationStacks } from '../../src/aws/cloudformation-stacks';
 
 type Send = CloudFormationClient['send'];
@@ -94,6 +99,23 @@ describe('CloudFormation stack operations', () => {
       return { Status: 'CREATE_COMPLETE', Changes: [] };
     }) as Send);
     await expect(failingDelete.createChangeSet(preview)).resolves.toMatchObject({ changes: [] });
+  });
+
+  test('lists every page of the existing stacks without asking for deleted ones', async () => {
+    const requests: ListStacksCommand['input'][] = [];
+    const cloudFormation = capabilityWith((async ({ input }: ListStacksCommand) => {
+      requests.push(input);
+      return input.NextToken
+        ? { StackSummaries: [{ StackName: 'second' }] }
+        : { StackSummaries: [{ StackName: 'first' }], NextToken: 'page-2' };
+    }) as Send);
+
+    await expect(cloudFormation.list()).resolves.toMatchObject([{ StackName: 'first' }, { StackName: 'second' }]);
+    expect(requests.map(({ NextToken }) => NextToken)).toEqual([undefined, 'page-2']);
+    for (const { StackStatusFilter } of requests) {
+      expect(new Set(StackStatusFilter).add('DELETE_COMPLETE')).toEqual(new Set(Object.values(StackStatus)));
+      expect(StackStatusFilter).not.toContain('DELETE_COMPLETE');
+    }
   });
 
   test('follows every stack-resource page in service order', async () => {

@@ -1781,11 +1781,6 @@
       "count": 3
     }
   },
-  "apps/cli/scripts/release/verify-candidate-assets.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/release/verify-external-tools.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
@@ -1797,11 +1792,6 @@
     }
   },
   "apps/cli/scripts/starter-projects/run-starter-tests.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/cli/scripts/support/fs-extra-single-copy-plugin.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -5217,7 +5207,7 @@
   },
   "apps/cli/tests/ministack/harness.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 5
+      "count": 4
     }
   },
   "apps/cli/tests/ministack/split-lambda-family.ts": {
@@ -6826,9 +6816,6 @@
     }
   },
   "packages/packaging/scripts/e2e-helpers.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
     }
@@ -7010,11 +6997,8 @@
     }
   },
   "packages/packaging/src/es/source-map-edits.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/packaging/src/fs/files.ts": {
@@ -7050,9 +7034,6 @@
     }
   },
   "packages/packaging/src/split-bundler/bundler.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 7
     },

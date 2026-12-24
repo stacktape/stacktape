@@ -8,7 +8,7 @@ import fsExtra from 'fs-extra';
  * returned the promise instead of awaiting it. Only calls into fs-extra's exports pay for it (about a microsecond),
  * not the file operations fs-extra makes internally.
  *
- * The release and dev bundles resolve every fs-extra import to one copy (`fs-extra-single-copy-plugin.ts`), so
+ * The release and dev bundles resolve every fs-extra import to one copy (`single-copy-plugin.ts`), so
  * wrapping its exports covers the internal packages as well.
  */
 export const addCallerStacksToFileErrors = () => {

@@ -17,7 +17,9 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { convertYamlToTypescript } from '@stacktape/config-authoring/converter';
 import { stringifyToYaml } from '@utils/yaml';
-import prettier from 'prettier';
+import * as prettierEstree from 'prettier/plugins/estree';
+import * as prettierTypescript from 'prettier/plugins/typescript';
+import * as prettier from 'prettier/standalone';
 import type { CompositionResult } from '@stacktape/config-inference/compose';
 import { cliCommand } from './cli-command';
 
@@ -61,8 +63,10 @@ export const renderTypeScript = async (
 
 /** A YAML configuration rewritten as a formatted `stacktape.ts`. */
 export const yamlConfigToTypeScript = (yaml: string): Promise<string> =>
+  // The standalone build with the two plugins TypeScript needs. The full `prettier` bundles every language's parser.
   prettier.format(convertYamlToTypescript(yaml), {
     parser: 'typescript',
+    plugins: [prettierTypescript, prettierEstree],
     printWidth: 120,
     singleQuote: true
   });

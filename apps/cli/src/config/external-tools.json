@@ -52,7 +52,11 @@
         "bytes": 8028218
       }
     },
-    "image": "ghcr.io/railwayapp/railpack-frontend:v0.40.1@sha256:f1973377693af30c9b37a92c97c661c07b277ccdc6be909213c74c771f8d2d6d"
+    "image": "ghcr.io/railwayapp/railpack-frontend:v0.40.1@sha256:f1973377693af30c9b37a92c97c661c07b277ccdc6be909213c74c771f8d2d6d",
+    "planImages": [
+      "ghcr.io/railwayapp/railpack-builder:mise-2026.9.15@sha256:cd8b216b01524d5cf1e533fd7864285d37e5af090ecf1ee18fce226f8c0bf9f0",
+      "ghcr.io/railwayapp/railpack-runtime:mise-2026.9.15@sha256:9515060b72539bdbd72df4154f044c68a5b96b6c9641391478d2f377882cc13d"
+    ]
   },
   "session-manager-plugin": {
     "version": "1.2.707.0",

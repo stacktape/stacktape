@@ -12,44 +12,56 @@ export const EXPECTED_RELEASE_ARCHIVES = [
   'windows.zip'
 ] as const;
 
+/**
+ * The same files as each archive above in a tarball compressed with zstd, about a fifth smaller. A launcher or an
+ * installer takes it where it can unpack zstd. Releases up to 4.3.0 do not have it, and their launchers
+ * download the archives above, so every release publishes both.
+ */
+export const toZstdArchiveName = (archiveName: string) => archiveName.replace(/\.(?:tar\.gz|zip)$/, '.tar.zst');
+
+/** Every archive a release publishes, sorted by name. */
+export const PUBLISHED_RELEASE_ARCHIVES = EXPECTED_RELEASE_ARCHIVES.flatMap((name) => [
+  name,
+  toZstdArchiveName(name)
+]).sort();
+
+export const isReleaseArchive = (fileName: string) => /\.(?:tar\.gz|tar\.zst|zip)$/.test(fileName);
+
 const MEBIBYTE = 1024 * 1024;
 
 /**
- * A deliberate ceiling: update it only after reviewing the extracted artifact delta.
+ * A deliberate ceiling, about 10 % above the archives: update it only after reviewing the extracted artifact delta.
  *
- * Raised on 16 Nov 2026 for 4.0.0. From 4.0.0-preview.11 (27 Oct) the executable grew from 187 to 216 MB (Linux x64,
- * uncompressed) and every archive by about 14 MiB, with no new file in the archive: the bundled code grew, and Bun
- * bytecode roughly doubles it. The candidate measured 81.6 (Alpine), 94.3 (Linux arm64), 84.9 (Linux x64), 73.1 (macOS
- * arm64), 74.9 (macOS x64), 87.4 (Windows arm64) and 92.3 MiB (Windows x64). The largest single dependency in the bundle
- * is the TypeScript compiler (18 MB of source), the first candidate for a smaller download.
+ * Lowered on 24 Dec 2026, when single copies of shared packages, one TypeScript compiler and one terminal library made
+ * the archives 10 to 21 % smaller: 74.1 (Alpine), 74.2 (Linux arm64), 76.2 (Linux x64), 66.1 (macOS arm64), 68.5 (macOS
+ * x64), 82.6 (Windows arm64) and 84.6 MiB (Windows x64). An archive that outgrows its ceiling may bundle a package
+ * twice again; `analyze:bundle` shows what is in the executable.
  */
 export const MAX_RELEASE_ARCHIVE_BYTES: Record<(typeof EXPECTED_RELEASE_ARCHIVES)[number], number> = {
-  'alpine.tar.gz': 100 * MEBIBYTE,
-  'linux-arm.tar.gz': 105 * MEBIBYTE,
-  'linux.tar.gz': 100 * MEBIBYTE,
-  'macos-arm.tar.gz': 90 * MEBIBYTE,
-  'macos.tar.gz': 90 * MEBIBYTE,
-  'windows-arm.zip': 105 * MEBIBYTE,
-  'windows.zip': 105 * MEBIBYTE
+  'alpine.tar.gz': 82 * MEBIBYTE,
+  'linux-arm.tar.gz': 82 * MEBIBYTE,
+  'linux.tar.gz': 84 * MEBIBYTE,
+  'macos-arm.tar.gz': 72 * MEBIBYTE,
+  'macos.tar.gz': 75 * MEBIBYTE,
+  'windows-arm.zip': 91 * MEBIBYTE,
+  'windows.zip': 93 * MEBIBYTE
 };
 
 export const verifyCandidateArchives = async (directory = DIST_PACKAGE_FOLDER_PATH) => {
-  const actualArchives = (await readdir(directory))
-    .filter((fileName) => fileName.endsWith('.tar.gz') || fileName.endsWith('.zip'))
-    .sort();
+  const actualArchives = (await readdir(directory)).filter(isReleaseArchive).sort();
 
   if (
-    actualArchives.length !== EXPECTED_RELEASE_ARCHIVES.length ||
-    actualArchives.some((fileName, index) => fileName !== EXPECTED_RELEASE_ARCHIVES[index])
+    actualArchives.length !== PUBLISHED_RELEASE_ARCHIVES.length ||
+    actualArchives.some((fileName, index) => fileName !== PUBLISHED_RELEASE_ARCHIVES[index])
   ) {
     throw new Error(
-      `Release candidate archive set mismatch. Expected ${EXPECTED_RELEASE_ARCHIVES.join(', ')}; received ${
+      `Release candidate archive set mismatch. Expected ${PUBLISHED_RELEASE_ARCHIVES.join(', ')}; received ${
         actualArchives.join(', ') || '(none)'
       }.`
     );
   }
 
-  for (const fileName of actualArchives as (typeof EXPECTED_RELEASE_ARCHIVES)[number][]) {
+  for (const fileName of EXPECTED_RELEASE_ARCHIVES) {
     const { size } = await stat(join(directory, fileName));
     const maximumSize = MAX_RELEASE_ARCHIVE_BYTES[fileName];
     if (size > maximumSize) {
@@ -58,6 +70,11 @@ export const verifyCandidateArchives = async (directory = DIST_PACKAGE_FOLDER_PA
           maximumSize / MEBIBYTE
         ).toFixed(0)} MiB.`
       );
+    }
+    const zstdArchiveName = toZstdArchiveName(fileName);
+    const { size: zstdSize } = await stat(join(directory, zstdArchiveName));
+    if (zstdSize > size) {
+      throw new Error(`Release archive ${zstdArchiveName} is larger than ${fileName}.`);
     }
   }
 

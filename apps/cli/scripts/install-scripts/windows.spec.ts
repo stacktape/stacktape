@@ -4,11 +4,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
+import * as tar from 'tar';
 import { prepareInstallAssets } from '../publish-install-scripts';
 import { generateReleaseChecksums } from '../release/checksums';
+import { toZstdArchiveName } from '../release/verify-candidate-assets';
 
 /** The archive the installer must choose here: this machine's build, whichever published name runs. */
 const nativeArchive = process.arch === 'arm64' ? 'windows-arm.zip' : 'windows.zip';
+/** The one it takes instead where Windows' tar.exe unpacks zstd. */
+const nativeZstdArchive = toZstdArchiveName(nativeArchive);
 
 /**
  * A home, a local release whose archive holds `executable` as stacktape.exe, and `run`, which runs the installer as a
@@ -23,7 +27,8 @@ const windowsFixture = async (
   if (!powershell) throw new Error('The Windows installer lane requires PowerShell (pwsh or powershell) on PATH.');
   const root = await mkdtemp(join(tmpdir(), 'stacktape-windows-installer-'));
   try {
-    const home = join(root, 'home');
+    // A user folder is named after its owner. tar.exe can't open a path with characters outside the system's code page.
+    const home = join(root, 'Čongrády');
     const bin = join(home, '.stacktape', 'bin');
     const downloads = join(root, 'downloads');
     await mkdir(bin, { recursive: true });
@@ -35,6 +40,9 @@ const windowsFixture = async (
     zip.addFile('session-manager-plugin/smp.exe', Buffer.from('bundled plugin bytes'));
     for (const [name, content] of Object.entries(extraFiles)) zip.addFile(name, Buffer.from(content));
     await writeFile(join(downloads, nativeArchive), zip.toBuffer());
+    const payload = join(root, 'payload');
+    zip.extractAllTo(payload, true, true);
+    await tar.c({ zstd: true, file: join(downloads, nativeZstdArchive), cwd: payload }, readdirSync(payload));
     await generateReleaseChecksums({ directory: downloads });
     const installer = join(root, 'windows.ps1');
     const assets = await prepareInstallAssets({ version: '4.0.0-preview.17' });
@@ -59,7 +67,7 @@ class Environment {
 }
 function Invoke-WebRequest {
   param([string] $Uri, [string] $OutFile, [switch] $UseBasicParsing)
-  if ($Uri -notmatch '^https://github.com/stacktape/stacktape/releases/download/4\\.0\\.0-preview\\.17/(${nativeArchive.replace('.', '\\.')}|SHA256SUMS)$') {
+  if ($Uri -notmatch '^https://github.com/stacktape/stacktape/releases/download/4\\.0\\.0-preview\\.17/(${nativeArchive.replace('.', '\\.')}|${nativeZstdArchive.replaceAll('.', '\\.')}|SHA256SUMS)$') {
     throw "Unexpected download: $Uri"
   }
   Copy-Item (Join-Path $env:INSTALLER_DOWNLOADS ($Uri.Split('/')[-1])) $OutFile
@@ -152,6 +160,21 @@ test(`the installer installs ${nativeArchive} on this machine, rejects tampering
     // The download and the unpacked copy do not stay behind.
     expect(readdirSync(join(home, '.stacktape'))).toEqual(['bin']);
     expect(run().exitCode).toBe(0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+// Where tar.exe unpacks zstd, it is the one that fails here. Elsewhere the installer takes the ZIP from the start.
+test('the installer takes the ZIP when the zstd archive cannot be unpacked', async () => {
+  const { root, home, bin, downloads, run } = await windowsFixture({ content: 'candidate binary bytes' });
+  try {
+    await writeFile(join(downloads, nativeZstdArchive), 'not zstd');
+    await generateReleaseChecksums({ directory: downloads });
+    const installed = run();
+    expect(installed.exitCode, installed.stdout.toString() + installed.stderr.toString()).toBe(0);
+    expect(await readFile(join(bin, 'stacktape.exe'), 'utf8')).toBe('candidate binary bytes');
+    expect(readdirSync(join(home, '.stacktape'))).toEqual(['bin']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

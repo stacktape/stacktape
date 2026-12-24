@@ -65,6 +65,7 @@ export const getPlatform = (): SupportedPlatform => {
 
 export const configureNativeRuntimeForPlatform = (platform = getPlatform()) => {
   if (platform === 'alpine') {
-    process.env.OPENTUI_LIBC = 'musl';
+    // Not an assignment: a release build replaces `process.env.OPENTUI_LIBC` with a constant.
+    Object.assign(process.env, { OPENTUI_LIBC: 'musl' });
   }
 };
