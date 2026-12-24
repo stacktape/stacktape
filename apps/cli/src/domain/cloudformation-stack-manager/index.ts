@@ -1,4 +1,3 @@
-import { diffTemplate } from '@aws-cdk/cloudformation-diff';
 import { publicCommandName } from '../../config/cli/public-names';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import type { IamRoleStatement } from '@domain-services/cloudformation-stack-manager/types';
@@ -22,7 +21,6 @@ import type {
 } from '@aws-sdk/client-cloudformation';
 import type { MonitoredStackEvent } from 'src/aws/cloudformation-stacks';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
-import { ResourceImpact } from '@aws-cdk/cloudformation-diff';
 import type { Tag } from '@aws-sdk/client-ecs';
 import { operationProgress, operationSession, selectStackProgress } from '@application-services/operation-manager';
 import { maskChangeSetSecrets } from './mask-change-set-secrets';
@@ -57,6 +55,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
+import { cloudformationDiff } from '@utils/cloudformation-diff';
 import { wait, compareCodeUnits } from '@utils/misc';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import type { EarlyDelete } from './early-deletes';
@@ -350,8 +349,10 @@ type StackMonitoringResult = {
 
 /** Resources CloudFormation deletes in the cleanup after an update: those removed from the template and replaced ones. */
 export const countResourcesDeletedDuringCleanup = (templateDiff: TemplateDiff | undefined) => {
+  if (!templateDiff) return 0;
+  const { ResourceImpact } = cloudformationDiff();
   let count = 0;
-  templateDiff?.resources?.forEachDifference((_logicalId, diff) => {
+  templateDiff.resources?.forEachDifference((_logicalId, diff) => {
     // A removed resource with a Retain policy is only orphaned.
     if (
       diff.changeImpact === ResourceImpact.WILL_DESTROY ||
@@ -474,15 +475,10 @@ class StackManager {
     this.#nextVersionAfterRefetch = null;
     this.#resourcesRemovedByUpdate = undefined;
 
-    // The resources are listed together with the details. A stack that first had to finish another operation is
-    // listed again once it has.
-    const [fetchedDetails, listedResources] = await Promise.allSettled([
-      awsSdkManager.cloudFormation.getDetails(stackName),
-      awsSdkManager.cloudFormation.getResources(stackName)
-    ]);
-    if (fetchedDetails.status === 'rejected') {
-      throw fetchedDetails.reason;
-    }
+    // The resources are listed together with the details, and while the lock is taken. A stack that first had to finish
+    // another operation, or that one may have changed, is listed again.
+    const listing = Promise.allSettled([awsSdkManager.cloudFormation.getResources(stackName)]);
+    const fetchedDetails = await awsSdkManager.cloudFormation.getDetails(stackName);
     const waitUntilReady = (details: StackDetails | null) =>
       this.waitForStackToBeReadyForOperation({
         stackDetails: details,
@@ -490,7 +486,7 @@ class StackManager {
         commandRequiresDeployedStack,
         activity
       });
-    let { stackDetails } = await waitUntilReady(fetchedDetails.value);
+    let { stackDetails } = await waitUntilReady(fetchedDetails);
     const lock = stackDetails
       ? await takeStackLock?.((description) => activity.update({ title: description }))
       : undefined;
@@ -501,9 +497,10 @@ class StackManager {
       if (!current || current.StackStatus?.startsWith('DELETE_')) lock.abandon();
       ({ stackDetails } = current ? await waitUntilReady(current) : { stackDetails: current });
     }
-    this.stackDeletedWhileWaiting = Boolean(fetchedDetails.value) && !stackDetails;
+    this.stackDeletedWhileWaiting = Boolean(fetchedDetails) && !stackDetails;
+    const [listedResources] = await listing;
     const stackResources =
-      stackDetails === fetchedDetails.value && listedResources.status === 'fulfilled'
+      stackDetails === fetchedDetails && listedResources.status === 'fulfilled'
         ? listedResources.value
         : await awsSdkManager.cloudFormation.getResources(stackName);
 
@@ -1735,7 +1732,9 @@ class StackManager {
       }
     };
     const templateDiff =
-      cfStackAction === 'update' ? diffTemplate(templateManager.oldTemplate, updatedTemplate) : undefined;
+      cfStackAction === 'update'
+        ? cloudformationDiff().diffTemplate(templateManager.oldTemplate, updatedTemplate)
+        : undefined;
     const changeLists = formatChangeSummary({ cfStackAction, templateDiff }).lists;
     const { totalSeconds, resourceEstimatesSeconds } = getStackDeploymentEstimate({
       cfStackAction,

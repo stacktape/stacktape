@@ -26,7 +26,6 @@ import { S3 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { Pend, stringMatchesGlob, valueText } from '@utils/misc';
 import fsExtra from 'fs-extra';
-import mime from 'mime';
 import StreamSink from 'streamsink';
 import { MultipartETag } from './multipart-etag';
 
@@ -35,6 +34,13 @@ const MAX_PUTOBJECT_SIZE = 5 * 1024 * 1024 * 1024;
 const MAX_DELETE_COUNT = 1000;
 const MIN_MULTIPART_SIZE = 5 * 1024 * 1024;
 const TO_UNIX_RE = new RegExp(quotemeta(path.sep), 'g');
+
+/** Undefined for an unknown extension: the SDK leaves out a header without a value. */
+const contentTypeOf = (filePath: string): string | undefined => {
+  // Loaded with the first upload: the package builds its whole type table when it loads.
+  const { default: mime }: typeof import('mime') = require('mime');
+  return mime.getType(filePath) ?? undefined;
+};
 
 interface S3SyncOptions {
   clientArgs: S3ClientConfig;
@@ -226,8 +232,7 @@ export class S3Sync {
     const s3Params = extend({}, params.s3Params);
 
     if (s3Params.ContentType === undefined) {
-      // The SDK leaves out a header whose value is null or undefined.
-      s3Params.ContentType = mime.getType(localFile) ?? undefined;
+      s3Params.ContentType = contentTypeOf(localFile);
     }
 
     let fatalError = false;
@@ -1097,8 +1102,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean) 
           CopySource: `${upDownFileParams.s3Params.Bucket}/${fullKey}`,
           TaggingDirective: 'REPLACE',
           MetadataDirective: 'REPLACE',
-          // The SDK leaves out a header whose value is null or undefined.
-          ContentType: mime.getType(fullPath) ?? undefined,
+          ContentType: contentTypeOf(fullPath),
           ...upDownFileParams.s3Params,
           Key: fullKey
         });

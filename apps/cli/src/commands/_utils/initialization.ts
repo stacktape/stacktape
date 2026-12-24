@@ -136,9 +136,9 @@ const securityScanningAccount = (accountId: string) =>
         SCANNING_RESTRICTIVENESS[a.securityScanning ?? 'CONFIGURATION_AND_DEPENDENCIES']
     )[0];
 
-export const getConfigManagerContext = (stackContext: StackContext): ConfigManagerInitContext => {
+export const getConfigManagerContext = async (stackContext: StackContext): Promise<ConfigManagerInitContext> => {
   return {
-    helperLambdaDetails: globalStateManager.helperLambdaDetails,
+    helperLambdaDetails: await globalStateManager.loadHelperLambdas(),
     // Organization data is loaded by commands that use the Console (deploy); a plain validate decides by the config
     // and the stage name.
     consoleStageType: () =>
@@ -325,7 +325,7 @@ export const initializeControlPlaneOperation = async ({
 export const initializePackageOperation = async () => {
   await loadLocalAwsContext({ lookUpAccount: false });
   const stackContext = getStackContext();
-  await configManager.init({ configRequired: true, context: getConfigManagerContext(stackContext) });
+  await configManager.init({ configRequired: true, context: await getConfigManagerContext(stackContext) });
   await packagingManager.init();
   // What a deployment installs before it packages, `package` has to install too: a framework build such as
   // `astro build` runs the project's own installed tooling, and without this step a fresh checkout built whatever
@@ -461,7 +461,7 @@ export const initializeStackOperationLifecycle = async ({
   }
   const stackContext = getStackContext();
   await beforeConfigInit?.(stackContext);
-  await configManager.init({ configRequired: true, context: getConfigManagerContext(stackContext) });
+  await configManager.init({ configRequired: true, context: await getConfigManagerContext(stackContext) });
   if (globalConfig) {
     configManager.applyGlobalConfig(globalConfig);
   }
@@ -471,6 +471,11 @@ export const initializeStackOperationLifecycle = async ({
     title: 'Loading metadata from AWS',
     phase: 'INITIALIZE'
   });
+
+  // Only the summary of a deployment shows what the stack spends. A new stack has spent nothing, so its deploy waits for
+  // the answer while it builds (see `deployLocally`).
+  const budgetsLoaded = commandModifiesStack ? budgetManager.init({ parent: loadMetadataFromAwsActivity }) : undefined;
+  budgetsLoaded?.catch(() => {});
 
   // we are using allSettled instead of all because we want all operations to finish before throwing (especially startStackOperationRecording)
   // at the same time we want to make execution as fast and parallel as possible
@@ -512,8 +517,6 @@ export const initializeStackOperationLifecycle = async ({
         reuseVpc: configManager.reuseVpcConfig,
         resourcesRequiringPrivateSubnet: configManager.allResourcesRequiringPrivateSubnets
       }),
-      // Only the summary of a deployment shows what the stack spends.
-      commandModifiesStack ? budgetManager.init({ parent: loadMetadataFromAwsActivity }) : undefined,
       domainManager.init({
         domains: configManager.allUsedDomainsInConfig,
         fromParameterStore: true,
@@ -534,6 +537,7 @@ export const initializeStackOperationLifecycle = async ({
       }),
       notificationManager.init({ consoleApiAccess: usesConsole })
     ]);
+    if (stackManager.existingStackDetails) await budgetsLoaded;
     await Promise.all([
       deployedStackOverviewManager.init({
         stackDetails: stackManager.existingStackDetails,
@@ -703,7 +707,7 @@ export const initializeStackServicesForLocalResolve = async () => {
 
   await loadTargetStackContext();
   const stackContext = getStackContext();
-  await configManager.init({ configRequired: true, context: getConfigManagerContext(stackContext) });
+  await configManager.init({ configRequired: true, context: await getConfigManagerContext(stackContext) });
   await configManager.loadGlobalConfig();
   configManager.validateGuardrails({ hasConfig: true });
 
@@ -745,7 +749,7 @@ export const initializeStackServicesForHotSwapDeploy = async () => {
 
   await loadTargetStackContext();
   const stackContext = getStackContext();
-  await configManager.init({ configRequired: true, context: getConfigManagerContext(stackContext) });
+  await configManager.init({ configRequired: true, context: await getConfigManagerContext(stackContext) });
   await configManager.loadGlobalConfig();
   configManager.validateGuardrails({ hasConfig: true });
 
@@ -834,7 +838,7 @@ export const initializeStackServicesForDevPhase1 = async () => {
 
   await loadTargetStackContext();
   const stackContext = getStackContext();
-  await configManager.init({ configRequired: true, context: getConfigManagerContext(stackContext) });
+  await configManager.init({ configRequired: true, context: await getConfigManagerContext(stackContext) });
   await configManager.loadGlobalConfig();
   configManager.validateGuardrails({ hasConfig: true });
   await Promise.all([
@@ -936,7 +940,7 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   });
 
   const stackContext = getStackContext();
-  const configContext = getConfigManagerContext(stackContext);
+  const configContext = await getConfigManagerContext(stackContext);
   await configManager.init({
     configRequired: commandRequiresConfig,
     context: ignoresConfig

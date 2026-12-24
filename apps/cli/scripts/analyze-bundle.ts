@@ -44,7 +44,8 @@ import {
   OPENTUI_PLATFORM_IDENTIFIERS
 } from './release/build-cli-sources';
 
-type MetafileImport = { path: string; kind: string; external?: boolean };
+/** With code splitting, a deferred import names the output chunk in `path`, and its source module in `entryPoint`. */
+type MetafileImport = { path: string; kind: string; external?: boolean; entryPoint?: string };
 type Metafile = {
   inputs: Record<string, { bytes: number; imports: MetafileImport[] }>;
   outputs: Record<string, { bytes: number; inputs: Record<string, { bytesInOutput: number }>; entryPoint?: string }>;
@@ -62,27 +63,27 @@ export type ModuleAttribution = {
   group: string;
   /** Bytes this module contributes to the emitted JavaScript. */
   bytes: number;
-  /** The load boundary that first brings this module in: the entrypoint or a dynamic `import()` target. */
+  /** The load boundary that first brings this module in: the entrypoint or the target of a deferred load. */
   loadedBy: string;
 };
 
 /**
- * One way code gets loaded: the entrypoint itself, or the target of a dynamic `import()`. Boundaries nest: a command
- * module imported by the dispatcher, which the entrypoint imports dynamically, is at depth 2 and reports only what it
- * adds beyond the entrypoint and the dispatcher. `require()` counts as static, so a boundary's figure is an upper
- * bound for what loading it evaluates.
+ * One way code gets loaded: the entrypoint itself, or the target of a deferred load (`isDeferredLoad`). Boundaries nest:
+ * a command module imported by the dispatcher, which the entrypoint imports dynamically, is at depth 2 and reports only
+ * what it adds beyond the entrypoint and the dispatcher. A `require()` inside a package counts as static, so a
+ * boundary's figure is an upper bound for what loading it evaluates.
  */
 export type LoadBoundary = {
   target: string;
-  /** The module whose `import()` reaches this boundary first; null for the entrypoint. */
+  /** The module whose deferred load reaches this boundary first; null for the entrypoint. */
   importedBy: string | null;
-  /** Dynamic imports between the entrypoint and this boundary. */
+  /** Deferred loads between the entrypoint and this boundary. */
   depth: number;
   addedModules: number;
   addedBytes: number;
 };
 
-/** One step of an import chain: the module reached, and whether a dynamic `import()` reached it. */
+/** One step of an import chain: the module reached, and whether a deferred load reached it. */
 export type ImportHop = { path: string; dynamic: boolean };
 
 /** Everything the release bundle is built from: the CLI with its generated sources, the workspace packages, the lockfile. */
@@ -106,7 +107,18 @@ const RUNTIME_TARGETS: { [platform in SupportedPlatform]: { platform: NodeJS.Pla
   'macos-arm': { platform: 'darwin', arch: 'arm64' }
 };
 
-const DYNAMIC_IMPORT = 'dynamic-import';
+/**
+ * Whether an edge loads its target only when the importing code runs that far: an `import()`, or a `require()` in
+ * Stacktape's own source, which writes one only inside a function to load a package on first use.
+ */
+const isDeferredLoad = (importer: string, { kind }: MetafileImport) =>
+  kind === 'dynamic-import' || (kind === 'require-call' && !importer.includes('node_modules/'));
+
+/** The bundled modules a module imports; what the runtime provides, such as `node:fs`, is left out. */
+const importsOf = (metafile: Metafile, importer: string) =>
+  (metafile.inputs[importer]?.imports ?? [])
+    .map((edge) => ({ target: edge.entryPoint ?? edge.path, deferred: isDeferredLoad(importer, edge) }))
+    .filter(({ target }) => metafile.inputs[target]);
 
 /** A readable owner for a module: the npm package, the workspace package, or the CLI source area. */
 export const getModuleGroup = (repoRelativePath: string): string => {
@@ -122,17 +134,16 @@ export const getModuleGroup = (repoRelativePath: string): string => {
   return directories.slice(0, 3).join('/') || repoRelativePath;
 };
 
-/** Everything `root` loads without a dynamic import, each with the module that first imports it (breadth-first). */
+/** Everything `root` loads without a deferred load, each with the module that first imports it (breadth-first). */
 const getStaticClosure = (metafile: Metafile, root: string): Map<string, string | null> => {
   const importerOf = new Map<string, string | null>([[root, null]]);
   const queue = [root];
   for (let index = 0; index < queue.length; index++) {
-    for (const edge of metafile.inputs[queue[index]!]?.imports ?? []) {
-      if (edge.kind === DYNAMIC_IMPORT || edge.external || !metafile.inputs[edge.path] || importerOf.has(edge.path)) {
-        continue;
-      }
-      importerOf.set(edge.path, queue[index]!);
-      queue.push(edge.path);
+    const importer = queue[index]!;
+    for (const { target, deferred } of importsOf(metafile, importer)) {
+      if (deferred || importerOf.has(target)) continue;
+      importerOf.set(target, importer);
+      queue.push(target);
     }
   }
   return importerOf;
@@ -163,7 +174,7 @@ export const attributeBundle = ({
     }
   }
 
-  // Breadth-first over boundaries, so each dynamic import target is attributed to its shallowest loading context.
+  // Breadth-first over boundaries, so each deferred target is attributed to its shallowest loading context.
   const boundaries: LoadBoundary[] = [];
   const loadedBy = new Map<string, string>();
   /** How each module is reached: the chain of its boundary, then the static imports inside that boundary. */
@@ -202,16 +213,15 @@ export const attributeBundle = ({
     });
     const loadedAfter = new Set([...loadedBefore, ...importerOf.keys()]);
     for (const module of importerOf.keys()) {
-      for (const edge of metafile.inputs[module]?.imports ?? []) {
-        if (edge.kind !== DYNAMIC_IMPORT || edge.external || !metafile.inputs[edge.path]) continue;
-        if (discovered.has(edge.path)) continue;
-        discovered.add(edge.path);
+      for (const { target: next, deferred } of importsOf(metafile, module)) {
+        if (!deferred || discovered.has(next)) continue;
+        discovered.add(next);
         pending.push({
-          target: edge.path,
+          target: next,
           importedBy: module,
           depth: depth + 1,
           loadedBefore: loadedAfter,
-          chain: [...chainTo(module), { path: edge.path, dynamic: true }]
+          chain: [...chainTo(module), { path: next, dynamic: true }]
         });
       }
     }
@@ -251,6 +261,33 @@ export const attributeBundle = ({
   };
 };
 
+const cliRoot = resolve(import.meta.dir, '..');
+const repoRoot = resolve(cliRoot, '..', '..');
+
+const toRepoPath = (metafilePath: string) => relative(repoRoot, resolve(cliRoot, metafilePath)).split('\\').join('/');
+
+/** The release bundle of a platform and what its code comes from: files in `outdir`, or in memory without one. */
+export const bundleRelease = async ({ platform, outdir }: { platform: SupportedPlatform; outdir?: string }) => {
+  const options = getReleaseBundleOptions({ platform, version: 'bundle-analysis' });
+  const target = RUNTIME_TARGETS[platform];
+  const build = await Bun.build({
+    ...options,
+    target: 'bun',
+    ...(outdir && { outdir }),
+    metafile: true,
+    define: {
+      ...options.define,
+      'process.platform': JSON.stringify(target.platform),
+      'process.arch': JSON.stringify(target.arch)
+    },
+    throw: false
+  });
+  if (!build.success) {
+    throw new Error(`The release bundle failed to build:\n${build.logs.map((log) => log.message).join('\n')}`);
+  }
+  return { build, options, attribution: attributeBundle({ metafile: requireMetafile(build.metafile), toRepoPath }) };
+};
+
 const ASSET_KINDS: [RegExp, string][] = [
   [/\.(so|dylib|dll|node)$/, 'native library'],
   [/\.wasm$/, 'WebAssembly'],
@@ -260,7 +297,7 @@ const ASSET_KINDS: [RegExp, string][] = [
 
 const describeAsset = (fileName: string) => ASSET_KINDS.find(([pattern]) => pattern.test(fileName))?.[1] ?? 'other';
 
-const hasOpenTuiPackage = (cliRoot: string, platformId: string) => {
+const hasOpenTuiPackage = (platformId: string) => {
   const scopedName = `core-${platformId}`;
   if (existsSync(join(cliRoot, 'node_modules', '@opentui', scopedName, 'package.json'))) return true;
   const coreDirectory = join(cliRoot, 'node_modules', '@opentui', 'core');
@@ -275,16 +312,15 @@ const main = async () => {
     number: ['top'],
     boolean: ['verify-compile', 'keep-output']
   });
-  const cliRoot = process.cwd();
-  if (!existsSync(join(cliRoot, 'src', 'entrypoints', 'compiled-cli.ts'))) {
+  // The release bundler settings name the entrypoint relative to the working directory.
+  if (process.cwd() !== cliRoot) {
     throw new Error('Run analyze:bundle from apps/cli: pnpm --filter @stacktape/cli run analyze:bundle');
   }
-  const repoRoot = resolve(cliRoot, '..', '..');
   const platform = (args.platform ?? getPlatform()) as SupportedPlatform;
   if (!ALL_SUPPORTED_PLATFORMS.includes(platform)) {
     throw new Error(`Unknown platform ${platform}. Use one of: ${ALL_SUPPORTED_PLATFORMS.join(', ')}.`);
   }
-  const missingNativePackages = OPENTUI_PLATFORM_IDENTIFIERS[platform].filter((id) => !hasOpenTuiPackage(cliRoot, id));
+  const missingNativePackages = OPENTUI_PLATFORM_IDENTIFIERS[platform].filter((id) => !hasOpenTuiPackage(id));
   if (missingNativePackages.length > 0) {
     throw new Error(
       `The OpenTUI native packages for ${platform} are not installed (${missingNativePackages.join(', ')}). ` +
@@ -305,26 +341,7 @@ const main = async () => {
   const bundleDirectory = join(outDirectory, 'bundle');
   const source = createSourceTracker({ repoRoot, scopes: SOURCE_SCOPES, excludePaths: [outDirectory] });
 
-  const options = getReleaseBundleOptions({ platform, version: 'bundle-analysis' });
-  const target = RUNTIME_TARGETS[platform];
-  const build = await Bun.build({
-    ...options,
-    target: 'bun',
-    outdir: bundleDirectory,
-    metafile: true,
-    define: {
-      ...options.define,
-      'process.platform': JSON.stringify(target.platform),
-      'process.arch': JSON.stringify(target.arch)
-    },
-    throw: false
-  });
-  if (!build.success) {
-    throw new Error(`The release bundle failed to build:\n${build.logs.map((log) => log.message).join('\n')}`);
-  }
-  const metafile = requireMetafile(build.metafile);
-  const toRepoPath = (metafilePath: string) => relative(repoRoot, resolve(cliRoot, metafilePath)).split('\\').join('/');
-  const attribution = attributeBundle({ metafile, toRepoPath });
+  const { build, options, attribution } = await bundleRelease({ platform, outdir: bundleDirectory });
 
   const assets = await Promise.all(
     build.outputs
@@ -382,7 +399,7 @@ const main = async () => {
     schemaVersion: 1,
     createdAt: new Date().toISOString(),
     platform,
-    runtimeDefines: target,
+    runtimeDefines: RUNTIME_TARGETS[platform],
     source: {
       before: source.before,
       after: source.after,
@@ -396,7 +413,7 @@ const main = async () => {
       executable:
         'Not predicted. A compiled executable adds the Bun runtime and, when enabled, bytecode. Use --verify-compile or measure a real build:dist output.',
       loadBoundaries:
-        'The entrypoint and each dynamic import() target, nested breadth-first. A boundary reports only what it adds beyond the boundaries loaded before it. require() counts as static, so each figure is an upper bound for what loading the boundary evaluates.'
+        'The entrypoint and each target of a deferred load (an import(), or a require() in our own source), nested breadth-first. A boundary reports only what it adds beyond the boundaries loaded before it. A require() inside a package counts as static, so each figure is an upper bound for what loading the boundary evaluates.'
     },
     totals: {
       javascriptOutputBytes: attribution.outputBytes,
@@ -427,7 +444,7 @@ const main = async () => {
     '',
     `## Load boundaries (top ${top} by added JavaScript)`,
     '',
-    'The entrypoint and each `import()` target, with what it adds beyond the boundaries loaded before it.',
+    'The entrypoint and each target of a deferred load, with what it adds beyond the boundaries loaded before it.',
     '',
     '| Boundary | Depth | Imported by | Added modules | Added JavaScript |',
     '| --- | ---: | --- | ---: | ---: |',

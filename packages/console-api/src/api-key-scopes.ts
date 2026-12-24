@@ -138,9 +138,6 @@ export const apiKeyScopesAllow = (scopes: ApiKeyScopes | null, procedure: string
   return needed === 'identity' || levelIncludes(scopes[needed.area], needed.level);
 };
 
-/** The refusal reason the API sends with a scope refusal, so a client can say what to do. */
-export const API_KEY_SCOPE_REFUSAL_REASON = 'API_KEY_SCOPE';
-
 /**
  * The message of a scope refusal. Released CLIs print only the message after "Permission denied:", so it says what the
  * key has, what the request needs and where to make a key that can.

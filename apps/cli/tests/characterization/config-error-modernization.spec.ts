@@ -6,7 +6,8 @@ import { normalizeCliError } from '@application-services/application-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { TemplateManager } from '@domain-services/template-manager';
 import { getReturnableError, type CliError } from '@utils/errors';
-import { getConfigPath, killPythonBridge, loadRawFileContent, parseUserCodeFilepath } from '@utils/file-loaders';
+import { getConfigPath, loadRawFileContent, parseUserCodeFilepath } from '@utils/file-loaders';
+import { killPythonBridge } from '@utils/python-bridge';
 import { getUserCodeAsFn } from '@utils/user-code-processing';
 import { validatePrimitiveFunctionParams } from '@utils/validation-utils';
 
