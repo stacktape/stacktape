@@ -472,11 +472,6 @@ export const initializeStackOperationLifecycle = async ({
     phase: 'INITIALIZE'
   });
 
-  // Only the summary of a deployment shows what the stack spends. A new stack has spent nothing, so its deploy waits for
-  // the answer only at the end of the initialization.
-  const budgetsLoaded = commandModifiesStack ? budgetManager.init({ parent: loadMetadataFromAwsActivity }) : undefined;
-  budgetsLoaded?.catch(() => {});
-
   // we are using allSettled instead of all because we want all operations to finish before throwing (especially startStackOperationRecording)
   // at the same time we want to make execution as fast and parallel as possible
   try {
@@ -517,6 +512,8 @@ export const initializeStackOperationLifecycle = async ({
         reuseVpc: configManager.reuseVpcConfig,
         resourcesRequiringPrivateSubnet: configManager.allResourcesRequiringPrivateSubnets
       }),
+      // Only the summary of a deployment shows what the stack spends.
+      commandModifiesStack ? budgetManager.init({ parent: loadMetadataFromAwsActivity }) : undefined,
       domainManager.init({
         domains: configManager.allUsedDomainsInConfig,
         fromParameterStore: true,
@@ -537,7 +534,6 @@ export const initializeStackOperationLifecycle = async ({
       }),
       notificationManager.init({ consoleApiAccess: usesConsole })
     ]);
-    if (stackManager.existingStackDetails) await budgetsLoaded;
     await Promise.all([
       deployedStackOverviewManager.init({
         stackDetails: stackManager.existingStackDetails,
@@ -579,9 +575,6 @@ export const initializeStackOperationLifecycle = async ({
       phase: 'INITIALIZE'
     });
   }
-  // Credentials that may not read budgets stop the deploy here. The hooks, and whatever the command does next, change
-  // things: a missing secret is created, or the EC2 runner starts.
-  await budgetsLoaded;
   if (!deferStartHooks) await commandLifecycle.processHooks({ captureType: 'START' });
 
   return { args: captureCommandArgs(), stackContext } as const;

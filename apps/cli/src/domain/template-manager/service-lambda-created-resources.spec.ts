@@ -95,7 +95,7 @@ const run = ({
   const converted = createNewQueuesAndRulesThroughServiceLambda({
     template,
     deployedTypes,
-    stacktapeLogicalNames: new Set(Object.keys(template.Resources).filter((id) => id !== 'UserQueue')),
+    stacktapeLogicalNames: new Set(Object.keys(template.Resources).filter((id) => !id.startsWith('User'))),
     stackName,
     serviceLambdaLogicalName: 'StacktapeServiceLambdaCustomResourceFunction',
     serviceLambdaRoleLogicalName: 'StacktapeServiceLambdaRole',
@@ -161,6 +161,13 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
     expect(valueAt(resources, 'WorkerEvent0EventSourceMapping.Properties.EventSourceArn')).toEqual({
       'Fn::GetAtt': ['JobsQueue', 'Arn']
     });
+  });
+
+  test('a role the user wrote keeps waiting for the queue, because what uses the role may not', () => {
+    const template = buildTemplate();
+    template.Resources.UserRole = structuredClone(template.Resources.WorkerRole);
+    const { resources } = run({ template });
+    expect(resources.UserRole).toEqual(buildTemplate().Resources.WorkerRole);
   });
 
   test('a role that names a queue inside another function keeps waiting for the queue', () => {

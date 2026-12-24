@@ -96,6 +96,16 @@ describe('createNewRolesBesideTheirResources', () => {
     expect(template.Resources.ApiFunction.DependsOn).toEqual(['ApiRole', 'FilesBucket']);
   });
 
+  test('a mapped name leaves an attribute of the resource with that name a reference', () => {
+    const template = buildTemplate(role(bucketArn));
+    template.Resources.ApiFunction = {
+      Type: 'AWS::Lambda::Function',
+      Properties: { Role: { 'Fn::Sub': ['${ApiRole.Arn}${ApiRole}', { ApiRole: '' }] } }
+    };
+    convert(template);
+    expect(template.Resources.ApiFunction.DependsOn).toEqual(['FilesBucket']);
+  });
+
   test('a deployed role keeps waiting for its resources, new ones included', () => {
     const deployed = buildTemplate();
     const updated = convert(buildTemplate(role(tableArn, bucketArn)), deployed);

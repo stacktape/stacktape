@@ -3,9 +3,10 @@ export const getTemplateDependencies = (resource: object | undefined, logicalIds
   const found = new Set<string>();
   const addFromSub = (value: unknown) => {
     const [text, variables] = [value].flat() as unknown[];
-    for (const [, name] of String(text).matchAll(/\$\{([^!}.]+)(?:\.[^}]*)?\}/g)) {
-      // A name in the function's own map is a variable, also when a resource has the same name.
-      if (name && logicalIds.has(name) && !Object.hasOwn(variables ?? {}, name)) found.add(name);
+    for (const [, token = ''] of String(text).matchAll(/\$\{([^!}][^}]*)\}/g)) {
+      // A whole token in the function's own map is a variable: a mapped `Role` leaves `Role.Arn` a reference.
+      const [name = ''] = token.split('.');
+      if (logicalIds.has(name) && !Object.hasOwn(variables ?? {}, token)) found.add(name);
     }
   };
   const visit = (value: unknown) => {

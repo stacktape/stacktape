@@ -290,7 +290,7 @@ describe('stack operation lock', () => {
 });
 
 describe('waiting for the stack lock', () => {
-  test('takes the lock as soon as the operation holding it releases it, and says it waited', async () => {
+  test('takes the lock as soon as the operation holding it releases it', async () => {
     const { store } = memoryStore();
     let time = 0;
     const running = await acquireStackLock(options(store, 'running', () => time));
@@ -306,10 +306,9 @@ describe('waiting for the stack lock', () => {
         if (sleeps.length === 2) await running.release();
       }
     });
-    expect(taken.waited).toBe(true);
+    expect(taken.isHeld()).toBe(true);
     expect(waits).toEqual(['running', 'running']);
     expect(sleeps).toEqual([STACK_LOCK_WAIT_POLL_MS, STACK_LOCK_WAIT_POLL_MS]);
-    expect(taken.lock.previousReleaseAtMs).toBe(2 * STACK_LOCK_WAIT_POLL_MS);
   });
 
   test('takes over a killed operation once its lease ends, without waiting longer than needed', async () => {
@@ -327,7 +326,7 @@ describe('waiting for the stack lock', () => {
       }
     });
     expect(sleeps).toEqual([1200]);
-    expect(taken.lock.tookOverFrom?.invocationId).toBe('killed');
+    expect(taken.tookOverFrom?.invocationId).toBe('killed');
     expect(JSON.parse(current()!.body)).toMatchObject({ invocationId: 'next', startedAtMs: STACK_LOCK_LEASE_MS });
   });
 
@@ -339,8 +338,7 @@ describe('waiting for the stack lock', () => {
         throw new Error('should not wait');
       }
     });
-    expect(taken.waited).toBe(false);
-    expect(taken.lock.previousReleaseAtMs).toBeUndefined();
+    expect(taken.isHeld()).toBe(true);
     const failure = new Error('Access Denied');
     await expect(
       waitForStackLock({

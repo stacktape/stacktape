@@ -124,14 +124,11 @@ export const parseStackLockHolder = (body: string): StackLockHolder | undefined 
   return undefined;
 };
 
-/** What a released lock says: when it was released, and the number of the holder that released it. */
-const parseReleased = (body: string): { releasedAtMs?: number; fence?: number } => {
+/** What a released lock says: the number of the holder that released it. */
+const parseReleased = (body: string): { fence?: number } => {
   try {
-    const { releasedAtMs, fence } = JSON.parse(body) as { releasedAtMs?: unknown; fence?: unknown };
-    return {
-      ...(typeof releasedAtMs === 'number' ? { releasedAtMs } : {}),
-      ...(typeof fence === 'number' ? { fence } : {})
-    };
+    const { fence } = JSON.parse(body) as { fence?: unknown };
+    return typeof fence === 'number' ? { fence } : {};
   } catch {
     return {};
   }
@@ -165,8 +162,6 @@ export type HeldStackLock = {
   fence: number;
   /** The operation that stopped without releasing the lock, when this one took it over after its lease ended. */
   tookOverFrom?: StackLockHolder;
-  /** When the previous operation released the lock, if it did. */
-  previousReleaseAtMs?: number;
   /** False once another operation took the lock over, because this one could not renew it in time. */
   isHeld: () => boolean;
   /**
@@ -297,7 +292,7 @@ export const acquireStackLock = async ({
     return replaced;
   };
 
-  const take = async (): Promise<{ etag: string; tookOverFrom?: StackLockHolder; previousReleaseAtMs?: number }> => {
+  const take = async (): Promise<{ etag: string; tookOverFrom?: StackLockHolder }> => {
     if (resumeTenureId) return resume();
     const created = await store.create(bodyAt(now()));
     if (created !== 'conflict') return created;
@@ -334,11 +329,7 @@ export const acquireStackLock = async ({
     }
     const replaced = await replaceOwn(bodyAt(now()), existing.etag);
     if (replaced === 'conflict') throw new StackLockedError(holder ?? unknownHolder(), now());
-    return {
-      ...replaced,
-      ...(holder && !ownActiveLock ? { tookOverFrom: holder } : {}),
-      ...(released.releasedAtMs === undefined ? {} : { previousReleaseAtMs: released.releasedAtMs })
-    };
+    return { ...replaced, ...(holder && !ownActiveLock ? { tookOverFrom: holder } : {}) };
   };
 
   const taken = await take();
@@ -370,7 +361,6 @@ export const acquireStackLock = async ({
     tenureId,
     fence,
     ...(taken.tookOverFrom ? { tookOverFrom: taken.tookOverFrom } : {}),
-    ...(taken.previousReleaseAtMs === undefined ? {} : { previousReleaseAtMs: taken.previousReleaseAtMs }),
     isHeld: () => held,
     confirm: async () => {
       // Queued behind every other renewal: two writes with the same ETag would fail one of them, which reads as a takeover.
@@ -416,14 +406,12 @@ export const waitForStackLock = async ({
   acquire: () => Promise<HeldStackLock>;
   onWaiting: (busy: StackLockedError) => void;
   sleep?: (ms: number) => Promise<unknown>;
-}): Promise<{ lock: HeldStackLock; waited: boolean }> => {
-  let waited = false;
+}): Promise<HeldStackLock> => {
   for (;;) {
     try {
-      return { lock: await acquire(), waited };
+      return await acquire();
     } catch (error) {
       if (!(error instanceof StackLockedError)) throw error;
-      waited = true;
       onWaiting(error);
       await sleep(Math.min(STACK_LOCK_WAIT_POLL_MS, Math.max(error.retryAfterMs, 500)));
     }

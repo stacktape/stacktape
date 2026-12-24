@@ -205,6 +205,7 @@ type DeleteExecutionOperation = {
       onDeleteRequested: () => Promise<unknown>;
       finishInBackground: boolean;
     }) => Promise<{ deletionContinuesInBackground?: PendingDelete[] } | undefined>;
+    ensureStackNotReplaced: () => Promise<void>;
     existingStackDetails: { EnableTerminationProtection?: boolean; StackStatus?: string } | undefined;
     existingStackResources: EnrichedStackResourceInfo[];
   };
@@ -453,6 +454,9 @@ export const executeDeleteOperation = async ({
   // Every read and refusal comes before anything changes: an unfinished database resize refuses the delete, and the
   // copies and backups a resize kept are listed now. Under the lease, so no resize starts after the check.
   const lock = await holdLock?.();
+  // The question and a paused machine can take any time. From here on the lock keeps the stack from being replaced.
+  await lock?.confirm();
+  await stack.ensureStackNotReplaced();
   const databaseResizes = await prepareDatabaseResizes?.();
 
   // Only then the stage's features: spend stops end and are restored, a sleeping Aurora database starts, and the runs
@@ -476,6 +480,8 @@ export const executeDeleteOperation = async ({
     template: deployedTemplate,
     resources: stack.existingStackResources
   });
+  // The hooks can take long too. The scale-down and the emptying below find what they change by name.
+  await lock?.confirm();
   // CloudFormation cannot delete a bucket or repository that still has content, so emptying them finishes first. It
   // overlaps the ECS scale-down and the CloudFront disable that the stack delete starts.
   const deleteResult = await stack
@@ -483,7 +489,6 @@ export const executeDeleteOperation = async ({
       // Emptying the bucket keeps the lock, so a deploy cannot start until CloudFormation has accepted the delete. From
       // then on a deploy sees the stack being deleted.
       beforeDelete: async () => {
-        await lock?.confirm();
         // Everything but the lock and the stage's records. The records say what a feature changed (a sleeping stage's
         // task counts, its stopped databases): a delete that stops before CloudFormation has it must leave a stage that
         // can still be brought back.

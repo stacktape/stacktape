@@ -27,14 +27,21 @@ class BudgetManager {
   }
 
   init = async ({ parent }: { parent?: Activity } = {}) => {
-    const activity = { kind: 'FETCH_BUDGET_INFO', title: 'Fetching budget info' } as const;
-    // A first deploy continues without waiting for the budgets.
-    if (parent) await parent.run({ ...activity, instance: 'Cost budgets', outlivesParent: true }, this.loadBudgets);
-    else await operationProgress.run(activity, this.loadBudgets);
+    const fetchBudgetInfoActivity = operationProgress.start(
+      { kind: 'FETCH_BUDGET_INFO', title: 'Fetching budget info', ...(parent && { instance: 'Cost budgets' }) },
+      parent
+    );
+    // Local AWS emulators have no billing data; omission requires both an opt-in and a loopback endpoint.
+    if (this.skipsLocalCostDiscovery) {
+      this.budgets = [];
+      fetchBudgetInfoActivity.succeed();
+      return;
+    }
+    await this.loadBudgets();
+    fetchBudgetInfoActivity.succeed();
   };
 
   loadBudgets = async () => {
-    // Local AWS emulators have no billing data; omission requires both an opt-in and a loopback endpoint.
     if (this.skipsLocalCostDiscovery) {
       this.budgets = [];
       return;

@@ -5403,7 +5403,6 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/deployment-artifact-manager/release-since-start.spec.ts',
       'apps/cli/src/domain/deployment-artifact-manager/failed-first-deploy-cleanup.spec.ts',
       'apps/cli/src/domain/deployment-artifact-manager/refused-function-reads.spec.ts',
-      'apps/cli/src/commands/_utils/budgets-before-changes.spec.ts',
       'apps/cli/tests/synthesis-families/release-command.spec.ts',
       'apps/cli/src/domain/database-resize/aurora.spec.ts',
       'apps/cli/src/domain/database-resize/blue-green.spec.ts',

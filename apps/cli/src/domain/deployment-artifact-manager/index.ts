@@ -349,7 +349,12 @@ class DeploymentArtifactManager {
     const tags = stackManager.getTags();
     const usable = Promise.all([
       awsSdkManager.s3.createBucket({ bucketName, region, policy: getDeploymentBucketPolicy({ bucketName, region }) }),
-      this.#createRepository()
+      awsSdkManager.ecr.createRepository({
+        repositoryName: this.repositoryName,
+        scanOnPush: true,
+        lifecyclePolicyText: DEPLOYMENT_REPOSITORY_LIFECYCLE_POLICY_TEXT,
+        tags
+      })
     ]).then(
       () => createResourcesForArtifactsActivity.succeed(),
       (error) => {
@@ -371,18 +376,12 @@ class DeploymentArtifactManager {
     return { usable, completed };
   };
 
-  #createRepository = () =>
-    awsSdkManager.ecr.createRepository({
-      repositoryName: this.repositoryName,
-      scanOnPush: true,
-      lifecyclePolicyText: DEPLOYMENT_REPOSITORY_LIFECYCLE_POLICY_TEXT,
-      tags: stackManager.getTags()
-    });
-
   /**
-   * Deletes the deployment bucket and image repository with their contents. Missing ones count as deleted. Their names
-   * come from the stage, so a first deploy that starts meanwhile uses the same ones: they are deleted only under the
-   * stack's lock, and stay when that deploy has the lock or `isUnused` answers no.
+   * Deletes the deployment bucket and image repository with their contents. Their names come from the stage, so a first
+   * deploy that starts meanwhile uses the same ones. So objects are deleted only right after the stack's lock was
+   * confirmed, and the repository goes only once the bucket is gone: a deploy that has the lock has both. They stay when
+   * another operation has the lock or `isUnused` answers no, and the next deploy of the stage uses them. Returns false
+   * when somebody else had already deleted the bucket, which leaves the repository.
    */
   #deleteArtifactStoreIfUnused = async ({
     operation,
@@ -392,38 +391,70 @@ class DeploymentArtifactManager {
     isUnused: () => Promise<boolean>;
   }) => {
     const bucketName = this.deploymentBucketName;
-    if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) {
-      if (await isUnused()) await awsSdkManager.ecr.deleteRepository(this.repositoryName);
-      return;
+    if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return false;
+    let bucketDeleted = false;
+    try {
+      await cleanUpUnderStackLock({
+        bucketName,
+        operation,
+        cleanUp: async (lock) => {
+          if (!(await isUnused())) return;
+          // A later pass deletes what was written while the previous one ran.
+          for (let pass = 0; pass < 3; pass++) {
+            const versions = (await awsSdkManager.s3.listObjectVersions(bucketName)).flatMap(({ Key, VersionId }) =>
+              Key && Key !== STACK_LOCK_S3_KEY ? [{ Key, VersionId }] : []
+            );
+            if (!versions.length) break;
+            // After the list: what a deploy that took the lock over uploads is not in it.
+            if (!(await lock.confirm())) return;
+            await awsSdkManager.s3.deleteObjects(bucketName, versions);
+          }
+          // S3 deletes only an empty bucket, so the lock goes last. A deploy that takes the lock in the moment before the
+          // bucket is deleted makes S3 refuse.
+          bucketDeleted = (await lock.remove()) && (await awsSdkManager.s3.deleteEmptyBucket({ bucketName }));
+        }
+      });
+    } catch (error) {
+      if (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true)) throw error;
+      return false;
     }
-    await cleanUpUnderStackLock({
-      bucketName,
-      operation,
-      cleanUp: async (lock) => {
-        if (!(await isUnused())) return;
-        await awsSdkManager.ecr.deleteRepository(this.repositoryName);
-        await awsSdkManager.s3.emptyBucket({ bucketName, exceptKey: STACK_LOCK_S3_KEY });
-        // Emptying can take long. Nobody can take a lock that was just renewed.
-        await lock.confirm();
-        lock.detach();
-        // S3 deletes only an empty bucket, so the lock goes last. A deploy that takes the lock in the moment before the
-        // bucket is deleted makes S3 refuse. It then has the bucket, and gets the repository back.
-        const lockVersions = (await awsSdkManager.s3.listObjectVersions(bucketName)).flatMap(({ Key, VersionId }) =>
-          Key === STACK_LOCK_S3_KEY ? [{ Key, VersionId }] : []
-        );
-        await awsSdkManager.s3.deleteObjects(bucketName, lockVersions);
-        if (!(await awsSdkManager.s3.deleteEmptyBucket({ bucketName }))) await this.#createRepository();
-      }
-    });
+    if (bucketDeleted) await awsSdkManager.ecr.deleteRepository(this.repositoryName);
+    return true;
   };
 
   /** After a stack delete: deletes the bucket and repository, unless a deploy is creating the stage again. */
-  deleteArtifactStore = () =>
-    this.#deleteArtifactStoreIfUnused({
-      operation: 'delete',
-      isUnused: async () =>
-        isStackGone(await awsSdkManager.cloudFormation.getDetails(globalStateManager.targetStack.stackName))
-    });
+  deleteArtifactStore = async () => {
+    const { stackName } = globalStateManager.targetStack;
+    const deletedStackId = stackManager.existingStackDetails?.StackId;
+    const isUnused = async () => {
+      const stack = await awsSdkManager.cloudFormation.getDetails(stackName);
+      // The delete can return while AWS still removes resources that cost nothing, and one of them can fail.
+      if (stack?.StackStatus === 'DELETE_FAILED' && stack.StackId === deletedStackId) {
+        const failed = (await awsSdkManager.cloudFormation.getResources(stackName)).filter(
+          ({ ResourceStatus }) => ResourceStatus === 'DELETE_FAILED'
+        );
+        throw new ExpectedError(
+          'STACK',
+          [
+            `AWS could not delete every resource of stack ${stackName}:`,
+            ...failed.map(
+              ({ LogicalResourceId, ResourceStatusReason }) =>
+                `- ${LogicalResourceId}: ${ResourceStatusReason ?? 'deletion failed'}`
+            )
+          ].join('\n'),
+          'Run the delete again after fixing the cause. It retries what is left.'
+        );
+      }
+      return isStackGone(stack);
+    };
+    if (await this.#deleteArtifactStoreIfUnused({ operation: 'delete', isUnused })) return;
+    // Without the bucket nothing says whether a new deploy of the stage already uses the repository.
+    if (await isUnused()) {
+      tuiManager.warn(
+        `The deployment bucket of this stage was already gone. Its image repository ${this.repositoryName} may remain: delete it in Amazon ECR if you don't deploy this stage again.`
+      );
+    }
+  };
 
   /**
    * After a first deploy failed: deletes the bucket and repository `createArtifactStore` made, unless a stack or another
@@ -432,7 +463,12 @@ class DeploymentArtifactManager {
    * this command created is deleted, as CloudFormation's automatic rollback would once the creation fails. A stack whose
    * creation failed without rollback keeps them for the next deploy, which updates it.
    */
-  deleteArtifactStoreOfFailedFirstDeploy = async (stackName: string, { endCreation }: { endCreation: boolean }) => {
+  deleteArtifactStoreOfFailedFirstDeploy = async (
+    stackName: string,
+    { endCreation, interrupted = false }: { endCreation: boolean; interrupted?: boolean }
+  ) => {
+    // Ctrl+C can come between the request and its answer, when no stack may show yet.
+    if (interrupted && stackManager.stackCreationRequested) return;
     // A failed command cancels the caller's wait for the creation, not the AWS calls. A build that fails first would
     // otherwise find no bucket yet and leave the one created a moment later.
     await this.#artifactStoreCreation?.catch(() => {});
@@ -551,6 +587,7 @@ class DeploymentArtifactManager {
         .toSorted((a, b) => getNumericVersion(b) - getNumericVersion(a))
         .at(0) ?? null;
     if (
+      currentStack.StackId !== stackManager.existingStackDetails?.StackId ||
       deployedVersion !== (stackManager.lastDeploymentStackOutput[versionOutput] || null) ||
       latestFastRelease !== this.latestRecordedRelease
     ) {
@@ -2078,7 +2115,8 @@ class DeploymentArtifactManager {
       if (properties.releaseCommand) properties.releaseCommand.run = 'never';
       if (resource.Type === 'AWS::Lambda::Function' && properties.Code) {
         const identityKeys = [tagNames.codeDigest(), tagNames.artifactDigest(), tagNames.sharedLayers()];
-        const tags = ((properties.Tags ?? []) as { Key: string; Value: string }[])
+        // Tags under a condition are not a list. The template sets them, so there is nothing to repair.
+        const tags = (Array.isArray(properties.Tags) ? (properties.Tags as { Key: string; Value: string }[]) : [])
           .filter(({ Key, Value }) => identityKeys.includes(Key) && typeof Value === 'string')
           .map(({ Key, Value }) => ({ key: Key, value: Value }));
         if (tags.length) this.#restoredFunctionTags.push({ logicalId, tags });

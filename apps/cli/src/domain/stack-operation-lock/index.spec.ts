@@ -145,30 +145,6 @@ describe('the stack lock of a command', () => {
     expect(process.env.STP_STACK_LOCK_HOLDERS).toBe(`grandparent,${globalStateManager.invocationId}`);
   });
 
-  describe('says that the stack may have changed since the command read it', () => {
-    const minutesAgo = (minutes: number) => Date.now() - minutes * 60_000;
-    const release = (releasedAtMs: number) => write(JSON.stringify({ released: true, releasedAtMs }));
-    const take = async (stackReadSinceMs?: number) =>
-      (await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy', stackReadSinceMs }))
-        .stackMayHaveChanged;
-
-    test('after a takeover, however long ago the other operation stopped', async () => {
-      write(holder('killed', minutesAgo(60)));
-      expect(await take(Date.now())).toBe(true);
-    });
-
-    test('when another operation released the lock after the command started reading', async () => {
-      release(minutesAgo(5));
-      // This machine was suspended between reading the stack and taking the lock.
-      expect(await take(minutesAgo(10))).toBe(true);
-    });
-
-    test('but not when the last operation ended before the command started', async () => {
-      release(minutesAgo(5));
-      expect(await take(Date.now())).toBe(false);
-    });
-  });
-
   test('a command that took over a stopped operation and failed leaves the lock to expire, for the next one to repair', async () => {
     write(holder('killed', Date.now() - STACK_LOCK_LEASE_MS - 1000));
     const lock = await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { budgetManager } from './index';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationProgress, operationSession } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { resetDomainServiceInitialization } from '@utils/decorators';
 
 const environment = { ...process.env };
@@ -87,19 +87,6 @@ test.each([undefined, '0', 'true'])('keeps normal AWS discovery without the exac
   discovery();
   await budgetManager.init();
   expect(budgetManager.budgets).toEqual([{ BudgetName: 'existing', TimeUnit: 'MONTHLY', BudgetType: 'COST' }]);
-});
-
-test('keeps loading for a first deploy, whose metadata step ends without waiting for it', async () => {
-  operationProgress.setSilentMode(false);
-  const listed = Promise.withResolvers<[]>();
-  spyOn(awsSdkManager.costManagement, 'listBudgets').mockReturnValue(listed.promise);
-  const metadata = operationProgress.start({ kind: 'LOAD_METADATA_FROM_AWS', title: 'Loading metadata from AWS' });
-  const loading = budgetManager.init({ parent: metadata });
-  metadata.succeed();
-  listed.resolve([]);
-  await loading;
-  expect(operationSession.lastActivity).toMatchObject({ eventType: 'FETCH_BUDGET_INFO', status: 'success' });
-  expect(awsSdkManager.costManagement.listBudgets).toHaveBeenCalledTimes(1);
 });
 
 test('invalid local discovery settings are rejected before the real SDK reaches a provider', async () => {

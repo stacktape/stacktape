@@ -183,14 +183,32 @@ export class AwsS3 {
       this.#getErrorHandler(`Failed to configure bucket ${bucketName}.`)
     );
 
-  /** Deletes every object version in a bucket, except those of `exceptKey`. */
-  emptyBucket = async ({ bucketName, exceptKey }: { bucketName: string; exceptKey?: string }) => {
-    // A later pass deletes what was written while the previous one ran.
-    for (let pass = 0; pass < 3; pass++) {
-      const versions = (await this.listObjectVersions(bucketName)).filter(({ Key }) => Key !== exceptKey);
-      if (!versions.length) break;
-      await this.deleteObjects(bucketName, versions as ObjectIdentifier[]);
-    }
+  /** Deletes an object with all its versions, unless it changed since it had this ETag. Says whether it deleted it. */
+  deleteObjectIfUnchanged = async ({
+    bucketName,
+    s3Key,
+    etag
+  }: {
+    bucketName: string;
+    s3Key: string;
+    etag: string;
+  }) => {
+    const versions = (await this.listObjectVersions(bucketName))
+      .filter(({ Key }) => Key === s3Key)
+      .map(({ VersionId }) => ({ Key: s3Key, VersionId }));
+    return this.#createClient()
+      .send(new DeleteObjectCommand({ Bucket: bucketName, Key: s3Key, IfMatch: etag }))
+      .then(
+        async ({ VersionId }) => {
+          // A bucket with versioning only puts a delete marker on the object.
+          if (VersionId) await this.deleteObjects(bucketName, [...versions, { Key: s3Key, VersionId }]);
+          return true;
+        },
+        (error) => {
+          if ([404, 409, 412].includes(error?.$metadata?.httpStatusCode)) return false;
+          return this.#getErrorHandler(`Failed to delete object from bucket ${bucketName}. S3 key: ${s3Key}.`)(error);
+        }
+      );
   };
 
   /** False when the bucket holds an object again. A missing bucket counts as deleted. */
