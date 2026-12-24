@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import killProcessTree from 'tree-kill';
 
@@ -128,11 +128,40 @@ export const stopProcessTree = async (
 };
 
 /**
+ * Windows has no SIGTERM, so this ends them at once. `taskkill /T` on this process would end this one too, with the exit
+ * code 1. The start time leaves out processes whose parent had the same ID as this one before it.
+ */
+const stopChildProcessesOnWindows = (waitMs: number) => {
+  const startedAtMs = Math.floor(Date.now() - process.uptime() * 1000);
+  const script = [
+    `$started = [DateTimeOffset]::FromUnixTimeMilliseconds(${startedAtMs}).LocalDateTime`,
+    `Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" |`,
+    'Where-Object { $_.ProcessId -ne $PID -and $_.CreationDate -ge $started } |',
+    'ForEach-Object { taskkill /PID $_.ProcessId /T /F }'
+  ].join('\n');
+  const ended = new Promise<void>((resolve) => {
+    execFile(
+      'powershell.exe',
+      [
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        Buffer.from(script, 'utf16le').toString('base64')
+      ],
+      { windowsHide: true },
+      () => resolve()
+    );
+  });
+  return Promise.race([ended, new Promise<void>((resolve) => setTimeout(resolve, waitMs))]);
+};
+
+/**
  * Sends SIGTERM to every process below this one and waits until they have ended, for at most `waitMs`. One that needs
- * longer, such as a hook script that cleans up after itself, keeps running. Does nothing on Windows.
+ * longer, such as a hook script that cleans up after itself, keeps running.
  */
 export const stopChildProcesses = async ({ waitMs }: { waitMs: number }) => {
-  if (process.platform === 'win32') return;
+  if (process.platform === 'win32') return stopChildProcessesOnWindows(waitMs);
   const deadline = Date.now() + waitMs;
   const tracked = new Set([process.pid]);
   const signalled = new Set([process.pid]);

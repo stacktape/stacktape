@@ -153,9 +153,21 @@ describe('a command that is interrupted', () => {
     expect(exitCode).toBe(130);
   }, 30_000);
 
-  // On Windows, `taskkill` ends the tree.
+  test('stops its child processes, and exits with its own code', async () => {
+    const { output, exitCode } = await runInterrupted(`
+      const child = Bun.spawn([process.execPath, '-e', 'console.log("ready"); setInterval(() => {}, 1000)'], { stdout: 'pipe' });
+      await child.stdout.getReader().read();
+      console.log('child', child.pid);
+      process.emit('SIGINT');
+    `);
+    const childPid = Number(output.match(/child (\d+)/)?.[1]);
+    expect(() => process.kill(childPid, 0)).toThrow();
+    expect(exitCode).toBe(130);
+  }, 30_000);
+
+  // Windows ends processes at once.
   test.skipIf(process.platform === 'win32')(
-    'exits after its child processes, which get time to end',
+    'gives its child processes time to end',
     async () => {
       const { childStopped } = await runInterrupted(`
       const child = Bun.spawn(
