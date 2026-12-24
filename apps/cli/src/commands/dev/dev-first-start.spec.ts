@@ -9,7 +9,7 @@ import { abandonHeldStackLock } from '@domain-services/stack-operation-lock';
 import { STACK_LOCK_LEASE_MS } from '@domain-services/stack-operation-lock/lock';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import * as time from '@utils/time';
-import { createArtifactStoreOfNewStack, uploadAndDeployStack } from './dev-stack-deployer';
+import { createArtifactStoreOfNewStack, deployDevStack, uploadAndDeployStack } from './dev-stack-deployer';
 
 const OTHER = 'other-first-start';
 const artifactStore = {
@@ -237,6 +237,15 @@ describe('the first start of a dev stack', () => {
     stackManager.stackCreationRequested = false;
     await endCommand({ interrupted: true });
     expect(calls).toEqual(deleted());
+  });
+
+  test('creates nothing after Ctrl+C', async () => {
+    spies.push(spyOn(deploymentArtifactManager, 'artifactStoreIsStackResource', 'get').mockReturnValue(false));
+    applicationManager.isInterrupted = true;
+    void deployDevStack({ configFingerprint: 'fingerprint' });
+    await Bun.sleep(10);
+    expect(deploymentArtifactManager.createArtifactStore).not.toHaveBeenCalled();
+    expect(applicationManager.cleanUpHooks).toEqual([]);
   });
 
   test('leaves neither the bucket nor its lock when Ctrl+C comes before it takes the lock', async () => {

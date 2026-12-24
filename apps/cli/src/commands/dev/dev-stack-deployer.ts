@@ -319,6 +319,7 @@ export const deployDevStack = async ({
 
   // As in `deploy`: a new stack's deployment bucket and image repository are created directly while the functions
   // build, and the stack is then created in one CloudFormation operation.
+  await applicationManager.stopIfInterrupted();
   const artifactStore =
     stackManager.existingStackDetails || deploymentArtifactManager.artifactStoreIsStackResource
       ? undefined

@@ -312,6 +312,12 @@ export const holdStackLock = async ({
     ...lock,
     confirm: explained(lock.confirm),
     confirmIfStale: explained(lock.confirmIfStale),
+    release: async () => {
+      const wasHeld = lock.isHeld();
+      await lock.release();
+      // A dev session goes on for hours after it released the lock, and its later writes need none.
+      if (wasHeld) heldLock = undefined;
+    },
     remove: explained(() => removeStackLock(lock, bucketName))
   };
   // Without the cleanup hook above, the caller releases the lock, and an interrupted one never gets it.

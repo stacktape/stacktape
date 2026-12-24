@@ -14,6 +14,7 @@ import {
   HeadBucketCommand,
   ListObjectsV2Command,
   ListObjectVersionsCommand,
+  PutBucketCorsCommand,
   PutBucketPolicyCommand,
   PutObjectCommand,
   S3Client,
@@ -73,6 +74,7 @@ let requests: number;
 let beforeRequest: ((request: number) => Promise<void>) | undefined;
 let afterRequest: (request: number) => Promise<void>;
 let beforeCreateBucket: (() => Promise<void>) | undefined;
+let bucketRefused: boolean;
 const spies: { mockRestore: () => void }[] = [];
 
 const s3Error = (name: string, httpStatusCode: number) =>
@@ -138,11 +140,13 @@ const answerObjects = (command: unknown) => {
 
 const answerS3 = async (command: unknown): Promise<unknown> => {
   if (command instanceof HeadBucketCommand) {
+    if (bucketRefused) throw s3Error('403', 403);
     if (!objects) throw s3Error('NotFound', 404);
     return {};
   }
   if (command instanceof CreateBucketCommand) {
     await beforeCreateBucket?.();
+    if (bucketRefused) throw s3Error('AccessDenied', 403);
     if (objects) throw s3Error('BucketAlreadyOwnedByYou', 409);
     objects = new Map();
     return {};
@@ -151,6 +155,7 @@ const answerS3 = async (command: unknown): Promise<unknown> => {
     policyWrittenUnder.push(lockHolder());
     return {};
   }
+  if (command instanceof PutBucketCorsCommand) return {};
   if (command instanceof DeleteBucketCommand) {
     if (!objects) throw s3Error('NoSuchBucket', 404);
     if (objects.size) throw s3Error('BucketNotEmpty', 409);
@@ -235,6 +240,7 @@ beforeEach(() => {
   afterRequest = async () => {};
   beforeCreateBucket = undefined;
   policyWrittenUnder = [];
+  bucketRefused = false;
   repositoryRefused = false;
   deletedImageTags = [];
   userObjects = new Map();
@@ -461,22 +467,18 @@ describe('the bucket of a first deploy', () => {
   const createStore = () => {
     operationProgress.setSilentMode(true);
     spies.push(
-      spyOn(awsSdkManager.s3, 'configureNewBucket').mockImplementation(async () => {}),
       spyOn(stackManager, 'getTags').mockReturnValue([]),
       spyOn(configManager, 'isS3TransferAccelerationAvailableInDeploymentRegion', 'get').mockReturnValue(false)
     );
     return manager.createArtifactStore();
   };
 
-  test('gets its policy at once when it is new', async () => {
-    objects = undefined;
-    await createStore().usable;
-    expect(policyWrittenUnder).toHaveLength(1);
-  });
-
-  test('keeps the policy another deploy gave it, until this deploy holds the lock', async () => {
+  // Another first deploy can take the lock first and put its own policy on the bucket.
+  test.each(['new', 'existing'])('gets its policy only under the lock (%s bucket)', async (state) => {
+    if (state === 'new') objects = undefined;
     const artifactStore = createStore();
     await artifactStore.usable;
+    await Bun.sleep(5);
     expect(policyWrittenUnder).toEqual([]);
     await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
     await artifactStore.complete();
@@ -493,6 +495,77 @@ describe('the bucket of a first deploy', () => {
     await cleanUp();
     expect(objects).toBeUndefined();
   });
+
+  test('leaves a repository that is named when AWS refused the bucket', async () => {
+    objects = undefined;
+    bucketRefused = true;
+    await createStore().usable.catch(() => {});
+    await cleanUp();
+    expect(tuiManager.warn).toHaveBeenCalledWith(expect.stringContaining('image repository repository may remain'));
+  });
+});
+
+describe('an upload that S3 answered with NoSuchBucket is not sent again', () => {
+  const template = 'cf-template/v000001.yml';
+  /** The first attempt fails. `meanwhile` runs before the second one. */
+  const upload = async (meanwhile: () => Promise<void>) => {
+    let attempt = 0;
+    spies.push(
+      spyOn(configManager, 'deploymentConfig', 'get').mockReturnValue({} as never),
+      spyOn(awsSdkManager.s3, 'waitForBucketExists').mockImplementation((async () => meanwhile()) as never),
+      spyOn(awsSdkManager.s3, 'uploadFile').mockImplementation(async ({ s3Key, beforeRequest: check }) => {
+        await check?.();
+        attempt += 1;
+        if (attempt === 1) throw s3Error('NoSuchBucket', 404);
+        put(s3Key, 'code of this deploy');
+        return { $metadata: {} };
+      })
+    );
+    await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+    return manager
+      .uploadToDeploymentBucket({
+        artifactPath: 'template.yml',
+        s3Key: template,
+        artifactName: 'cf-template',
+        contentType: 'text/yaml'
+      })
+      .then(
+        () => 'uploaded',
+        (error: Error) => error.message
+      );
+  };
+
+  test('over the template of the deploy that took over', async () => {
+    const outcome = await upload(async () => {
+      setSystemTime(Date.now() + 125_000);
+      expect(await otherDeploy()).toBeDefined();
+      put(template, 'code of the other deploy');
+    });
+    expect(outcome).toContain('lock');
+    expect(objects!.get(template)?.body).toBe('code of the other deploy');
+  });
+
+  test('after Ctrl+C', async () => {
+    const outcome = await upload(async () => {
+      applicationManager.isInterrupted = true;
+    });
+    expect(outcome).toContain('interrupted');
+    expect(objects!.has(template)).toBe(false);
+  });
+
+  test('but is sent again otherwise', async () => {
+    expect(await upload(async () => {})).toBe('uploaded');
+    expect(objects!.get(template)?.body).toBe('code of this deploy');
+  });
+});
+
+test('a session that released its lock goes on writing', async () => {
+  const lock = await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+  await lock.release();
+  setSystemTime(Date.now() + 125_000);
+  const write = mock(async () => {});
+  await manager.startWrite(write);
+  expect(write).toHaveBeenCalledTimes(1);
 });
 
 test('a deploy that was frozen for longer than its lock lasts writes nothing over the uploads of the next one', async () => {

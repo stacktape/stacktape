@@ -104,24 +104,13 @@ export class AwsS3 {
   }
 
   /**
-   * Creates a bucket in `region` and applies `policy`. S3 gives every new bucket SSE-S3 encryption and blocks public
-   * access by default. The bucket can be used right away; `configureNewBucket` applies the other settings. Returns false
-   * when this account already owns a bucket of that name, which keeps its policy: others may use it.
+   * Creates a bucket in `region`, or takes the one this account already owns under the name, which others may use. S3
+   * gives every new bucket SSE-S3 encryption and blocks public access by default. The bucket can be used right away;
+   * `configureNewBucket` applies the other settings.
    */
-  createBucket = async ({
-    bucketName,
-    region,
-    policy
-  }: {
-    bucketName: string;
-    region: string;
-    policy?: Record<string, unknown>;
-  }) => {
-    const client = this.#createClient();
-    // Only there, S3 answers a second creation of the same bucket like the first one.
-    if (region === 'us-east-1' && (await this.bucketExists({ bucketName }).catch(() => false))) return false;
-    const created = await retryWhile(isRecentBucketOperationConflict, () =>
-      client.send(
+  createBucket = async ({ bucketName, region }: { bucketName: string; region: string }) => {
+    await retryWhile(isRecentBucketOperationConflict, () =>
+      this.#createClient().send(
         new CreateBucketCommand({
           Bucket: bucketName,
           ObjectOwnership: 'BucketOwnerEnforced',
@@ -131,31 +120,35 @@ export class AwsS3 {
         })
       )
     ).catch((error) => {
-      if (error?.name === 'BucketAlreadyOwnedByYou') return undefined;
+      if (error?.name === 'BucketAlreadyOwnedByYou') return;
       return this.#getErrorHandler(`Failed to create bucket ${bucketName}.`)(error);
     });
-    if (!created) return false;
-    if (policy) {
-      await this.#applySetting(bucketName, () =>
-        client.send(new PutBucketPolicyCommand({ Bucket: bucketName, Policy: JSON.stringify(policy) }))
-      );
-    }
-    return true;
   };
 
-  /** Applies the given settings to a bucket `createBucket` made. Every call applies all of them, so it can run again. */
+  /**
+   * Applies the given settings to a bucket `createBucket` made. Every call applies all of them, so it can run again.
+   * `beforeRequest` runs before each request, retries included, and can refuse it by throwing.
+   */
   configureNewBucket = async ({
     bucketName,
+    policy,
+    beforeRequest,
     corsRules,
     enableTransferAcceleration,
     tags
   }: {
     bucketName: string;
+    policy: Record<string, unknown>;
+    beforeRequest: () => Promise<void>;
     corsRules?: CORSRule[];
     enableTransferAcceleration?: boolean;
     tags?: Tag[];
   }) => {
     const client = this.#createClient();
+    this.#runBeforeRequests(client, beforeRequest);
+    await this.#applySetting(bucketName, () =>
+      client.send(new PutBucketPolicyCommand({ Bucket: bucketName, Policy: JSON.stringify(policy) }))
+    );
     if (enableTransferAcceleration) {
       await this.#applySetting(bucketName, () =>
         client.send(
@@ -185,6 +178,18 @@ export class AwsS3 {
   #applySetting = (bucketName: string, send: () => Promise<unknown>) =>
     retryWhile((error) => error?.name === 'NoSuchBucket', send, { delayMs: 500 }).catch(
       this.#getErrorHandler(`Failed to configure bucket ${bucketName}.`)
+    );
+
+  /** Runs `check` before every request the client sends, retries and redirects included. */
+  #runBeforeRequests = (client: S3Client, check: () => Promise<void>) =>
+    client.middlewareStack.add(
+      (next, { commandName }) =>
+        async (args) => {
+          // Without it, S3 would keep the parts of an upload that was refused halfway.
+          if (commandName !== 'AbortMultipartUploadCommand') await check();
+          return next(args);
+        },
+      { step: 'deserialize', name: 'stpBeforeRequest', priority: 'low' }
     );
 
   /** Deletes an object with all its versions, unless it changed since it had this ETag. Says whether it deleted it. */
@@ -273,7 +278,8 @@ export class AwsS3 {
     contentEncoding,
     bucketName,
     useS3Acceleration,
-    metadata
+    metadata,
+    beforeRequest
   }: {
     bucketName: string;
     filePath: string;
@@ -283,10 +289,14 @@ export class AwsS3 {
     contentEncoding?: 'gzip';
     useS3Acceleration?: boolean;
     metadata?: Record<string, string>;
+    /** Runs before each request, retries and redirects included, and can refuse it by throwing. */
+    beforeRequest?: () => Promise<void>;
   }) => {
     const errorHandler = this.#getErrorHandler(
       `Failed to upload file ${filePath} to bucket ${bucketName}. S3 key: ${s3Key}.`
     );
+    const client = useS3Acceleration ? this.#createAcceleratedClient() : this.#createClient();
+    if (beforeRequest) this.#runBeforeRequests(client, beforeRequest);
     const uploadCommand = new Upload({
       params: {
         Bucket: bucketName,
@@ -296,7 +306,7 @@ export class AwsS3 {
         ...(contentEncoding ? { ContentEncoding: contentEncoding } : {}),
         ...(metadata ? { Metadata: metadata } : {})
       },
-      client: useS3Acceleration ? this.#createAcceleratedClient() : this.#createClient()
+      client
     });
     return uploadCommand.done().catch(errorHandler);
   };

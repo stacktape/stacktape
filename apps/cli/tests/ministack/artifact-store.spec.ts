@@ -66,9 +66,7 @@ test('a new stack gets its deployment bucket and repository before the stack and
     await s3.send(new DeleteBucketCommand({ Bucket: bucketName }));
     await deploymentArtifactManager.createArtifactStore().complete();
     const { usable, complete } = deploymentArtifactManager.createArtifactStore();
-    // The upload may start here, so the policy is in place and the bucket takes objects.
     await usable;
-    await s3.send(new GetBucketPolicyCommand({ Bucket: bucketName }));
     await complete();
 
     const policy = JSON.parse((await s3.send(new GetBucketPolicyCommand({ Bucket: bucketName }))).Policy!);

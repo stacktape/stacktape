@@ -164,8 +164,11 @@ const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
  */
 const NEW_BUCKET_ACCELERATION_DELAY_MS = 30_000;
 
-/** How long the cleanup of a failed first deploy waits for uploads that are on their way. */
-const RUNNING_WRITES_WAIT_MS = 30_000;
+/**
+ * How long the cleanup of a failed first deploy waits for uploads that are on their way. Leaves time to delete the
+ * bucket before `applicationManager.cleanUpAfterCommandMs` is over.
+ */
+const RUNNING_WRITES_WAIT_MS = 20_000;
 /** The configuration copy a rollback makes for the next price comparison waits at most this long. */
 const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
 
@@ -327,7 +330,7 @@ class DeploymentArtifactManager {
    * them from the CLI before the stack exists, and `delete` removes them after the stack. In a new dev stack that
    * CloudFormation creates with a role of its own, the role creates them: whoever starts it may not be allowed to.
    */
-  #artifactStoreCreation: Promise<unknown> | undefined;
+  #artifactStoreCreation: Promise<{ bucketFailed: boolean; repositoryCreated: boolean }> | undefined;
   /** The writes to the bucket and repository that have been sent, for the cleanup of a command that ends meanwhile. */
   #runningWrites = new Set<Promise<unknown>>();
   /** From when uploads use the bucket's accelerated address. */
@@ -348,10 +351,10 @@ class DeploymentArtifactManager {
    * CloudFormation resources of older stacks have. This takes about 3 seconds; CloudFormation needs about 20 seconds for
    * the bucket. The calls are idempotent, so a deploy that failed before creating the stack can run again.
    *
-   * Artifacts can be uploaded once `usable` resolves, after about 1 second. The rest of the bucket's settings follow
-   * meanwhile, and the stack must not be created before `complete` resolves. Call it only once this command holds the
-   * stack's lock and found that no stack appeared: a bucket that existed may be another deploy's, which has its own
-   * policy on it by then, so it gets its settings only there.
+   * Artifacts can be uploaded once `usable` resolves, after about 1 second. `complete` applies the bucket's policy and
+   * settings, and the stack must not be created before it resolves. Call it only once this command holds the stack's
+   * lock and found that no stack appeared: another first deploy uses the same bucket, and may have put its own policy on
+   * it by then, also when this command created the bucket.
    */
   createArtifactStore = (): { usable: Promise<unknown>; complete: () => Promise<void> } => {
     const createResourcesForArtifactsActivity = operationProgress.start({
@@ -361,8 +364,7 @@ class DeploymentArtifactManager {
     const region = globalStateManager.region;
     const bucketName = this.deploymentBucketName;
     const tags = stackManager.getTags();
-    const policy = getDeploymentBucketPolicy({ bucketName, region });
-    const bucketCreation = awsSdkManager.s3.createBucket({ bucketName, region, policy });
+    const bucketCreation = awsSdkManager.s3.createBucket({ bucketName, region });
     const repositoryCreation = this.#createRepository();
     const usable = Promise.all([bucketCreation, repositoryCreation]).then(
       () => createResourcesForArtifactsActivity.succeed(),
@@ -372,31 +374,36 @@ class DeploymentArtifactManager {
       }
     );
     this.#acceleratedUploadsFromMs = Number.POSITIVE_INFINITY;
-    const configure = async () => {
-      await awsSdkManager.s3.configureNewBucket({
-        bucketName,
-        corsRules: DEPLOYMENT_BUCKET_CORS_RULES,
-        enableTransferAcceleration: configManager.isS3TransferAccelerationAvailableInDeploymentRegion,
-        tags
-      });
-      this.#acceleratedUploadsFromMs = Date.now() + NEW_BUCKET_ACCELERATION_DELAY_MS;
-    };
-    const newBucketConfigured = usable.then(async () => {
-      if (await bucketCreation) await configure();
-    });
     // Also when one of them fails: the cleanup would otherwise miss what the other one creates a moment later.
-    this.#artifactStoreCreation = Promise.allSettled([bucketCreation, repositoryCreation, newBucketConfigured]);
+    this.#artifactStoreCreation = Promise.allSettled([bucketCreation, repositoryCreation]).then(
+      ([bucket, repository]) => ({
+        bucketFailed: bucket.status === 'rejected',
+        repositoryCreated: repository.status === 'fulfilled'
+      })
+    );
     return {
       usable,
       complete: async () => {
-        await newBucketConfigured;
-        if (await bucketCreation) return;
-        await this.startWrite(async () => {
-          await awsSdkManager.s3.putBucketPolicy({ bucketName, policy });
-          await configure();
-        });
+        await usable;
+        await this.startWrite(() =>
+          awsSdkManager.s3.configureNewBucket({
+            bucketName,
+            policy: getDeploymentBucketPolicy({ bucketName, region }),
+            beforeRequest: this.#confirmMayWrite,
+            corsRules: DEPLOYMENT_BUCKET_CORS_RULES,
+            enableTransferAcceleration: configManager.isS3TransferAccelerationAvailableInDeploymentRegion,
+            tags
+          })
+        );
+        this.#acceleratedUploadsFromMs = Date.now() + NEW_BUCKET_ACCELERATION_DELAY_MS;
       }
     };
+  };
+
+  /** For each request of a write that has begun: throws once the stack's lock is lost or the command is interrupted. */
+  #confirmMayWrite = async () => {
+    await confirmHeldStackLockIfStale();
+    if (applicationManager.isInterrupted) throw new Error('The command was interrupted.');
   };
 
   /**
@@ -531,12 +538,12 @@ class DeploymentArtifactManager {
     if (interrupted && stackManager.stackCreationRequested) return;
     // A failed command cancels the caller's wait for the creation, not the AWS calls. A build that fails first would
     // otherwise find no bucket yet and leave the one created a moment later.
-    await this.#artifactStoreCreation?.catch(() => {});
+    const creation = await this.#artifactStoreCreation;
     // What lands after the cleanup listed the bucket would stay in it, or make AWS refuse to delete it.
     await withTimeout(Promise.allSettled(this.#runningWrites), RUNNING_WRITES_WAIT_MS, 'Still writing.').catch(
       () => {}
     );
-    await this.#deleteArtifactStoreIfUnused({
+    const deleted = await this.#deleteArtifactStoreIfUnused({
       operation: 'deploy',
       isUnused: async () => {
         const stack = await awsSdkManager.cloudFormation.getDetails(stackName);
@@ -551,7 +558,17 @@ class DeploymentArtifactManager {
         });
         return true;
       }
+    }).catch((error) => {
+      // Without its bucket, AWS can also refuse to say whether the bucket exists.
+      if (creation?.bucketFailed) return false;
+      throw error;
     });
+    // Without the bucket nothing says whether another first deploy already uses the repository.
+    if (!deleted && creation?.repositoryCreated) {
+      tuiManager.warn(
+        `This stage has no deployment bucket, but its image repository ${this.repositoryName} may remain: delete it in Amazon ECR if you don't deploy this stage again.`
+      );
+    }
   };
 
   get baseS3Endpoint() {
@@ -1023,6 +1040,7 @@ class DeploymentArtifactManager {
     await Promise.all(
       [...layers].map(async ([layerNumber, { sourceKey, targetKey }]) => {
         const zip = withoutRoom.has(layerNumber) ? undefined : merged.get(layerNumber);
+        await this.#confirmMayWrite();
         if (zip) {
           await awsSdkManager.s3.putObject({
             bucketName,
@@ -1340,7 +1358,7 @@ class DeploymentArtifactManager {
     }
   };
 
-  uploadCloudFormationTemplate = async () => {
+  uploadCloudFormationTemplate = async ({ recordsRelease = false } = {}) => {
     const uploadProps = {
       artifactName: CF_TEMPLATE_FILE_NAME_WITHOUT_EXT,
       artifactPath: fsPaths.absoluteCfTemplateFilePath({
@@ -1350,7 +1368,8 @@ class DeploymentArtifactManager {
     };
     await this.uploadToDeploymentBucket({
       ...uploadProps,
-      contentType: 'text/yaml'
+      contentType: 'text/yaml',
+      recordsRelease
     });
     return uploadProps;
   };
@@ -1379,7 +1398,7 @@ class DeploymentArtifactManager {
     };
   };
 
-  uploadStacktapeTemplate = async () => {
+  uploadStacktapeTemplate = async ({ recordsRelease = false } = {}) => {
     const uploadProps = {
       artifactName: STP_TEMPLATE_FILE_NAME_WITHOUT_EXT,
       artifactPath: fsPaths.absoluteStpTemplateFilePath({
@@ -1389,7 +1408,8 @@ class DeploymentArtifactManager {
     };
     await this.uploadToDeploymentBucket({
       ...uploadProps,
-      contentType: 'text/yaml'
+      contentType: 'text/yaml',
+      recordsRelease
     });
     return uploadProps;
   };
@@ -1426,7 +1446,10 @@ class DeploymentArtifactManager {
     }
     // Both uploads settle before the marker can be removed, so a failed attempt never writes after another deployment
     // claimed the release.
-    const uploads = await Promise.allSettled([this.uploadCloudFormationTemplate(), this.uploadStacktapeTemplate()]);
+    const uploads = await Promise.allSettled([
+      this.uploadCloudFormationTemplate({ recordsRelease: true }),
+      this.uploadStacktapeTemplate({ recordsRelease: true })
+    ]);
     const failedUpload = uploads.find((upload): upload is PromiseRejectedResult => upload.status === 'rejected');
     if (failedUpload) {
       await this.deleteObjectsFromDeploymentBucket([markerKey]).catch(() => {});
@@ -1515,10 +1538,14 @@ class DeploymentArtifactManager {
       repositoryReady.catch(() => {});
       jobs.push(() => repositoryReady);
     }
+    const waitForRepository = async () => {
+      await repositoryReady;
+      await this.#confirmMayWrite();
+    };
 
     if (configManager.allContainerWorkloads.some(needsCloudMapDrain)) {
       jobs.push(async () => {
-        await repositoryReady;
+        await waitForRepository();
         for (const digest of Object.values(CLOUD_MAP_DRAIN_IMAGES)) {
           await awsSdkManager.ecr.copyPublicImage({
             repositoryName: this.repositoryName,
@@ -1563,7 +1590,7 @@ class DeploymentArtifactManager {
     }
     imagesToUpload.forEach(({ jobName, tag, imageTagWithUrl, copyFromTag }) => {
       jobs.push(async () => {
-        await repositoryReady;
+        await waitForRepository();
         if (!copyFromTag) {
           return this.uploadImage({ tag, jobName, imageTagWithUrl, activity: uploads.get(jobName) });
         }
@@ -1889,7 +1916,8 @@ class DeploymentArtifactManager {
     contentType,
     contentEncoding,
     artifactName,
-    metadata
+    metadata,
+    recordsRelease = false
   }: {
     artifactPath: string;
     s3Key: string;
@@ -1897,6 +1925,8 @@ class DeploymentArtifactManager {
     contentType: string;
     contentEncoding?: 'gzip';
     metadata?: { [key: string]: string };
+    /** Records code that already runs, so the upload also finishes after Ctrl+C. */
+    recordsRelease?: boolean;
   }) => {
     const upload = async (useS3Acceleration?: boolean) => {
       await awsSdkManager.s3.uploadFile({
@@ -1909,7 +1939,8 @@ class DeploymentArtifactManager {
           useS3Acceleration ??
           (configManager.deploymentConfig.disableS3TransferAcceleration !== true &&
             Date.now() >= this.#acceleratedUploadsFromMs),
-        metadata
+        metadata,
+        beforeRequest: recordsRelease ? undefined : this.#confirmMayWrite
       });
     };
 
@@ -2080,7 +2111,12 @@ class DeploymentArtifactManager {
           const s3Key = layer.s3Key;
           const results = await Promise.allSettled([
             (async () => {
-              await awsSdkManager.s3.uploadFile({ s3Key, filePath: zipPath, bucketName: this.deploymentBucketName });
+              await awsSdkManager.s3.uploadFile({
+                s3Key,
+                filePath: zipPath,
+                bucketName: this.deploymentBucketName,
+                beforeRequest: this.#confirmMayWrite
+              });
               this.uploadedLayerS3Keys.set(layer.layerNumber, s3Key);
               // The release needs this S3 object anyway. Let Lambda read it there instead of sending the same
               // archive again as a base64 inline payload, which dominates publication time for realistic layers.
