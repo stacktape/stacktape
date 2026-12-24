@@ -412,6 +412,7 @@ class StackManager {
     commandModifiesStack,
     commandRequiresDeployedStack,
     parent,
+    loadsResourceDetails = true,
     whileLoadingResourceDetails,
     takeStackLock
   }: {
@@ -420,6 +421,8 @@ class StackManager {
     commandRequiresDeployedStack: boolean;
     /** The activity this one belongs to, such as loading the stack's metadata. */
     parent?: Activity;
+    /** False for a command that needs only the names of the resources, not their function tags or ECS services. */
+    loadsResourceDetails?: boolean;
     /**
      * Work that needs the stack's details and resource list but not the resources' details, such as function tags.
      * It runs while those load.
@@ -442,6 +445,7 @@ class StackManager {
           stackName,
           commandModifiesStack,
           commandRequiresDeployedStack,
+          loadsResourceDetails,
           whileLoadingResourceDetails,
           takeStackLock
         }),
@@ -454,6 +458,7 @@ class StackManager {
     stackName,
     commandModifiesStack,
     commandRequiresDeployedStack,
+    loadsResourceDetails,
     whileLoadingResourceDetails,
     takeStackLock
   }: {
@@ -461,6 +466,7 @@ class StackManager {
     stackName: string;
     commandModifiesStack: boolean;
     commandRequiresDeployedStack: boolean;
+    loadsResourceDetails: boolean;
     whileLoadingResourceDetails?: () => Promise<unknown>;
     takeStackLock?: (
       onWaiting: (message: string) => void
@@ -510,7 +516,9 @@ class StackManager {
     this.existingStackDetails = stackDetails ?? undefined;
     this.existingStackResources = this.#filterNonExistentResources(stackResources);
     const [detailedResources, , failedCleanupDeletions] = await Promise.all([
-      this.#getDetailOfSelectedResources(this.existingStackResources),
+      loadsResourceDetails
+        ? this.#getDetailOfSelectedResources(this.existingStackResources)
+        : this.existingStackResources,
       whileLoadingResourceDetails?.(),
       commandModifiesStack && globalStateManager.command !== 'dev'
         ? this.#getUnreportedFailedCleanupDeletionsOfLastUpdate(this.existingStackDetails)

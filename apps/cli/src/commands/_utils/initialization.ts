@@ -941,16 +941,15 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
     stackName,
     commandModifiesStack,
     commandRequiresDeployedStack: true,
-    takeStackLock: stackLockOperation && takeStackLockAtStart(stackLockOperation)
+    takeStackLock: stackLockOperation && takeStackLockAtStart(stackLockOperation),
+    whileLoadingResourceDetails: () =>
+      templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName })
   });
 
-  await Promise.all([
-    templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName }),
-    deployedStackOverviewManager.init({
-      stackDetails: stackManager.existingStackDetails,
-      stackResources: stackManager.existingStackResources
-    })
-  ]);
+  await deployedStackOverviewManager.init({
+    stackDetails: stackManager.existingStackDetails,
+    stackResources: stackManager.existingStackResources
+  });
 
   const { existingStackDetails } = stackManager;
   const { stackInfoMap } = deployedStackOverviewManager;
