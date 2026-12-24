@@ -9,74 +9,50 @@ import type {
 import type { CloudFormationCustomResourceHandler, CloudFormationCustomResourceUpdateEvent, Context } from 'aws-lambda';
 import { respondToCloudformation } from 'src/aws/cloudformation';
 import { getAwsSdkManager } from '../utils';
-import { assetReplacer } from './resolvers/asset-replacer';
-import { setDatabaseDeletionProtection } from './resolvers/database-deletion-protection';
-import { defaultDomain } from './resolvers/default-domain';
-import { defaultDomainCert } from './resolvers/default-domain-cert';
-import { deregisterTargets } from './resolvers/deregister-targets';
-import { disableEcsManagedTerminationProtection } from './resolvers/disable-ecs-managed-termination-protection';
-import { edgeFunctions } from './resolvers/edge-functions';
-import { edgeLambda } from './resolvers/edge-lambda';
-import { edgeLambdaBucket } from './resolvers/edge-lambda-bucket';
-import { eventsRule } from './resolvers/events-rule';
-import { forceDeleteAsg } from './resolvers/force-delete-asg';
-import { generatedSecret } from './resolvers/generated-secret';
-import { instanceProfile } from './resolvers/instance-profile';
-import { openSearch } from './resolvers/open-search';
-import { publishLambdaVersion } from './resolvers/publish-lambda-version';
-import { releaseCommand } from './resolvers/release-command';
-import { s3Events } from './resolvers/s3-event';
-import { scriptFunction } from './resolvers/script-function';
-import { sensitiveData } from './resolvers/sensitive-data';
-import { sqsQueue } from './resolvers/sqs-queue';
-import { sqsQueuePolicy } from './resolvers/sqs-queue-policy';
-import { ssmParameterRetrieve } from './resolvers/ssm-parameter-retrieve';
-import { kafkaBootstrapBrokers } from './resolvers/kafka-bootstrap-brokers';
-import { natRoutes } from './resolvers/nat-routes';
-import { transactionSearch } from './resolvers/transaction-search';
-import { uptimeMonitoring } from './resolvers/uptime-monitoring';
-import { userPoolDetails } from './resolvers/user-pool-details';
-import { acceptVpcPeeringConnections } from './resolvers/vpc-peering-connections';
-import { webAppFirewall } from './resolvers/web-app-firewall';
 
 type ResolverName = keyof StpServiceCustomResourceProperties;
 
-/** Every custom-resource kind with its resolver. */
-const resolversMap: { [Name in ResolverName]: ServiceLambdaResolver<StpServiceCustomResourceProperties[Name]> } = {
-  s3Events,
-  generatedSecret,
+/** Every custom-resource kind with its resolver, which is loaded only for its own kind. */
+const resolverLoaders: {
+  [Name in ResolverName]: () => Promise<ServiceLambdaResolver<StpServiceCustomResourceProperties[Name]>>;
+} = {
+  s3Events: async () => (await import('./resolvers/s3-event')).s3Events,
+  generatedSecret: async () => (await import('./resolvers/generated-secret')).generatedSecret,
   // @ deprecated - use edgeLambda instead
-  edgeFunctions,
-  acceptVpcPeeringConnections,
-  setDatabaseDeletionProtection,
-  sensitiveData,
-  scriptFunction,
-  publishLambdaVersion,
-  webAppFirewall,
-  openSearch,
-  forceDeleteAsg,
-  deregisterTargets,
-  disableEcsManagedTerminationProtection,
-  defaultDomainCert,
-  defaultDomain,
-  edgeLambda,
-  edgeLambdaBucket,
-  assetReplacer,
-  userPoolDetails,
-  ssmParameterRetrieve,
-  kafkaBootstrapBrokers,
-  natRoutes,
-  instanceProfile,
-  sqsQueue,
-  sqsQueuePolicy,
-  eventsRule,
-  uptimeMonitoring,
-  transactionSearch,
-  releaseCommand
+  edgeFunctions: async () => (await import('./resolvers/edge-functions')).edgeFunctions,
+  acceptVpcPeeringConnections: async () =>
+    (await import('./resolvers/vpc-peering-connections')).acceptVpcPeeringConnections,
+  setDatabaseDeletionProtection: async () =>
+    (await import('./resolvers/database-deletion-protection')).setDatabaseDeletionProtection,
+  sensitiveData: async () => (await import('./resolvers/sensitive-data')).sensitiveData,
+  scriptFunction: async () => (await import('./resolvers/script-function')).scriptFunction,
+  publishLambdaVersion: async () => (await import('./resolvers/publish-lambda-version')).publishLambdaVersion,
+  webAppFirewall: async () => (await import('./resolvers/web-app-firewall')).webAppFirewall,
+  openSearch: async () => (await import('./resolvers/open-search')).openSearch,
+  forceDeleteAsg: async () => (await import('./resolvers/force-delete-asg')).forceDeleteAsg,
+  deregisterTargets: async () => (await import('./resolvers/deregister-targets')).deregisterTargets,
+  disableEcsManagedTerminationProtection: async () =>
+    (await import('./resolvers/disable-ecs-managed-termination-protection')).disableEcsManagedTerminationProtection,
+  defaultDomainCert: async () => (await import('./resolvers/default-domain-cert')).defaultDomainCert,
+  defaultDomain: async () => (await import('./resolvers/default-domain')).defaultDomain,
+  edgeLambda: async () => (await import('./resolvers/edge-lambda')).edgeLambda,
+  edgeLambdaBucket: async () => (await import('./resolvers/edge-lambda-bucket')).edgeLambdaBucket,
+  assetReplacer: async () => (await import('./resolvers/asset-replacer')).assetReplacer,
+  userPoolDetails: async () => (await import('./resolvers/user-pool-details')).userPoolDetails,
+  ssmParameterRetrieve: async () => (await import('./resolvers/ssm-parameter-retrieve')).ssmParameterRetrieve,
+  kafkaBootstrapBrokers: async () => (await import('./resolvers/kafka-bootstrap-brokers')).kafkaBootstrapBrokers,
+  natRoutes: async () => (await import('./resolvers/nat-routes')).natRoutes,
+  instanceProfile: async () => (await import('./resolvers/instance-profile')).instanceProfile,
+  sqsQueue: async () => (await import('./resolvers/sqs-queue')).sqsQueue,
+  sqsQueuePolicy: async () => (await import('./resolvers/sqs-queue-policy')).sqsQueuePolicy,
+  eventsRule: async () => (await import('./resolvers/events-rule')).eventsRule,
+  uptimeMonitoring: async () => (await import('./resolvers/uptime-monitoring')).uptimeMonitoring,
+  transactionSearch: async () => (await import('./resolvers/transaction-search')).transactionSearch,
+  releaseCommand: async () => (await import('./resolvers/release-command')).releaseCommand
 };
 
 /** Runs the resolver of one custom-resource kind with that kind's properties. */
-const runResolver = <Name extends ResolverName>(
+const runResolver = async <Name extends ResolverName>(
   resolverName: Name,
   currentResourceProperties: ResolvedServiceCustomResourceProperties | undefined,
   previousResourceProperties: ResolvedServiceCustomResourceProperties | undefined,
@@ -88,11 +64,12 @@ const runResolver = <Name extends ResolverName>(
   // CloudFormation sends `ResourceProperties` on every operation, so the selected resolver's current payload is
   // always expected to be there. A nullish check rather than a truthy one: an empty array or object is a valid
   // payload, only an absent one is a broken resource.
-  const resolver: ServiceLambdaResolver<StpServiceCustomResourceProperties[Name]> = resolversMap[resolverName];
   const currentResolverProperties = currentResourceProperties?.[resolverName];
   if (currentResolverProperties === null || currentResolverProperties === undefined) {
     throw new Error(`Missing current properties for Stacktape custom-resource resolver "${resolverName}".`);
   }
+  const resolver: ServiceLambdaResolver<StpServiceCustomResourceProperties[Name]> =
+    await resolverLoaders[resolverName]();
   return resolver(
     currentResolverProperties,
     previousResourceProperties?.[resolverName],
@@ -121,7 +98,7 @@ const handler: CloudFormationCustomResourceHandler = async (event, context) => {
 
     const detectedResolvers = new Set<string>();
 
-    Object.keys(resolversMap).forEach((propertyName) => {
+    Object.keys(resolverLoaders).forEach((propertyName) => {
       if (currentResourceProperties?.[propertyName] || previousResourceProperties?.[propertyName]) {
         detectedResolvers.add(propertyName);
       }
