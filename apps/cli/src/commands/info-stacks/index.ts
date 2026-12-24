@@ -1,6 +1,6 @@
 import { tuiManager } from '@application-services/tui-manager';
 import { requireAwsField } from 'src/aws/response';
-import { StackStatus as StackStatusEnum } from '@aws-sdk/client-cloudformation';
+import type { StackStatus as StackStatusEnum } from '@aws-sdk/client-cloudformation';
 import { budgetManager } from '@domain-services/budget-manager';
 import { getStacktapeStackInfoFromTemplateDescription, isStacktapeStackDescription } from '@stacktape/naming/stacks';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -53,8 +53,7 @@ export const commandInfoStacks = async () => {
   const { args } = await loadUserCredentials();
 
   const [stacks] = await Promise.all([awsSdkManager.cloudFormation.list(), budgetManager.init()]);
-  const nonDeletedStacks = stacks.filter(({ StackStatus }) => StackStatus !== StackStatusEnum.DELETE_COMPLETE);
-  const result = nonDeletedStacks.map(
+  const result = stacks.map(
     ({ CreationTime, StackName, StackStatus, StackStatusReason, LastUpdatedTime, TemplateDescription, StackId }) => {
       const stackName = requireAwsField(StackName, 'StackName');
       const spendingInfo = budgetManager.getBudgetInfoForSpecifiedStack({ stackName });

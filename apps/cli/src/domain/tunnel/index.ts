@@ -60,11 +60,8 @@ export const createTunnelStacksAws = (): TunnelStacksAws => ({
   },
   list: async () => {
     const names = (await awsSdkManager.cloudFormation.list())
-      .filter(
-        ({ StackName, StackStatus }) =>
-          StackName?.startsWith(TUNNEL_STACK_NAME_PREFIX) && StackStatus !== 'DELETE_COMPLETE'
-      )
-      .map(({ StackName }) => StackName!);
+      .map(({ StackName }) => StackName!)
+      .filter((name) => name.startsWith(TUNNEL_STACK_NAME_PREFIX));
     const stacks = await Promise.all(names.map((name) => awsSdkManager.cloudFormation.getDetails(name)));
     return stacks.filter((stack): stack is NonNullable<typeof stack> => Boolean(stack));
   },
