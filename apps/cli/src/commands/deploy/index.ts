@@ -627,7 +627,11 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   // A deploy of an existing stack took the lock when it started, before it read the stack, and this shares it. A new
   // stack's bucket exists only now, so its lock is taken here, before the upload: a stack delete empties the bucket
   // under this lock, and nothing may appear in it meanwhile.
-  const lock = await holdStackLock({ bucketName: deploymentArtifacts.deploymentBucketName, operation: 'deploy' });
+  const lock = await holdStackLock({
+    bucketName: deploymentArtifacts.deploymentBucketName,
+    operation: 'deploy',
+    bucketIsNew: createsStack
+  });
   // Another first deploy may have created the stack meanwhile. For an existing stack, this is a safety net.
   await deploymentArtifacts.ensureNoReleaseSinceStart({ operation: 'deploy', createsStack });
   const sharedLayerPublication = fastDeployPlan ? createSharedLayerPublication(fastDeployPlan) : undefined;

@@ -227,9 +227,8 @@ class TuiManager {
   async stop() {
     tuiDebug('TUI', 'stop() called', { isEnabled: this._isEnabled });
     tuiState.setFinalizing();
-    // Give the dashboard one final paint before its alternate screen closes.
-    const holdMs = this.presentation.isDashboardActive ? 220 : 25;
-    await new Promise((resolve) => setTimeout(resolve, holdMs));
+    // Give the dashboard one final paint before its alternate screen closes. Every other output is already written.
+    if (this.presentation.isDashboardActive) await new Promise((resolve) => setTimeout(resolve, 220));
     await this.stopInternal();
   }
 

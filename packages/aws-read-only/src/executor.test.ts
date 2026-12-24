@@ -137,7 +137,9 @@ const OBJECTS = {
   empty: Buffer.from(''),
   'photo.jpg': Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]),
   // Every character is escaped in JSON or takes several bytes, so neither bytes nor characters give the answer's length.
-  'large.txt': Buffer.from('"ž€😀\n'.repeat(600_000))
+  // The network buffers take the first megabytes even when the client stops reading (2.7 MB on one Linux machine, 4.2 MB
+  // on a CI runner), so half of the object has to be well above that.
+  'large.txt': Buffer.from('"ž€😀\n'.repeat(2_400_000))
 };
 /** The bytes the server sent of the first read of `large.txt` before its connection closed. */
 const largeObjectSent = Promise.withResolvers<number>();

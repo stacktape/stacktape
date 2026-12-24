@@ -384,22 +384,31 @@ export class AwsS3 {
     bucketName,
     s3Key,
     body,
-    condition
+    condition,
+    bucketIsNew = false
   }: {
     bucketName: string;
     s3Key: string;
     body: string;
     condition: { ifNoneMatch: '*' } | { ifMatch: string };
+    /** The bucket was created moments ago and can still answer "NoSuchBucket". */
+    bucketIsNew?: boolean;
   }): Promise<string | undefined> => {
+    const client = this.#createClient();
     try {
-      const response = await this.#createClient().send(
-        new PutObjectCommand({
-          Bucket: bucketName,
-          Key: s3Key,
-          Body: body,
-          ContentType: 'application/json',
-          ...('ifNoneMatch' in condition ? { IfNoneMatch: condition.ifNoneMatch } : { IfMatch: condition.ifMatch })
-        })
+      const response = await retryWhile(
+        (error) => bucketIsNew && error?.name === 'NoSuchBucket',
+        () =>
+          client.send(
+            new PutObjectCommand({
+              Bucket: bucketName,
+              Key: s3Key,
+              Body: body,
+              ContentType: 'application/json',
+              ...('ifNoneMatch' in condition ? { IfNoneMatch: condition.ifNoneMatch } : { IfMatch: condition.ifMatch })
+            })
+          ),
+        { delayMs: 500 }
       );
       return response.ETag;
     } catch (error) {

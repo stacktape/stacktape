@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import type ts from 'typescript';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import type AdmZip from 'adm-zip';
@@ -14,6 +14,8 @@ export const archiveFiles = (zip: AdmZip, root: string): Map<string, Buffer> =>
 type Module = { exports: Set<string>; imports: { path: string; names: string[] | null }[]; uncertain: boolean };
 
 const scan = (path: string, data: Buffer): Module => {
+  // Loaded on first use: every packaging command loads this module, and only updates of shared layers scan chunks.
+  const ts: typeof import('typescript') = require('typescript');
   // TypeScript exposes parser diagnostics on the returned node, but omits them from its public SourceFile type.
   const source = ts.createSourceFile(
     path,
