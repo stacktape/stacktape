@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { S3Client } from '@aws-sdk/client-s3';
 import { applicationManager } from '@application-services/application-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -97,6 +98,39 @@ describe('the stack lock of a command', () => {
     expect(lockModule.waitedForStackLockOfAnotherMachine()).toBe(true);
     expect(JSON.parse(object!.body)).toMatchObject({ installId: 'this-machine', heldBy: expect.stringContaining('@') });
   }, 15_000);
+
+  describe('while S3 does not know the bucket', () => {
+    /** Answers `missing` writes with "NoSuchBucket" and accepts the ones after them. Returns how many were sent. */
+    const s3WithoutBucketFor = (missing: number) => {
+      mock.restore();
+      const sent = { writes: 0 };
+      spies.push(
+        spyOn(S3Client.prototype, 'send').mockImplementation(async (command: { constructor: { name: string } }) => {
+          if (command.constructor.name === 'PutObjectCommand') sent.writes += 1;
+          if (sent.writes > missing) return { ETag: 'etag-1' };
+          throw Object.assign(new Error('The specified bucket does not exist'), {
+            name: 'NoSuchBucket',
+            $metadata: { httpStatusCode: 404 }
+          });
+        })
+      );
+      return sent;
+    };
+
+    test('a first deploy, which has just created it, tries again', async () => {
+      const sent = s3WithoutBucketFor(2);
+      const lock = await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy', bucketIsNew: true });
+      expect(lock.isHeld()).toBe(true);
+      expect(sent.writes).toBe(3);
+    });
+
+    test('any other command fails at once, because the stack was deleted', async () => {
+      const sent = s3WithoutBucketFor(Number.POSITIVE_INFINITY);
+      const failure = lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+      await expect(failure).rejects.toThrow('The specified bucket does not exist');
+      expect(sent.writes).toBe(1);
+    });
+  });
 
   test('tells the commands it starts which invocation holds the lock', async () => {
     await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
