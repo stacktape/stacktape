@@ -443,7 +443,6 @@ const executeBunBuild = async ({
   const { files, renames } = await normalizeSplitBuildIdentity({
     javascriptFiles,
     projectRoot: monorepoRoot || cwd,
-    sourcesResolveFrom: outdir,
     chunkNaming,
     chunkKeys: new Map(
       Object.entries(builtMetafile.outputs)

@@ -20,7 +20,6 @@ describe('artifact identity', () => {
         const { renames } = await normalizeSplitBuildIdentity({
           javascriptFiles: Object.keys(sources).map((name) => join(directory, name)),
           projectRoot: root,
-          sourcesResolveFrom: directory,
           chunkNaming: 'input-set',
           chunkKeys: new Map([
             ['chunk-aaaaaaaa', 'src/service.ts'],
@@ -56,7 +55,6 @@ describe('artifact identity', () => {
             : Object.keys(sources)
           ).map((name) => join(directory, name)),
           projectRoot: root,
-          sourcesResolveFrom: directory,
           chunkKeys: new Map([
             ['chunk-aaaaaaaa', 'src/importer.ts'],
             ['chunk-bbbbbbbb', 'src/value.ts']
@@ -88,8 +86,7 @@ describe('artifact identity', () => {
         await Promise.all(Object.entries(sources).map(([name, code]) => writeFile(join(directory, name), code)));
         const { renames } = await normalizeSplitBuildIdentity({
           javascriptFiles: Object.keys(sources).map((name) => join(directory, name)),
-          projectRoot: root,
-          sourcesResolveFrom: directory
+          projectRoot: root
         });
         return renames;
       };
@@ -110,7 +107,6 @@ describe('artifact identity', () => {
         normalizeSplitBuildIdentity({
           javascriptFiles: [...keys.keys()].map((name) => join(root, `${name}.js`)),
           projectRoot: root,
-          sourcesResolveFrom: root,
           chunkNaming: 'input-set',
           chunkKeys: keys
         });

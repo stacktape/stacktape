@@ -595,7 +595,7 @@ export const buildEsCode = async ({
       appendedCode: outputModuleFormat === 'cjs' && isLambda ? CJS_HANDLER_INTEROP : '',
       // The bundle's debug ID and its map's sources must not depend on the build directory (`es/artifact-identity`).
       projectRoot: monorepoRoot || cwd,
-      sourcesResolveFrom: outdir
+      emittedDirectory: dirname(output.path)
     });
     if (output.path !== distPath) {
       await Promise.all([rm(output.path), rm(`${output.path}.map`, { force: true })]);

@@ -69,16 +69,15 @@ export const deterministicDebugId = (code: string): string =>
   sha256(code.replace(DEBUG_ID_COMMENT, '').replace(SOURCE_MAPPING_URL_COMMENT, '')).slice(0, 32).toUpperCase();
 
 /**
- * Bun's unminified output precedes each module with `// <path>` relative to its output directory, which lies under
- * the build directory. Such comments are rewritten relative to the project root. A comment line carries no mapping
- * segments, so the map stays correct.
+ * Bun's unminified output precedes each module with `// <path>` relative to its working directory. Such comments are
+ * rewritten relative to the project root. A comment line carries no mapping segments, so the map stays correct.
  */
 const PATH_COMMENT_LINE = /^\/\/ (\.{1,2}\/\S+|\S+\/\S+)$/gm;
-const rewritePathComments = (code: string, resolveFrom: string, projectRoot: string) =>
+const rewritePathComments = (code: string, projectRoot: string) =>
   code.replace(PATH_COMMENT_LINE, (line, path: string) =>
     /^[a-z][a-z\d+.-]*:\/\//i.test(path)
       ? line
-      : `// ${projectRelativeSource(resolveBunOutputPath(resolveFrom, path), projectRoot)}`
+      : `// ${projectRelativeSource(resolveBunOutputPath(process.cwd(), path), projectRoot)}`
   );
 
 /** A chunk's content-derived name: its code with chunk references and the debug ID masked. */
@@ -169,14 +168,11 @@ const stampDebugId = (code: string) => {
 export const normalizeSplitBuildIdentity = async ({
   javascriptFiles,
   projectRoot,
-  sourcesResolveFrom,
   chunkKeys = new Map(),
   chunkNaming = 'content'
 }: {
   javascriptFiles: string[];
   projectRoot: string;
-  /** The folder the maps' `sources` are relative to as Bun wrote them (its output directory). */
-  sourcesResolveFrom: string;
   /** Project-relative input-set identities from the metafile, independent of Bun's path-salted filenames. */
   chunkKeys?: Map<string, string>;
   chunkNaming?: 'input-set' | 'content';
@@ -184,8 +180,7 @@ export const normalizeSplitBuildIdentity = async ({
   const codes = new Map(
     await Promise.all(
       javascriptFiles.map(
-        async (path) =>
-          [path, rewritePathComments(await readFile(path, 'utf8'), sourcesResolveFrom, projectRoot)] as const
+        async (path) => [path, rewritePathComments(await readFile(path, 'utf8'), projectRoot)] as const
       )
     )
   );
@@ -254,7 +249,7 @@ export const normalizeSplitBuildIdentity = async ({
       const finalPath = nextName ? join(dirname(path), `${nextName}.js`) : path;
       if (!existsSync(`${path}.map`)) return [finalPath, { code, sourceMapBytes: 0 }];
       const { map, contentBytes } = parseWithoutSourcesContent(await readFile(`${path}.map`, 'utf8'));
-      const sourceMap = normalizeSourceMap(map, { projectRoot, resolveFrom: sourcesResolveFrom, debugId });
+      const sourceMap = normalizeSourceMap(map, { projectRoot, resolveFrom: dirname(path), debugId });
       if (typeof sourceMap.file === 'string') sourceMap.file = rewrite(sourceMap.file);
       return [
         finalPath,
@@ -271,19 +266,19 @@ export const normalizeBundleIdentity = ({
   appendedCode = '',
   sourceMap,
   projectRoot,
-  sourcesResolveFrom
+  emittedDirectory
 }: {
   code: string;
   /** Code to put behind the bundle, which the debug ID covers. */
   appendedCode?: string | undefined;
   sourceMap?: SourceMapJson | undefined;
   projectRoot: string;
-  /** Bun's output directory, which its path comments and map `sources` are relative to. */
-  sourcesResolveFrom: string;
+  /** The folder Bun put the bundle in, which its map's `sources` are relative to. */
+  emittedDirectory: string;
 }) => {
-  const { code, debugId } = stampDebugId(rewritePathComments(original + appendedCode, sourcesResolveFrom, projectRoot));
+  const { code, debugId } = stampDebugId(rewritePathComments(original + appendedCode, projectRoot));
   return {
     code,
-    sourceMap: sourceMap && normalizeSourceMap(sourceMap, { projectRoot, resolveFrom: sourcesResolveFrom, debugId })
+    sourceMap: sourceMap && normalizeSourceMap(sourceMap, { projectRoot, resolveFrom: emittedDirectory, debugId })
   };
 };
