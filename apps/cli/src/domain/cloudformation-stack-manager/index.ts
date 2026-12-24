@@ -1258,10 +1258,19 @@ class StackManager {
       operationProgress.run({ kind: 'DELETE_STACK', title: 'Deleting infrastructure resources' }, (activity) =>
         this.#deleteStack(activity, runOptions)
       );
+    let requested = false;
     try {
-      return await run(options);
+      return await run({
+        ...options,
+        onDeleteRequested: async () => {
+          requested = true;
+          await options.onDeleteRequested?.();
+        }
+      });
     } catch (error) {
-      if (!(await this.#deleteFailedOnlyOnLockedFunctions())) throw error;
+      // Before this run's own request, the failures on AWS are those of an earlier delete, and the work around the
+      // request may not be done.
+      if (!requested || !(await this.#deleteFailedOnlyOnLockedFunctions())) throw error;
       tuiManager.info('AWS had locked a Lambda function for a few minutes. Deleting the remaining resources again.');
       // The work around the request is done: the buckets are empty, and the stack's lock and records are gone.
       return run({ finishInBackground: options.finishInBackground });

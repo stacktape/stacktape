@@ -912,6 +912,25 @@ describe('early database and cache deletes', () => {
         expect(artifactDeletes).toBe(1);
       });
     }
+
+    // An earlier delete failed on the lock, and this one fails before it asks for anything.
+    for (const failingStep of ['beforeDelete', 'beforeDeleteRequest']) {
+      await withDeleteFixture([resource('AWS::Lambda::Permission', 'permission')], async ({ calls }) => {
+        const restore = failures([locked]);
+        try {
+          await expect(
+            stackManager.deleteStack({
+              [failingStep]: async () => {
+                throw new Error('The bucket could not be emptied');
+              }
+            })
+          ).rejects.toThrow('The bucket could not be emptied');
+        } finally {
+          restore();
+        }
+        expect(calls.filter((call) => call.startsWith('cloudformation:delete'))).toEqual([]);
+      });
+    }
   });
 
   test('deletes a load balancer early unless it is protected or gone, and does not warn about it', async () => {
