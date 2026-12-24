@@ -99,14 +99,19 @@ export const resolveBucket = ({ definition }: { definition: StpBucket }) => {
     ) {
       const cachePolicyLogicalName = cfLogicalNames.cloudfrontCustomCachePolicy(
         name,
-        getCachePolicyHash({ cachingOptions: definition.cdn.cachingOptions })
+        getCachePolicyHash({
+          cachingOptions: definition.cdn.cachingOptions,
+          originType: 'bucket',
+          stpResourceName: name,
+          stackName
+        })
       );
       if (!templateManager.getCfResourceFromTemplate(cachePolicyLogicalName)) {
         calculatedStackOverviewManager.addCfChildResource({
           cfLogicalName: cachePolicyLogicalName,
           nameChain,
           resource: getCloudfrontCustomizedCachePolicyResource({
-            stpResourceNameName: name,
+            stpResourceName: name,
             cachingOptions: definition.cdn.cachingOptions,
             originType: 'bucket',
             stackName
@@ -137,14 +142,19 @@ export const resolveBucket = ({ definition }: { definition: StpBucket }) => {
         ) {
           const cachePolicyLogicalName = cfLogicalNames.cloudfrontCustomCachePolicy(
             name,
-            getCachePolicyHash({ cachingOptions: routeRewriteRule.cachingOptions })
+            getCachePolicyHash({
+              cachingOptions: routeRewriteRule.cachingOptions,
+              originType: routeRewriteType,
+              stpResourceName: name,
+              stackName
+            })
           );
           if (!templateManager.getCfResourceFromTemplate(cachePolicyLogicalName)) {
             calculatedStackOverviewManager.addCfChildResource({
               cfLogicalName: cachePolicyLogicalName,
               nameChain,
               resource: getCloudfrontCustomizedCachePolicyResource({
-                stpResourceNameName: name,
+                stpResourceName: name,
                 cachingOptions: routeRewriteRule.cachingOptions,
                 originType: routeRewriteType,
                 stackName
@@ -187,14 +197,19 @@ export const resolveBucket = ({ definition }: { definition: StpBucket }) => {
     ) {
       const originRequestPolicyLogicalName = cfLogicalNames.cloudfrontCustomOriginRequestPolicy(
         name,
-        getOriginRequestPolicyHash({ forwardingOptions: definition.cdn.forwardingOptions })
+        getOriginRequestPolicyHash({
+          forwardingOptions: definition.cdn.forwardingOptions,
+          originType: 'bucket',
+          stpResourceName: name,
+          stackName
+        })
       );
       if (!templateManager.getCfResourceFromTemplate(originRequestPolicyLogicalName)) {
         calculatedStackOverviewManager.addCfChildResource({
           cfLogicalName: originRequestPolicyLogicalName,
           nameChain,
           resource: getCloudfrontCustomizedOriginRequestPolicyResource({
-            stpResourceNameName: name,
+            stpResourceName: name,
             forwardingOptions: definition.cdn.forwardingOptions,
             originType: 'bucket',
             stackName
@@ -225,14 +240,19 @@ export const resolveBucket = ({ definition }: { definition: StpBucket }) => {
         ) {
           const originRequestPolicyLogicalName = cfLogicalNames.cloudfrontCustomOriginRequestPolicy(
             name,
-            getOriginRequestPolicyHash({ forwardingOptions: routeRewriteRule.forwardingOptions })
+            getOriginRequestPolicyHash({
+              forwardingOptions: routeRewriteRule.forwardingOptions,
+              originType: routeRewriteType,
+              stpResourceName: name,
+              stackName
+            })
           );
           if (!templateManager.getCfResourceFromTemplate(originRequestPolicyLogicalName)) {
             calculatedStackOverviewManager.addCfChildResource({
               cfLogicalName: originRequestPolicyLogicalName,
               nameChain,
               resource: getCloudfrontCustomizedOriginRequestPolicyResource({
-                stpResourceNameName: name,
+                stpResourceName: name,
                 forwardingOptions: routeRewriteRule.forwardingOptions,
                 originType: routeRewriteType,
                 stackName
