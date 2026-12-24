@@ -486,7 +486,10 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       }
     }),
     // @note this can take a long time, so we do it in parallel with other stack activities
-    cloudformationRegistry.registerLatestCfPrivateTypes(config.requiredCloudformationPrivateTypes)
+    cloudformationRegistry.registerLatestCfPrivateTypes(config.requiredCloudformationPrivateTypes),
+    // Started during the initialization, which waits for it only when the stack exists. Credentials that may not read
+    // budgets still stop a first deploy before it creates the stack.
+    budget.init()
   ]);
 
   // When only code changed, the changed functions and container services are updated directly instead of through
