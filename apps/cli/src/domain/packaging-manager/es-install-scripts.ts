@@ -14,10 +14,17 @@ const NPM_HOST_BUNDLER_OPTIONS = ['--engine-strict=false'];
 
 /**
  * The two halves of what `npm ci` runs after it unpacked the packages, for a tree that is already unpacked: the install
- * scripts of every package and workspace, and the project's own. On a complete tree `npm install` changes nothing, and
- * `--no-save` keeps it from writing the lockfile.
+ * scripts of its packages and workspaces, then the project's own. Without names, `npm rebuild` would run the project's
+ * scripts at the same time as those of its packages. On a complete tree `npm install` changes nothing, and `--no-save`
+ * keeps it from writing the lockfile.
  */
-export const NPM_RUN_PACKAGE_SCRIPTS = ['npm', 'rebuild', ...NPM_INFORMATIONAL_OPT_OUTS, ...NPM_HOST_BUNDLER_OPTIONS];
+export const npmRunPackageScripts = (packages: string[]) => [
+  'npm',
+  'rebuild',
+  ...packages,
+  ...NPM_INFORMATIONAL_OPT_OUTS,
+  ...NPM_HOST_BUNDLER_OPTIONS
+];
 export const NPM_RUN_PROJECT_SCRIPTS = [
   'npm',
   'install',

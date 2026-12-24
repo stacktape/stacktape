@@ -13,8 +13,8 @@ import { checkExecutableInPath } from '@utils/bin-executable';
 import {
   declaredPnpmVersion,
   getProjectDependencyInstallScript,
-  NPM_RUN_PACKAGE_SCRIPTS,
-  NPM_RUN_PROJECT_SCRIPTS
+  NPM_RUN_PROJECT_SCRIPTS,
+  npmRunPackageScripts
 } from './es-install-scripts';
 import { parseYaml } from '@utils/yaml';
 import { exec } from '@utils/exec';
@@ -315,6 +315,9 @@ const workspaceGlobs = (workspaces: unknown): unknown[] =>
 /** A workspace's own entry, `packages/api`, rather than an installed `node_modules/...` package. */
 const isWorkspaceEntry = (path: string) => !path.split('/').includes('node_modules');
 
+/** The name of an installed package's folder, `@scope/name` for `node_modules/a/node_modules/@scope/name`. */
+const installedName = (path: string) => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
+
 /**
  * The commands that make a markerless npm tree a completed `npm ci` of exactly this lockfile, without deleting and
  * unpacking the packages again: none, or those that run install scripts, since npm does not record whether scripts ran.
@@ -366,7 +369,14 @@ export const getMissingNpmCiCommands = async ({
     ) {
       return null;
     }
-    let packagesHaveScripts = entries.some(([, entry]) => entry.hasInstallScript);
+    const workspaceNames = new Map(
+      entries.flatMap(([path, { link, resolved }]) => (link && resolved ? [[resolved, installedName(path)]] : []))
+    );
+    const packagesWithScripts = new Set(
+      entries.flatMap(([path, { hasInstallScript }]) =>
+        hasInstallScript && !isWorkspaceEntry(path) ? [installedName(path)] : []
+      )
+    );
     const installed = await Promise.all(
       entries.map(async ([path, entry]) => {
         if (entry.link) {
@@ -382,7 +392,9 @@ export const getMissingNpmCiCommands = async ({
         }
         const installedManifest = JSON.parse(await readFile(join(installDir, path, 'package.json'), 'utf8'));
         if (isWorkspaceEntry(path)) {
-          packagesHaveScripts ||= hasInstallScripts(installedManifest);
+          const workspaceName = workspaceNames.get(path);
+          if (workspaceName === undefined) return false;
+          if (hasInstallScripts(installedManifest)) packagesWithScripts.add(workspaceName);
           return (
             NPM_ROOT_DEPENDENCY_FIELDS.every((field) =>
               isDeepStrictEqual(entry[field as keyof NpmLockedPackage] ?? {}, installedManifest[field] ?? {})
@@ -391,13 +403,14 @@ export const getMissingNpmCiCommands = async ({
         }
         // `npm install --package-lock-only` rewrites the hidden lockfile without installing, so each installed
         // manifest must still name the locked package and version.
-        const lockedName = entry.name ?? path.slice(path.lastIndexOf('node_modules/') + 13);
-        return installedManifest.name === lockedName && installedManifest.version === entry.version;
+        return (
+          installedManifest.name === (entry.name ?? installedName(path)) && installedManifest.version === entry.version
+        );
       })
     );
     if (!installed.every(Boolean)) return null;
     return [
-      ...(packagesHaveScripts ? [NPM_RUN_PACKAGE_SCRIPTS] : []),
+      ...(packagesWithScripts.size > 0 ? [npmRunPackageScripts([...packagesWithScripts])] : []),
       ...(hasInstallScripts(manifest) ? [NPM_RUN_PROJECT_SCRIPTS] : [])
     ];
   } catch {
@@ -485,7 +498,7 @@ const withInstallLock = async ({
 }: {
   installDir: string;
   lockfilePath: string | null;
-  installFn: () => Promise<void>;
+  installFn: () => Promise<unknown>;
 }): Promise<'installed' | 'installed-by-another-process'> => {
   const lockPath = localStatePaths.dependencyInstallLockFile({ installDirectory: installDir });
   const startedAt = Date.now();
@@ -646,18 +659,21 @@ class DependencyInstaller {
       ...(packageManagerDeclaration === undefined ? {} : { packageManagerDeclaration }),
       ...(lockfile === undefined ? {} : { lockfile })
     });
-    const run = async (commands: string[][]) => {
-      for (const [executable, ...args] of commands) {
-        // eslint-disable-next-line no-await-in-loop -- The project's scripts run after those of its packages.
-        await exec(executable, args, {
-          inheritEnvVarsExcept: [],
-          env: HOST_INSTALL_ENVIRONMENT,
-          disableStderr: true,
-          disableStdout: true,
-          cwd: installDir
-        });
-      }
-    };
+    // One after another: the project's own scripts run after those of its packages.
+    const run = (commands: string[][]) =>
+      commands.reduce<Promise<unknown>>(
+        (previous, [executable, ...args]) =>
+          previous.then(() =>
+            exec(executable, args, {
+              inheritEnvVarsExcept: [],
+              env: HOST_INSTALL_ENVIRONMENT,
+              disableStderr: true,
+              disableStdout: true,
+              cwd: installDir
+            })
+          ),
+        Promise.resolve()
+      );
     // The install commands come from Stacktape's own table and the declared package manager version.
     const commands = missingNpmCommands ?? [installScript];
     const timingDetail = {

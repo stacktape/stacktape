@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localStatePaths } from 'src/config/local-state-paths';
 import { dependencyInstaller, getMissingNpmCiCommands, isRunnerCompletedInstall } from './dependency-installer';
-import { NPM_RUN_PACKAGE_SCRIPTS, NPM_RUN_PROJECT_SCRIPTS } from './es-install-scripts';
+import { NPM_RUN_PROJECT_SCRIPTS, npmRunPackageScripts } from './es-install-scripts';
 
 let root: string;
 /** A completed `npm ci` of an npm workspace, kept read-only; each test works on a copy. */
@@ -112,7 +112,7 @@ describe('a completed npm ci in an npm workspace', () => {
     const manifestPath = join(directory, 'packages', 'util', 'package.json');
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
     await writeJson(manifestPath, { ...manifest, scripts: { prepare: 'node build.js' } });
-    expect(await verify(directory)).toEqual([NPM_RUN_PACKAGE_SCRIPTS]);
+    expect(await verify(directory)).toEqual([npmRunPackageScripts(['@shop/util'])]);
   });
 
   test('is refused when the project has a script npm runs only after it changed the tree', async () => {
@@ -178,22 +178,33 @@ describe("a pipeline's npm ci with install scripts", () => {
     });
     const built = 'node_modules/fixture-scripted/built';
     const directory = join(root, 'scripted');
-    await mkdir(directory);
+    const workspace = join(directory, 'packages', 'tool');
+    await mkdir(workspace, { recursive: true });
+    await writeJson(join(workspace, 'package.json'), {
+      name: '@scripted/tool',
+      version: '1.0.0',
+      scripts: { prepare: `node -e "require('node:fs').writeFileSync('prepared', '')"` }
+    });
     await writeJson(join(directory, 'package.json'), {
       name: 'scripted',
       private: true,
+      workspaces: ['packages/*'],
       scripts: { postinstall: `node -e "require('node:fs').copyFileSync('${built}', 'generated')"` },
       dependencies: { 'fixture-scripted': scripted }
     });
     npm(directory, 'install', '--package-lock-only', '--ignore-scripts');
     npm(directory, 'ci', '--ignore-scripts');
-    expect(await verify(directory)).toEqual([NPM_RUN_PACKAGE_SCRIPTS, NPM_RUN_PROJECT_SCRIPTS]);
+    expect(await verify(directory)).toEqual([
+      npmRunPackageScripts(['fixture-scripted', '@scripted/tool']),
+      NPM_RUN_PROJECT_SCRIPTS
+    ]);
     // Only npm ci, which unpacks the package again, removes this file.
     const sentinel = 'node_modules/fixture-scripted/sentinel';
     await writeFile(join(directory, sentinel), '');
     Object.assign(ci, { isCI: true });
     Object.assign(process.env, { npm_config_cache: join(root, 'npm-cache'), npm_config_offline: 'true' });
     await dependencyInstaller.install({ rootProjectDirPath: directory, activity: createDetachedActivity() });
+    expect(existsSync(join(workspace, 'prepared'))).toBe(true);
     // The project's script reads what the package's script wrote, so they ran in npm's order.
     expect(existsSync(join(directory, 'generated'))).toBe(true);
     expect(existsSync(join(directory, sentinel))).toBe(true);
