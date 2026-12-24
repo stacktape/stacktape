@@ -38,7 +38,8 @@ const listProcesses = (): ProcessEntry[] => {
       parentPid: Number(parentPid),
       groupId: Number(groupId),
       zombie: state!.startsWith('Z')
-    }));
+    }))
+    .filter((entry) => entry.pid !== listed.pid);
 };
 
 /** Adds to `tracked` every listed process below one it holds, and with `groupId` every member of that group. */
@@ -124,6 +125,29 @@ export const stopProcessTree = async (
     if (!running.length) return { stopped: true, survivingPids: [] };
   }
   return { stopped: false, survivingPids: running };
+};
+
+/**
+ * Sends SIGTERM to every process below this one and waits until they have ended, for at most `waitMs`. One that needs
+ * longer, such as a hook script that cleans up after itself, keeps running. Does nothing on Windows.
+ */
+export const stopChildProcesses = async ({ waitMs }: { waitMs: number }) => {
+  if (process.platform === 'win32') return;
+  const deadline = Date.now() + waitMs;
+  const tracked = new Set([process.pid]);
+  const signalled = new Set([process.pid]);
+  for (;;) {
+    const processes = listProcesses();
+    collect(tracked, processes);
+    const running = findRunning(tracked, processes).filter((pid) => pid !== process.pid);
+    for (const pid of running) {
+      if (signalled.has(pid)) continue;
+      signalled.add(pid);
+      signal(pid, 'SIGTERM');
+    }
+    if (!running.length || Date.now() >= deadline) return;
+    await new Promise((resolveWait) => setTimeout(resolveWait, POLL_MS));
+  }
 };
 
 /**

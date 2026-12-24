@@ -966,6 +966,36 @@ class StackManager {
     };
   };
 
+  /**
+   * Creates the first version of a dev stack that CloudFormation creates with a role of its own: the deployment bucket,
+   * image repository and service log group. People who start it may not be allowed to create these themselves.
+   */
+  createResourcesForArtifacts = async () => {
+    const template = templateManager.initialTemplate;
+    await operationProgress.run(
+      { kind: 'CREATE_RESOURCES_FOR_ARTIFACTS', title: 'Creating AWS resources for deployment artifacts (S3, ECR...)' },
+      (activity) => this.#createStackForArtifacts(template, activity)
+    );
+  };
+
+  #createStackForArtifacts = async (template: CloudFormationTemplate, activity: Activity) => {
+    const stackParams = this.getStackParams();
+    // stack policy body includes information about protected resources
+    // these are not created during "creation" of the stack, rather at the first update.
+    // therefore this policy is not valid during stack creation.
+    // eslint-disable-next-line no-unused-vars -- the stack policy is set after the stack is created.
+    const { StackPolicyBody, ...onCreateParams } = stackParams;
+    await applicationManager.stopIfInterrupted();
+    const { StackId, OperationId } = await awsSdkManager.cloudFormation.create(template, {
+      ...onCreateParams,
+      ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
+    });
+    await this.monitorStack('create', requireAwsField(StackId, 'StackId'), activity, {
+      createdTemplate: template,
+      operationId: OperationId
+    });
+  };
+
   waitForStackToBeReadyForOperation = async ({
     activity,
     commandModifiesStack,
@@ -1130,14 +1160,6 @@ class StackManager {
   stackCreationRequested = false;
 
   /**
-   * Call it right before a request that creates or updates the stack. After Ctrl+C, the cleanup decides from what was
-   * submitted until then, so the command's own steps end here: this never returns, and the exit ends the process.
-   */
-  #stopIfInterrupted = async () => {
-    if (applicationManager.isInterrupted) await new Promise<never>(() => {});
-  };
-
-  /**
    * Creates a new stack with its whole template in one operation. Its deployment bucket and image repository exist
    * before it (see `deploymentArtifactManager.createArtifactStore`). With automatic rollback, a failed creation deletes
    * the stack.
@@ -1147,7 +1169,7 @@ class StackManager {
     return operationProgress.run(
       { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
       async (updateStackActivity) => {
-        await this.#stopIfInterrupted();
+        await applicationManager.stopIfInterrupted();
         this.stackCreationRequested = true;
         const { StackId, OperationId } = await awsSdkManager.cloudFormation.createFromUrl(templateUrl, {
           ...stackParams,
@@ -1193,7 +1215,7 @@ class StackManager {
     return operationProgress.run(
       { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
       async (updateStackActivity) => {
-        await this.#stopIfInterrupted();
+        await applicationManager.stopIfInterrupted();
         const updateResult = await awsSdkManager.cloudFormation.update(templateUrl, {
           ...stackParams,
           // Express mode disables rollback unless told otherwise; it must agree with the stack's usual setting.
@@ -1249,7 +1271,7 @@ class StackManager {
     return operationProgress.run(
       { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
       async (updateStackActivity) => {
-        await this.#stopIfInterrupted();
+        await applicationManager.stopIfInterrupted();
         const updateResult = await awsSdkManager.cloudFormation.update(templateUrl, stackParams);
         const { skipped } = updateResult;
         if (!skipped) {

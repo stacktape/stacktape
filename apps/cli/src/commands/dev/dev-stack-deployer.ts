@@ -216,9 +216,8 @@ export const addDevPublicEndpoints = () => {
  */
 export const createArtifactStoreOfNewStack = () => {
   const artifactStore = deploymentArtifactManager.createArtifactStore();
-  // A build failure is the error to report; these are reported where the deployment waits for them.
+  // A build failure is the error to report; this one is reported where the deployment waits for it.
   artifactStore.usable.catch(() => {});
-  artifactStore.completed.catch(() => {});
   applicationManager.registerCleanUpHook(async ({ success, interrupted, err }) => {
     // The hook runs when the session ends, which can be hours after the stack was created.
     if (success || stackManager.existingStackDetails) return;
@@ -237,12 +236,14 @@ const isStackMonitoringError = (error: unknown) =>
   typeof error === 'object' && error !== null && 'type' in error && error.type === 'STACK_MONITORING';
 
 /**
- * Uploads what was built and creates or updates the stack. `artifactStore` is set for a stack that does not exist yet.
+ * Uploads what was built and creates or updates the stack. `artifactStore` is set for a stack that does not exist yet,
+ * unless CloudFormation creates its bucket and repository (see `artifactStoreIsStackResource`).
  */
 export const uploadAndDeployStack = async (
   artifactStore: ReturnType<typeof deploymentArtifactManager.createArtifactStore> | undefined
 ) => {
   await artifactStore?.usable;
+  if (!artifactStore && !stackManager.existingStackDetails) await stackManager.createResourcesForArtifacts();
 
   // As in `deploy`: two first starts of a stage share one bucket and use the same keys, so only one of them may upload and
   // create the stack. The other one waits here and then stops, before it changes anything.
@@ -254,11 +255,13 @@ export const uploadAndDeployStack = async (
       })
     : undefined;
   if (lock) await deploymentArtifactManager.ensureNoReleaseSinceStart({ operation: 'dev start', createsStack: true });
+  const artifactStoreCompleted = artifactStore?.complete();
+  artifactStoreCompleted?.catch(() => {});
 
   // Upload artifacts
   operationProgress.setPhase('UPLOAD');
   await deploymentArtifactManager.uploadAllArtifacts({ includeTemplates: true });
-  await artifactStore?.completed;
+  await artifactStoreCompleted;
 
   // Deploy the stack
   operationProgress.setPhase('DEPLOY');
@@ -316,7 +319,10 @@ export const deployDevStack = async ({
 
   // As in `deploy`: a new stack's deployment bucket and image repository are created directly while the functions
   // build, and the stack is then created in one CloudFormation operation.
-  const artifactStore = stackManager.existingStackDetails ? undefined : createArtifactStoreOfNewStack();
+  const artifactStore =
+    stackManager.existingStackDetails || deploymentArtifactManager.artifactStoreIsStackResource
+      ? undefined
+      : createArtifactStoreOfNewStack();
 
   // Set dev stack metadata
   calculatedStackOverviewManager.addStackMetadata({

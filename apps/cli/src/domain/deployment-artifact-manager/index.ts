@@ -3,9 +3,11 @@ import { keepFargateCapacityProvidersForRollback } from '@domain-services/templa
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import {
   cleanUpUnderStackLock,
+  confirmHeldStackLockIfStale,
   type StackLockGuard,
   type StackLockOperation
 } from '@domain-services/stack-operation-lock';
+import { applicationManager } from '@application-services/application-manager';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { STAGE_DELETE_RECONCILED_S3_KEY } from '@domain-services/stacktape-features/stage-records';
 import { DATABASE_RESIZE_RECORD_S3_KEY } from '@domain-services/database-resize/types';
@@ -161,6 +163,9 @@ const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
  * which sends every file twice. It stopped within 6 seconds in measurements.
  */
 const NEW_BUCKET_ACCELERATION_DELAY_MS = 30_000;
+
+/** How long the cleanup of a failed first deploy waits for uploads that are on their way. */
+const RUNNING_WRITES_WAIT_MS = 30_000;
 /** The configuration copy a rollback makes for the next price comparison waits at most this long. */
 const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
 
@@ -319,17 +324,23 @@ class DeploymentArtifactManager {
   /**
    * Whether the deployment bucket and image repository are resources of the stack. Stacks created before
    * `createArtifactStore` existed keep them in the template, so no deploy replaces or removes them. A new stack gets
-   * them from the CLI before the stack exists, and `delete` removes them after the stack.
+   * them from the CLI before the stack exists, and `delete` removes them after the stack. In a new dev stack that
+   * CloudFormation creates with a role of its own, the role creates them: whoever starts it may not be allowed to.
    */
   #artifactStoreCreation: Promise<unknown> | undefined;
+  /** The writes to the bucket and repository that have been sent, for the cleanup of a command that ends meanwhile. */
+  #runningWrites = new Set<Promise<unknown>>();
   /** From when uploads use the bucket's accelerated address. */
   #acceleratedUploadsFromMs = 0;
 
   get artifactStoreIsStackResource() {
     const { existingStackResources } = stackManager;
-    return existingStackResources.some(
-      ({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.deploymentBucket()
-    );
+    if (existingStackResources.length) {
+      return existingStackResources.some(
+        ({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.deploymentBucket()
+      );
+    }
+    return globalStateManager.command === 'dev' && !!configManager.deploymentConfig?.cloudformationRoleArn;
   }
 
   /**
@@ -338,9 +349,11 @@ class DeploymentArtifactManager {
    * the bucket. The calls are idempotent, so a deploy that failed before creating the stack can run again.
    *
    * Artifacts can be uploaded once `usable` resolves, after about 1 second. The rest of the bucket's settings follow
-   * meanwhile, and the stack must not be created before `completed` resolves.
+   * meanwhile, and the stack must not be created before `complete` resolves. Call it only once this command holds the
+   * stack's lock and found that no stack appeared: a bucket that existed may be another deploy's, which has its own
+   * policy on it by then, so it gets its settings only there.
    */
-  createArtifactStore = (): { usable: Promise<unknown>; completed: Promise<unknown> } => {
+  createArtifactStore = (): { usable: Promise<unknown>; complete: () => Promise<void> } => {
     const createResourcesForArtifactsActivity = operationProgress.start({
       kind: 'CREATE_RESOURCES_FOR_ARTIFACTS',
       title: 'Creating the deployment bucket and image repository'
@@ -348,10 +361,10 @@ class DeploymentArtifactManager {
     const region = globalStateManager.region;
     const bucketName = this.deploymentBucketName;
     const tags = stackManager.getTags();
-    const usable = Promise.all([
-      awsSdkManager.s3.createBucket({ bucketName, region, policy: getDeploymentBucketPolicy({ bucketName, region }) }),
-      this.#createRepository()
-    ]).then(
+    const policy = getDeploymentBucketPolicy({ bucketName, region });
+    const bucketCreation = awsSdkManager.s3.createBucket({ bucketName, region, policy });
+    const repositoryCreation = this.#createRepository();
+    const usable = Promise.all([bucketCreation, repositoryCreation]).then(
       () => createResourcesForArtifactsActivity.succeed(),
       (error) => {
         createResourcesForArtifactsActivity.fail(error);
@@ -359,7 +372,7 @@ class DeploymentArtifactManager {
       }
     );
     this.#acceleratedUploadsFromMs = Number.POSITIVE_INFINITY;
-    const completed = usable.then(async () => {
+    const configure = async () => {
       await awsSdkManager.s3.configureNewBucket({
         bucketName,
         corsRules: DEPLOYMENT_BUCKET_CORS_RULES,
@@ -367,9 +380,39 @@ class DeploymentArtifactManager {
         tags
       });
       this.#acceleratedUploadsFromMs = Date.now() + NEW_BUCKET_ACCELERATION_DELAY_MS;
+    };
+    const newBucketConfigured = usable.then(async () => {
+      if (await bucketCreation) await configure();
     });
-    this.#artifactStoreCreation = completed;
-    return { usable, completed };
+    // Also when one of them fails: the cleanup would otherwise miss what the other one creates a moment later.
+    this.#artifactStoreCreation = Promise.allSettled([bucketCreation, repositoryCreation, newBucketConfigured]);
+    return {
+      usable,
+      complete: async () => {
+        await newBucketConfigured;
+        if (await bucketCreation) return;
+        await this.startWrite(async () => {
+          await awsSdkManager.s3.putBucketPolicy({ bucketName, policy });
+          await configure();
+        });
+      }
+    };
+  };
+
+  /**
+   * Runs `write`, which writes to the bucket or repository, unless the command is interrupted. Every deploy of a stage
+   * writes the same names, so a process that was frozen for longer than its lock lasts stops here instead.
+   */
+  startWrite = async <Result>(write: () => Promise<Result>): Promise<Result> => {
+    await confirmHeldStackLockIfStale();
+    await applicationManager.stopIfInterrupted();
+    const running = write();
+    this.#runningWrites.add(running);
+    try {
+      return await running;
+    } finally {
+      this.#runningWrites.delete(running);
+    }
   };
 
   /** Does nothing when the repository exists. */
@@ -489,6 +532,10 @@ class DeploymentArtifactManager {
     // A failed command cancels the caller's wait for the creation, not the AWS calls. A build that fails first would
     // otherwise find no bucket yet and leave the one created a moment later.
     await this.#artifactStoreCreation?.catch(() => {});
+    // What lands after the cleanup listed the bucket would stay in it, or make AWS refuse to delete it.
+    await withTimeout(Promise.allSettled(this.#runningWrites), RUNNING_WRITES_WAIT_MS, 'Still writing.').catch(
+      () => {}
+    );
     await this.#deleteArtifactStoreIfUnused({
       operation: 'deploy',
       isUnused: async () => {
@@ -1462,7 +1509,8 @@ class DeploymentArtifactManager {
     const jobs: (() => Promise<unknown>)[] = [];
     // The cleanup of another first deploy or of a stack delete may have deleted the repository after this first deploy
     // created it or found it. This deploy has the stack's lock by now, so from here on it stays. Only images wait for it.
-    const repositoryReady = this.#artifactStoreCreation ? this.#createRepository() : undefined;
+    await applicationManager.stopIfInterrupted();
+    const repositoryReady = this.#artifactStoreCreation ? this.startWrite(() => this.#createRepository()) : undefined;
     if (repositoryReady) {
       repositoryReady.catch(() => {});
       jobs.push(() => repositoryReady);
@@ -1553,7 +1601,11 @@ class DeploymentArtifactManager {
         await awsSdkManager.s3.waitForBucketExists({ bucketName: this.deploymentBucketName, maxTime: 60 });
       }
 
-      await processConcurrently(jobs, DEFAULT_MAXIMUM_PARALLEL_ARTIFACT_UPLOADS);
+      await processConcurrently(
+        jobs.map((job) => () => this.startWrite(job)),
+        DEFAULT_MAXIMUM_PARALLEL_ARTIFACT_UPLOADS
+      );
+      await applicationManager.stopIfInterrupted();
     }
     for (const upload of uploads.values()) if (!upload.ended) upload.skip({ outcome: { kind: 'unchanged' } });
     if (jobs.length) {

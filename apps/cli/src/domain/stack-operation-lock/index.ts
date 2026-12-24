@@ -61,6 +61,11 @@ export const confirmHeldStackLock = async () => {
   await heldLock?.confirm();
 };
 
+/** `confirmHeldStackLock`, but without a request while the last renewal is recent. For every write to a shared name. */
+export const confirmHeldStackLockIfStale = async () => {
+  await heldLock?.confirmIfStale();
+};
+
 /** Releases the lock this command holds, if any, before the command ends. */
 export const releaseHeldStackLock = async () => {
   await heldLock?.release();
@@ -241,13 +246,28 @@ export const holdStackLock = async ({
   const now = () => Date.now() + clockSkewMs;
   const announced = new Set<string>();
   const ancestorHolders = (process.env[STACK_LOCK_HOLDERS_ENV] ?? '').split(',').filter(Boolean);
+  let taken: Promise<HeldStackLock> | undefined;
+  if (releaseOnExit) {
+    applicationManager.registerCleanUpHook((result) => {
+      commandSucceeded = result?.success ?? false;
+    });
+    // Last at exit: a code swap settles before it, and may leave the lock to expire instead. A command that took the lock
+    // over from a stopped operation and then failed leaves it to expire too: the next command takes it over as well and
+    // repairs what the stopped one left, such as an interrupted code swap.
+    applicationManager.finalCleanUpHooks.push(async () => {
+      // The command can end, such as on Ctrl+C, before the request that takes the lock is answered.
+      const lock = await taken?.catch(() => undefined);
+      if (!lock) return;
+      if (lock.tookOverFrom && lock.tookOverFrom.kind !== 'runtime' && !commandSucceeded) lock.detach();
+      else await lock.release();
+    });
+  }
   const lock = await waitForStackLock({
     acquire: async () => {
-      // After Ctrl+C the cleanup may delete the bucket, so the command's own steps end here, as in
-      // `stackManager.createStack`: this never returns, and the exit ends the process.
-      if (applicationManager.isInterrupted) await new Promise<never>(() => {});
-      acquisition = acquireForThisCommand({ bucketName, operation, bucketIsNew, now });
-      return acquisition;
+      await applicationManager.stopIfInterrupted();
+      taken = acquireForThisCommand({ bucketName, operation, bucketIsNew, now });
+      acquisition = taken;
+      return taken;
     },
     onWaiting: (busy) => {
       if (ancestorHolders.includes(busy.holder.invocationId)) {
@@ -277,18 +297,6 @@ export const holdStackLock = async ({
     );
   });
   process.env[STACK_LOCK_HOLDERS_ENV] = [...ancestorHolders, globalStateManager.invocationId].join(',');
-  if (releaseOnExit) {
-    applicationManager.registerCleanUpHook((result) => {
-      commandSucceeded = result?.success ?? false;
-    });
-    // Last at exit: a code swap settles before it, and may leave the lock to expire instead. A command that took the lock
-    // over from a stopped operation and then failed leaves it to expire too: the next command takes it over as well and
-    // repairs what the stopped one left, such as an interrupted code swap.
-    applicationManager.finalCleanUpHooks.push(async () => {
-      if (lock.tookOverFrom && lock.tookOverFrom.kind !== 'runtime' && !commandSucceeded) lock.detach();
-      else await lock.release();
-    });
-  }
   releasedOnlyAtExit = !releaseOnExit;
   const explained = (check: () => Promise<void>) => async () => {
     try {
@@ -306,6 +314,9 @@ export const holdStackLock = async ({
     confirmIfStale: explained(lock.confirmIfStale),
     remove: explained(() => removeStackLock(lock, bucketName))
   };
+  // Without the cleanup hook above, the caller releases the lock, and an interrupted one never gets it.
+  if (applicationManager.isInterrupted && !releaseOnExit) await lock.release();
+  await applicationManager.stopIfInterrupted();
   return heldLock;
 };
 

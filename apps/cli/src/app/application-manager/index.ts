@@ -15,6 +15,8 @@ import {
   type HandledErrorWithDetails,
   UnexpectedError
 } from '@utils/errors';
+import { drainOutput } from '@utils/drain-output';
+import { stopChildProcesses } from '@utils/process-tree';
 import { killPythonBridge } from '@utils/python-bridge';
 import { reportErrorToPostHog, reportTelemetryEvent } from '@utils/telemetry';
 import { deleteTempFolder } from '@utils/temp-files';
@@ -53,6 +55,11 @@ export const normalizeCliError = (value: unknown): HandledErrorWithDetails => {
 const SIGNAL_EXIT_CODES = { SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 } as const;
 export type ExitSignal = keyof typeof SIGNAL_EXIT_CODES;
 
+/** A wrapper such as npm passes Ctrl+C on to a process that the terminal has already sent it to. */
+const SAME_CTRL_C_MS = 300;
+/** How long child processes get to end after the cleanup of an interrupted command. */
+const CHILD_PROCESSES_STOP_MS = 5000;
+
 class ApplicationManager {
   cleanUpHooks: CleanupHookFunction[] = [];
   finalCleanUpHooks: (() => Promise<void>)[] = [];
@@ -63,8 +70,9 @@ class ApplicationManager {
   /** Set when the process is asked to stop on purpose (`dev stop`); its stop then succeeds instead of being interrupted. */
   private stopRequested = false;
   usesStdinWatch = false;
+  private interruptedAtMs = 0;
+  private endsAtOnce = false;
   private interruptionEnding?: () => { finished: boolean };
-  private signalHandlers: { signal: string; handler: (...args: unknown[]) => void }[] = [];
 
   init = async () => {
     if (!this.isInitialized) {
@@ -170,7 +178,8 @@ class ApplicationManager {
   requestStop = () => {
     this.stopRequested = true;
     // On Windows, process.kill(pid, 'SIGINT') doesn't emit the SIGINT event properly, so the handlers are run directly.
-    process.emit('SIGINT');
+    // While the cleanup already runs, a second signal would cut it off.
+    if (!this.isInterrupted) process.emit('SIGINT');
   };
 
   /** The final result of a command that was interrupted, or stopped on request. */
@@ -180,19 +189,71 @@ class ApplicationManager {
       : { ok: false, code: 'USER_INTERRUPTION', message: 'Operation interrupted by user' };
 
   /**
-   * Resolves once the interruption has been handled, which normally ends the process. A command that fails because it was
-   * interrupted waits for it: the process exits when the command ends, and would cut the cleanup off.
+   * Resolves once the interruption has been handled, which ends the process. Whatever would end the process while the
+   * cleanup still runs, such as a command that fails because it was interrupted, waits for it.
    */
   interruptionHandled: Promise<void> | undefined;
 
+  /**
+   * Call it right before a request that creates or changes something the cleanup deletes or decides about. After Ctrl+C
+   * the command's own steps end here: this never returns, and the exit ends the process.
+   */
+  stopIfInterrupted = async () => {
+    if (this.isInterrupted) await new Promise<never>(() => {});
+  };
+
+  /**
+   * A signal, or Ctrl+C read as a key press. The first one cleans up and ends the process. A second one ends it at once:
+   * the cleanup can hang, for example on a Docker that does not answer.
+   */
+  handleSignal = async (signal: ExitSignal) => {
+    const isSecond = this.isInterrupted && performance.now() - this.interruptedAtMs > SAME_CTRL_C_MS;
+    // A closed terminal sends SIGHUP by itself, so it does not mean that somebody wants to skip the cleanup.
+    if (isSecond && signal !== 'SIGHUP') return this.endAtOnce(signal);
+    return this.handleExitSignal(signal);
+  };
+
+  /** Cleans up after an interruption and ends the process. Called again, it waits for the same cleanup. */
   handleExitSignal = async (signal: ExitSignal) => {
     tuiDebug('APP', 'handleExitSignal()', { signal, alreadyInterrupted: this.isInterrupted });
-    if (this.isInterrupted) {
-      return;
+    if (!this.isInterrupted) {
+      this.isInterrupted = true;
+      this.interruptedAtMs = performance.now();
+      this.interruptionHandled = this.endInterruptedCommand(signal).catch((error) => {
+        tuiDebug('APP', 'endInterruptedCommand() failed', { message: messagePreview(error) });
+        process.exit(process.exitCode ?? SIGNAL_EXIT_CODES[signal]);
+      });
     }
-    this.isInterrupted = true;
-    this.interruptionHandled = this.endInterruptedCommand(signal);
     await this.interruptionHandled;
+  };
+
+  private endAtOnce = async (signal: ExitSignal) => {
+    if (this.endsAtOnce) return;
+    this.endsAtOnce = true;
+    process.exitCode = SIGNAL_EXIT_CODES[signal];
+    if (tuiManager.isTTY) {
+      if (tuiManager.wasEverStarted) tuiManager.stopSync();
+      // The full screen of `dev`, which its cleanup has not closed yet.
+      if (tuiManager.devTuiActive) process.stdout.write('\x1B[?1049l');
+    }
+    tuiManager.forceRestoreTerminal();
+    tuiManager.warn(`Received ${signal} again. Exiting before the cleanup finished, so something may be left behind.`);
+    this.stopRequested = false;
+    tuiManager.emitJsonlResult(this.interruptionResult());
+    if (globalStateManager.command !== 'dev') void stopChildProcesses({ waitMs: 0 });
+    await Promise.race([drainOutput(), new Promise((resolve) => setTimeout(resolve, 500))]);
+    process.exit(SIGNAL_EXIT_CODES[signal]);
+  };
+
+  private endOutputAndChildProcesses = async () => {
+    // `dev` stops its workloads in its cleanup, and `dev --agent` leaves its daemon running.
+    const stopsChildProcesses = globalStateManager.command !== 'dev';
+    if (stopsChildProcesses) await stopChildProcesses({ waitMs: CHILD_PROCESSES_STOP_MS });
+    await drainOutput();
+    // On Windows, `taskkill` ends the whole tree, this process included.
+    if (stopsChildProcesses && process.platform === 'win32') {
+      await new Promise<void>((resolve) => kill(process.pid, () => resolve()));
+    }
   };
 
   private endInterruptedCommand = async (signal: ExitSignal) => {
@@ -244,24 +305,8 @@ class ApplicationManager {
     // A command with its own last words has said how it ended; only a program still needs the result.
     if (!ending || tuiManager.writesJsonl) tuiManager.emitJsonlResult(this.interruptionResult());
 
-    if (globalStateManager.command === 'dev') {
-      // Drain stdout before exiting so cleanup messages are fully flushed
-      await new Promise<void>((resolve) => {
-        if (process.stdout.writableLength === 0) return resolve();
-        process.stdout.once('drain', resolve);
-        // Safety timeout: don't hang forever if drain never fires
-        setTimeout(resolve, 500);
-      });
-      this.removeOwnProcessListeners();
-      process.exit(exitCode);
-      return;
-    }
-    return kill(process.pid, () => {
-      // tree-kill signals this process as well as its descendants. Keep our handlers installed until its callback
-      // runs, otherwise the default SIGTERM handler ends the process before cleanup has finished.
-      this.removeOwnProcessListeners();
-      process.exit(exitCode);
-    });
+    await this.endOutputAndChildProcesses();
+    process.exit(exitCode);
   };
 
   private reportTelemetryEvent = ({
@@ -400,13 +445,6 @@ class ApplicationManager {
     }
   };
 
-  private removeOwnProcessListeners = () => {
-    for (const { signal, handler } of this.signalHandlers) {
-      process.removeListener(signal, handler);
-    }
-    this.signalHandlers = [];
-  };
-
   private registerProcessListeners = () => {
     process.removeAllListeners('uncaughtException');
     process.removeAllListeners('unhandledRejection');
@@ -420,10 +458,10 @@ class ApplicationManager {
         type: 'UNHANDLED PROMISE REJECTION'
       });
     };
-    const onSigint = () => this.handleExitSignal('SIGINT');
-    const onSigterm = () => this.handleExitSignal('SIGTERM');
-    const onSighup = () => this.handleExitSignal('SIGHUP');
-    const onSigquit = () => this.handleExitSignal('SIGQUIT');
+    const onSigint = () => this.handleSignal('SIGINT');
+    const onSigterm = () => this.handleSignal('SIGTERM');
+    const onSighup = () => this.handleSignal('SIGHUP');
+    const onSigquit = () => this.handleSignal('SIGQUIT');
     const onExit = () => {
       // Only an interactive renderer may have hidden the cursor. Machine output
       // must remain valid JSONL through the final byte written by the process.
@@ -443,16 +481,6 @@ class ApplicationManager {
     process.on('SIGHUP', onSighup); // when console is closed. on windows this forces node process to exit within 10 seconds even if you have handler so better hurry up
     process.on('SIGQUIT', onSigquit);
     process.on('exit', onExit);
-
-    this.signalHandlers = [
-      { signal: 'uncaughtException', handler: onUncaughtException },
-      { signal: 'unhandledRejection', handler: onUnhandledRejection },
-      { signal: 'SIGINT', handler: onSigint },
-      { signal: 'SIGTERM', handler: onSigterm },
-      { signal: 'SIGHUP', handler: onSighup },
-      { signal: 'SIGQUIT', handler: onSigquit },
-      { signal: 'exit', handler: onExit }
-    ];
   };
 }
 

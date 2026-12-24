@@ -12,8 +12,14 @@ import * as time from '@utils/time';
 import { createArtifactStoreOfNewStack, uploadAndDeployStack } from './dev-stack-deployer';
 
 const OTHER = 'other-first-start';
-const artifactStore = { usable: Promise.resolve(), completed: Promise.resolve() };
+const artifactStore = {
+  usable: Promise.resolve(),
+  complete: async () => {
+    completedUnder = lockHolder();
+  }
+};
 
+let completedUnder: string | undefined;
 let bucketExists: boolean;
 /** The lock object in the deployment bucket that both first starts use. */
 let lock: { etag: string; body: string } | undefined;
@@ -137,7 +143,25 @@ describe('the first start of a dev stack', () => {
   test('uploads and creates the stack under the stack lock, and frees it for the rest of the session', async () => {
     await uploadAndDeployStack(artifactStore);
     expect(calls).toEqual(['upload (lock: this-first-start)', 'create stack (lock: this-first-start)']);
+    expect(completedUnder).toBe('this-first-start');
     expect(lockHolder()).toBeUndefined();
+  });
+
+  test('lets CloudFormation create the bucket when it uses a role of its own', async () => {
+    const created = spyOn(stackManager, 'createResourcesForArtifacts').mockImplementation(async () => {
+      record('create resources for artifacts');
+    });
+    const updated = spyOn(stackManager, 'deployStack').mockImplementation(async () => {
+      record('update stack');
+      return { warningMessages: [] } as Awaited<ReturnType<typeof stackManager.deployStack>>;
+    });
+    spies.push(created, updated);
+    await uploadAndDeployStack(undefined);
+    expect(calls).toEqual([
+      'create resources for artifacts (lock: free)',
+      'upload (lock: free)',
+      'update stack (lock: free)'
+    ]);
   });
 
   test('waits for another first start, then stops without touching what that one uploaded', async () => {
@@ -246,7 +270,7 @@ describe('the first start of a dev stack', () => {
     expect(calls).toEqual([]);
     answer.resolve();
     await ended;
-    expect(calls.filter((call) => !call.startsWith('upload'))).toEqual(deleted());
+    expect(calls).toEqual(deleted());
     expect(lock).toBeUndefined();
   });
 

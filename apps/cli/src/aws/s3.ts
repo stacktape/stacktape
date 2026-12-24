@@ -104,9 +104,9 @@ export class AwsS3 {
   }
 
   /**
-   * Creates a bucket in `region`, or takes the one this account already owns under the name, and applies `policy`. S3
-   * gives every new bucket SSE-S3 encryption and blocks public access by default. The bucket can be used right away;
-   * `configureNewBucket` applies the other settings.
+   * Creates a bucket in `region` and applies `policy`. S3 gives every new bucket SSE-S3 encryption and blocks public
+   * access by default. The bucket can be used right away; `configureNewBucket` applies the other settings. Returns false
+   * when this account already owns a bucket of that name, which keeps its policy: others may use it.
    */
   createBucket = async ({
     bucketName,
@@ -118,7 +118,9 @@ export class AwsS3 {
     policy?: Record<string, unknown>;
   }) => {
     const client = this.#createClient();
-    await retryWhile(isRecentBucketOperationConflict, () =>
+    // Only there, S3 answers a second creation of the same bucket like the first one.
+    if (region === 'us-east-1' && (await this.bucketExists({ bucketName }).catch(() => false))) return false;
+    const created = await retryWhile(isRecentBucketOperationConflict, () =>
       client.send(
         new CreateBucketCommand({
           Bucket: bucketName,
@@ -129,14 +131,16 @@ export class AwsS3 {
         })
       )
     ).catch((error) => {
-      if (error?.name === 'BucketAlreadyOwnedByYou') return;
+      if (error?.name === 'BucketAlreadyOwnedByYou') return undefined;
       return this.#getErrorHandler(`Failed to create bucket ${bucketName}.`)(error);
     });
+    if (!created) return false;
     if (policy) {
       await this.#applySetting(bucketName, () =>
         client.send(new PutBucketPolicyCommand({ Bucket: bucketName, Policy: JSON.stringify(policy) }))
       );
     }
+    return true;
   };
 
   /** Applies the given settings to a bucket `createBucket` made. Every call applies all of them, so it can run again. */
