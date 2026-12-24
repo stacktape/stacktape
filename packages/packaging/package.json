@@ -27,6 +27,7 @@
     "./es/native-dependencies": "./src/es/native-dependencies.ts",
     "./es/packaged-source-map": "./src/es/packaged-source-map.ts",
     "./es/project-root": "./src/es/project-root.ts",
+    "./es/source-map-edits": "./src/es/source-map-edits.ts",
     "./fs/files": "./src/fs/files.ts",
     "./image/dockerfile": "./src/image/dockerfile.ts",
     "./image/railpack": "./src/image/railpack.ts",

@@ -11,6 +11,7 @@ import {
   SOURCE_MAP_INSTALL_DIST_PATH
 } from 'src/config/project-paths';
 import { buildJsBundleLambda } from '@stacktape/packaging/buildpacks/js-bundle-lambda';
+import { withoutDependencyMappings } from '@stacktape/packaging/es/source-map-edits';
 import { dependencyInstaller } from '@domain-services/packaging-manager/dependency-installer';
 import { createCliPackagingError } from '@domain-services/packaging-manager/errors';
 import { execDocker } from '@utils/docker';
@@ -139,7 +140,12 @@ export const packageHelperLambdas = async ({
       ...(outputModuleFormat && { outputModuleFormat }),
       distFolderPath: join(buildFolderPath ?? lambdasDistFolderPath, name),
       activity: createDetachedActivity(),
-      archiveItem,
+      archiveItem: async (input) => {
+        // The maps are for finding Stacktape's own lines. With the AWS clients' mappings they were 40 % of these ZIPs.
+        const mapPath = join(input.absoluteSourcePath, 'index.js.map');
+        await fsExtra.writeJson(mapPath, withoutDependencyMappings(await fsExtra.readJson(mapPath)));
+        return archiveItem(input);
+      },
       createPackagingError: createCliPackagingError,
       installDependencies: dependencyInstaller.install,
       nativeDependencyInstallationRootPath: join(lambdasDistFolderPath, '_bin-install'),

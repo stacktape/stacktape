@@ -98,7 +98,7 @@ import { CliError } from '@utils/errors';
 import { exec } from '@utils/exec';
 import { getFileExtension } from '@utils/fs-utils';
 import { runRailpackPrepare } from '@domain-services/packaging-manager/railpack-command';
-import { RAILPACK_FRONTEND_IMAGE } from 'src/config/railpack';
+import { RAILPACK_FRONTEND_IMAGE, RAILPACK_PLAN_IMAGES } from 'src/config/railpack';
 import { archiveItem } from './timed-archive';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
@@ -1878,6 +1878,7 @@ export class PackagingManager {
         ...(packaging.properties as BuildpackCwImagePackagingProps),
         localImageName,
         railpackFrontendImage: RAILPACK_FRONTEND_IMAGE,
+        railpackPlanImages: RAILPACK_PLAN_IMAGES,
         // A release image has nothing to swap, and code swap would otherwise take it for the service's own image.
         imageExtension:
           devMode || jobName.endsWith(`-${RELEASE_IMAGE_CONTAINER_NAME}`)

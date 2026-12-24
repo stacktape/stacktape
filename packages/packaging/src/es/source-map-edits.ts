@@ -18,6 +18,7 @@ export type TextEdit = { start: number; end: number; text: string };
 /** A map as read from disk. A map without `mappings` has nothing to move, and is kept. */
 export type SourceMapJson = {
   sources?: (string | null)[] | undefined;
+  names?: string[] | undefined;
   mappings?: string | undefined;
   [key: string]: unknown;
 };
@@ -229,6 +230,44 @@ export const writeJavaScript = async (
   { code, sourceMap }: { code: string; sourceMap?: string | undefined }
 ) => {
   await Promise.all([writeFile(path, code), sourceMap !== undefined && writeFile(`${path}.map`, sourceMap)]);
+};
+
+/**
+ * `map` without the mappings of files under `node_modules`, which are most of a map whose bundle carries AWS clients.
+ * Stack frames in the project's own code still map to its files. A frame in a dependency keeps its position in the
+ * bundle: a segment without a source ends each kept range, so no lookup falls through to the project code before it.
+ */
+export const withoutDependencyMappings = <Map extends SourceMapJson>(map: Map): Map => {
+  if (typeof map.mappings !== 'string') return map;
+  const isDependency = map.sources?.map((source) => source?.includes('node_modules/')) ?? [];
+  const names: (string | undefined)[] = [];
+  const nameIndexes: Record<number, number> = {};
+  const keepName = (index: number) => {
+    nameIndexes[index] ??= names.push(map.names?.[index]) - 1;
+    return nameIndexes[index];
+  };
+  let mapped = false;
+  const lines = decode(map.mappings).map((segments) => {
+    const kept: SourceMapSegment[] = [];
+    // Node searches all lines together, so a kept range from the line above must end here too.
+    if (mapped && segments[0]?.[0] !== 0) {
+      kept.push([0]);
+      mapped = false;
+    }
+    for (const segment of segments) {
+      if (segment.length !== 1 && !isDependency[segment[1]]) {
+        kept.push(
+          segment.length === 5 ? [segment[0], segment[1], segment[2], segment[3], keepName(segment[4])] : segment
+        );
+        mapped = true;
+      } else if (mapped) {
+        kept.push([segment[0]]);
+        mapped = false;
+      }
+    }
+    return kept;
+  });
+  return { ...map, names, mappings: encode(lines) };
 };
 
 /**
