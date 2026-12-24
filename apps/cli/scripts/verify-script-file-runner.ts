@@ -55,6 +55,11 @@ export const verifyScriptFileRunner = async ({ binaryPath, directory }: { binary
     "setInterval(() => {}, 1000);\nawait Promise.resolve();\nthrow new Error('failed with a timer active');\n"
   );
   await writeFile(join(project, 'scripts', 'never-settles.ts'), 'await new Promise(() => {});\n');
+  // A check after a deployment may use Bun's assertions.
+  await writeFile(
+    join(project, 'scripts', 'asserts.ts'),
+    "import { expect } from 'bun:test';\nexpect({ status: 200 }).toEqual({ status: 200 });\nconsole.log('checked');\n"
+  );
   await writeFile(
     join(project, 'stacktape.yml'),
     ['succeeds', 'throws', 'exits', 'guarded']
@@ -89,9 +94,16 @@ export const verifyScriptFileRunner = async ({ binaryPath, directory }: { binary
     });
     return { exitCode: result.exitCode, output: `${result.stdout.toString()}${result.stderr.toString()}` };
   };
-  const direct = runDirectly('exits.ts');
-  if (direct.exitCode !== 3 || direct.output !== 'exiting with 3\n') {
-    throw new Error(`The script runner exited with ${direct.exitCode} and printed:\n${direct.output}`);
+  for (const [scriptName, exitCode, output] of [
+    ['exits.ts', 3, 'exiting with 3\n'],
+    ['asserts.ts', 0, 'checked\n']
+  ] as const) {
+    const direct = runDirectly(scriptName);
+    if (direct.exitCode !== exitCode || direct.output !== output) {
+      throw new Error(
+        `The script runner exited with ${direct.exitCode} for ${scriptName} and printed:\n${direct.output}`
+      );
+    }
   }
   const throwsWithTimer = runDirectly('throws-with-timer.ts');
   if (throwsWithTimer.exitCode !== 1 || !throwsWithTimer.output.includes('failed with a timer active')) {

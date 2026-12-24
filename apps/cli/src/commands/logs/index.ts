@@ -149,11 +149,12 @@ export const commandLogs = async () => {
   // `stacktape logs ... | grep` ends, unless `--follow` asks to keep going.
   const shouldFollow = follow ?? (tuiManager.mode === 'tty' && !raw);
 
-  const [logGroup, logStreams] = await Promise.all([
-    awsSdkManager.observability.getLogGroup({ logGroupName }),
-    // Only the one-shot read below lists the streams.
+  // Listed beside the log group's class to save a request. Only the one-shot read of a standard log group at the end
+  // uses the streams, so only there a refused listing fails the command.
+  const listedLogStreams = Promise.allSettled([
     shouldFollow ? [] : awsSdkManager.observability.listLogStreams({ logGroupName })
   ]);
+  const logGroup = await awsSdkManager.observability.getLogGroup({ logGroupName });
   if (logGroup?.logGroupClass === 'INFREQUENT_ACCESS') {
     if (filter) {
       throw new CliError({
@@ -253,6 +254,9 @@ export const commandLogs = async () => {
   }
 
   // Standard one-shot log fetching
+  const [listing] = await listedLogStreams;
+  if (listing.status === 'rejected') throw listing.reason;
+  const logStreams = listing.value;
   if (!logStreams.length) {
     if (isAgentMode()) {
       tuiManager.info(JSON.stringify({ logGroup: logGroupName, events: [] }, null, 2));

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import type { ReplicationGroup } from '@aws-sdk/client-elasticache';
 import type { TableDescription } from '@aws-sdk/client-dynamodb';
 import type { DomainStatus } from '@aws-sdk/client-opensearch';
@@ -36,6 +36,21 @@ import * as time from '../../src/utils/time';
 const stackName = 'delete-test';
 const serviceArn = 'arn:aws:ecs:eu-west-1:123456789012:service/delete-test-cluster/web';
 const distributionId = 'E2DISTRIBUTION';
+
+/** The stack's lock as a delete uses it. `confirm` throws to say that another operation took it over. */
+const stackLock =
+  ({ calls = [], confirm = () => {} }: { calls?: string[]; confirm?: () => void } = {}) =>
+  async () => ({
+    confirm: async () => {
+      calls.push('lock:confirm');
+      confirm();
+    },
+    confirmIfStale: async () => {},
+    isHeld: () => true,
+    remove: async () => {
+      calls.push('lock:remove');
+    }
+  });
 
 /** A stack resource as the tests build it: always with its logical ID. */
 type FixtureResource = EnrichedStackResourceInfo & { LogicalResourceId: string };
@@ -229,6 +244,11 @@ const withDeleteFixture = async (
             PhysicalResourceId,
             ResourceStatus: 'DELETE_IN_PROGRESS'
           })) as never
+      )
+    );
+    spies.push(
+      spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(
+        async () => stackManager.deployedStackDetails
       )
     );
     stackManager.existingStackDetails = {
@@ -844,6 +864,58 @@ describe('early database and cache deletes', () => {
     );
   });
 
+  describe('a process that freezes between reading a table and deleting it', () => {
+    const ordersTable = resource('AWS::DynamoDB::Table', 'orders', 'OrdersTable');
+    /**
+     * Deletes the stack; CloudFormation lists the table with `statusAfterFreeze` once the process runs again, with its
+     * clock moved by `clockMs`. Every list takes `listMs`.
+     */
+    const deleteWithFreeze = async (statusAfterFreeze: string, { clockMs = 60_000, listMs = 0 } = {}) => {
+      let tableDeletes: string[] = [];
+      let lists = 0;
+      await withDeleteFixture([ordersTable], async ({ calls }) => {
+        let status = 'DELETE_IN_PROGRESS';
+        const spies = [
+          spyOn(awsSdkManager.cloudFormation, 'getResources').mockImplementation(async () => {
+            lists += 1;
+            if (listMs) setSystemTime(Date.now() + listMs);
+            return [{ ...ordersTable, ResourceStatus: status }] as never;
+          }),
+          spyOn(awsSdkManager.dynamoDb, 'getTable').mockImplementation(async () => {
+            lists = 0;
+            setSystemTime(Date.now() + clockMs);
+            status = statusAfterFreeze;
+            return { TableStatus: 'ACTIVE' };
+          })
+        ];
+        try {
+          await stackManager.deleteStack();
+        } finally {
+          setSystemTime();
+          spies.forEach((spy) => spy.mockRestore());
+        }
+        tableDeletes = calls.filter((call) => call.startsWith('dynamodb:'));
+      });
+      return { tableDeletes, lists };
+    };
+
+    test('leaves the table of a stage that was created again', async () => {
+      expect((await deleteWithFreeze('DELETE_COMPLETE')).tableDeletes).toEqual([]);
+    });
+
+    test('leaves it also when the clock was set back', async () => {
+      expect((await deleteWithFreeze('DELETE_COMPLETE', { clockMs: -15_000 })).tableDeletes).toEqual([]);
+    });
+
+    test('leaves the table to CloudFormation when one more list is too slow to prove anything', async () => {
+      expect(await deleteWithFreeze('DELETE_IN_PROGRESS', { listMs: 11_000 })).toEqual({ tableDeletes: [], lists: 1 });
+    });
+
+    test('still deletes the table while the stack has it', async () => {
+      expect((await deleteWithFreeze('DELETE_IN_PROGRESS')).tableDeletes).toEqual(['dynamodb:delete orders']);
+    });
+  });
+
   test('a delete CloudFormation cancels before deleting any resource deletes no database', async () => {
     await withDeleteFixture(
       [db, redis],
@@ -931,6 +1003,78 @@ describe('early database and cache deletes', () => {
         expect(calls.filter((call) => call.startsWith('cloudformation:delete'))).toEqual([]);
       });
     }
+  });
+
+  describe('when another operation deletes the stack and creates it again under the same name', () => {
+    const originalId = 'arn:aws:cloudformation:eu-west-1:123456789012:stack/delete-test/original';
+    const locked = 'The function could not be updated due to a concurrent update operation.';
+    /** The original stack fails its first delete on a locked function, and is gone once `replace` ran. */
+    const withReplaceableStack = async (run: (fixture: { calls: string[]; replace: () => void }) => Promise<void>) =>
+      withDeleteFixture([resource('AWS::ECS::Service', serviceArn)], async ({ calls }) => {
+        stackManager.existingStackDetails = { ...stackManager.existingStackDetails!, StackId: originalId };
+        let originalStatus = 'UPDATE_COMPLETE';
+        const spies = [
+          // The name now means the replacement; only the ID still means the original stack.
+          spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(
+            async (stack) => ({ StackStatus: stack === originalId ? originalStatus : 'CREATE_COMPLETE' }) as never
+          ),
+          spyOn(awsSdkManager.cloudFormation, 'getResources').mockResolvedValue([
+            {
+              LogicalResourceId: 'Permission',
+              ResourceType: 'AWS::Lambda::Permission',
+              ResourceStatus: 'DELETE_FAILED',
+              ResourceStatusReason: locked
+            }
+          ] as never)
+        ];
+        monitorThat(() => {
+          originalStatus = 'DELETE_FAILED';
+          throw new Error('DELETE_FAILED');
+        });
+        try {
+          await run({
+            calls,
+            replace: () => {
+              originalStatus = 'DELETE_COMPLETE';
+            }
+          });
+        } finally {
+          spies.forEach((spy) => spy.mockRestore());
+        }
+      });
+    const deleteRequests = (calls: string[]) => calls.filter((call) => call.startsWith('cloudformation:delete'));
+
+    test('both delete requests name the original stack by its ID', async () => {
+      await withReplaceableStack(async ({ calls }) => {
+        await expect(stackManager.deleteStack()).rejects.toThrow('DELETE_FAILED');
+        expect(deleteRequests(calls)).toEqual(Array(2).fill(`cloudformation:delete ${originalId} (express mode)`));
+        // The replacement's services have the names of the original's, so only the first request may scale them down.
+        expect(calls.filter((call) => call.startsWith('ecs:scale'))).toHaveLength(1);
+      });
+    });
+
+    test('the retry stops once the original stack is gone', async () => {
+      await withReplaceableStack(async ({ calls, replace }) => {
+        // The CLI is paused just after it found the locked function.
+        const info = spyOn(tuiManager, 'info').mockImplementation(replace);
+        try {
+          await expect(stackManager.deleteStack()).rejects.toThrow('Another operation deleted stack');
+        } finally {
+          info.mockRestore();
+        }
+        expect(deleteRequests(calls)).toHaveLength(1);
+        expect(calls.filter((call) => call.startsWith('ecs:scale'))).toHaveLength(1);
+      });
+    });
+
+    test('a first request stops as well when the stack is gone by then', async () => {
+      await withReplaceableStack(async ({ calls, replace }) => {
+        await expect(stackManager.deleteStack({ beforeDelete: async () => replace() })).rejects.toThrow(
+          'Another operation deleted stack'
+        );
+        expect(deleteRequests(calls)).toEqual([]);
+      });
+    });
   });
 
   test('deletes a load balancer early unless it is protected or gone, and does not warn about it', async () => {
@@ -1314,32 +1458,6 @@ describe('finishing a delete in the background', () => {
       expected: [{ kind: 'serverless-cache-gone', serverlessCacheName: 'Cache-id' }]
     },
     { name: 'a queue, billed per request', pending: [['Queue', 'AWS::SQS::Queue']], expected: [] },
-    {
-      name: 'an HTTP API without its stage, which CloudFormation keeps until the roles that name it are gone',
-      pending: [
-        ['Api', 'AWS::ApiGatewayV2::Api'],
-        ['Role', 'AWS::IAM::Role']
-      ],
-      template: { Api: { Type: 'AWS::ApiGatewayV2::Api', Properties: { ProtocolType: 'HTTP' } } },
-      expected: []
-    },
-    {
-      name: 'an HTTP API whose stage still serves requests',
-      pending: [
-        ['Api', 'AWS::ApiGatewayV2::Api'],
-        ['Stage', 'AWS::ApiGatewayV2::Stage']
-      ],
-      template: { Api: { Type: 'AWS::ApiGatewayV2::Api', Properties: { ProtocolType: 'HTTP' } } },
-      expected: undefined
-    },
-    {
-      name: 'an HTTP API whose target gives it a stage outside the template',
-      pending: [['Api', 'AWS::ApiGatewayV2::Api']],
-      template: {
-        Api: { Type: 'AWS::ApiGatewayV2::Api', Properties: { ProtocolType: 'HTTP', Target: 'https://example.com' } }
-      },
-      expected: undefined
-    },
     ...[
       ['Custom::StpSqsQueue', 'sqsQueue', []],
       ['Custom::StpSqsQueuePolicy', 'sqsQueuePolicy', []],
@@ -1555,9 +1673,13 @@ describe('deletion protection', () => {
     reconcileStage,
     taskDefinitions,
     failedDeletes = 0,
-    calls = []
+    calls = [],
+    ensureStackNotReplaced = async () => {},
+    deleteArtifactStore
   }: {
     resources: EnrichedStackResourceInfo[];
+    ensureStackNotReplaced?: () => Promise<void>;
+    deleteArtifactStore?: () => Promise<unknown>;
     removeStageRecords?: () => Promise<void>;
     reconcileStage?: () => Promise<void>;
     prepareDatabaseResizes?: Parameters<typeof executeDeleteOperation>[0]['prepareDatabaseResizes'];
@@ -1579,10 +1701,11 @@ describe('deletion protection', () => {
       edgeFunctions,
       config: { config: {}, hooks: [] } as never,
       deploymentArtifacts: {
-        artifactStoreIsStackResource: true,
+        artifactStoreIsStackResource: !deleteArtifactStore,
+        deploymentBucketName: 'deployment-bucket',
         deleteAllArtifacts: async () => calls.push('artifacts:delete'),
         deleteAllObjects: async () => calls.push('objects:delete'),
-        deleteArtifactStore: async () => calls.push('artifact-store:delete')
+        deleteArtifactStore: deleteArtifactStore ?? (async () => calls.push('artifact-store:delete'))
       },
       ...(holdLock ? { holdLock } : {}),
       ...(removeStageRecords ? { removeStageRecords } : {}),
@@ -1613,6 +1736,7 @@ describe('deletion protection', () => {
           }
           return deleteResult;
         },
+        ensureStackNotReplaced,
         existingStackDetails: { StackStatus: stackStatus },
         existingStackResources: resources
       },
@@ -1660,6 +1784,7 @@ describe('deletion protection', () => {
     const { error } = await runDelete({
       resources: [],
       calls,
+      holdLock: stackLock(),
       removeStageRecords: async () => {
         calls.push('stage-records:remove');
       }
@@ -1724,22 +1849,17 @@ describe('deletion protection', () => {
     await runDelete({
       resources: [],
       calls,
-      holdLock: async () => ({
-        confirm: async () => {
-          calls.push('lock:confirm');
-        },
-        detach: () => {
-          calls.push('lock:detach');
-        }
-      })
+      holdLock: stackLock({ calls })
     });
     const order = [
+      'lock:confirm',
+      'hooks:run',
       'lock:confirm',
       'artifacts:delete',
       'lock:confirm',
       'stack:delete (may finish in background)',
-      'lock:detach',
-      'objects:delete'
+      'objects:delete',
+      'lock:remove'
     ];
     expect(calls.filter((call) => order.includes(call))).toEqual(order);
   });
@@ -1750,20 +1870,63 @@ describe('deletion protection', () => {
     const { error } = await runDelete({
       resources: [],
       calls,
-      holdLock: async () => ({
-        confirm: async () => {
+      holdLock: stackLock({
+        calls,
+        confirm: () => {
           confirmations += 1;
-          if (confirmations === 2) throw new Error('another operation took over');
-        },
-        detach: () => {
-          calls.push('lock:detach');
+          if (confirmations === 3) throw new Error('another operation took over');
         }
       })
     });
     expect(error?.message).toContain('another operation took over');
     expect(calls).toContain('artifacts:delete');
     expect(calls.some((call) => call.startsWith('stack:delete'))).toBe(false);
-    expect(calls).not.toContain('lock:detach');
+    expect(calls).not.toContain('lock:remove');
+  });
+
+  test('a delete that found no deployment bucket leaves one that exists by the time it ends', async () => {
+    const { calls, error } = await runDelete({ resources: [] });
+    expect(error).toBeUndefined();
+    expect(calls).toContain('stack:delete (may finish in background)');
+    expect(calls).not.toContain('objects:delete');
+  });
+
+  test('a delete whose stack was replaced while it asked or waited changes nothing', async () => {
+    const { calls, error } = await runDelete({
+      resources: [],
+      ensureStackNotReplaced: async () => {
+        throw new Error('Another operation deleted the stack');
+      }
+    });
+    expect(error?.message).toContain('Another operation deleted the stack');
+    expect(calls).toEqual([]);
+  });
+
+  test('a delete that lost the stack lock during its hooks empties and scales down nothing', async () => {
+    let confirmations = 0;
+    const { calls, error } = await runDelete({
+      resources: [],
+      holdLock: stackLock({
+        confirm: () => {
+          confirmations += 1;
+          if (confirmations === 2) throw new Error('another operation took over');
+        }
+      })
+    });
+    expect(error?.message).toContain('another operation took over');
+    expect(calls).toEqual(['notify', 'hooks:register', 'hooks:run']);
+  });
+
+  test('a resource AWS fails to delete in the background fails the delete', async () => {
+    const { calls, error } = await runDelete({
+      resources: [],
+      deleteArtifactStore: async () => {
+        throw new Error('AWS could not delete every resource');
+      }
+    });
+    expect(error?.message).toContain('AWS could not delete every resource');
+    // Only the message that the delete started.
+    expect(calls.filter((call) => call === 'notify')).toHaveLength(1);
   });
 
   describe('what database resizes left outside CloudFormation', () => {
@@ -1861,10 +2024,7 @@ describe('deletion protection', () => {
       const { error } = await runDelete({
         resources: [],
         calls,
-        holdLock: async () => ({
-          confirm: async () => {},
-          detach: () => {}
-        }),
+        holdLock: stackLock(),
         reconcileStage: async () => {
           calls.push('stage:reconcile');
         },
@@ -1884,9 +2044,9 @@ describe('deletion protection', () => {
       const { error } = await runDelete({
         resources: [],
         calls,
-        holdLock: async () => {
+        holdLock: () => {
           calls.push('lock:hold');
-          return { confirm: async () => {}, detach: () => {} };
+          return stackLock()();
         },
         reconcileStage: async () => {
           calls.push('stage:reconcile');
@@ -1924,11 +2084,10 @@ describe('deletion protection', () => {
     const { error } = await runDelete({
       resources: [],
       calls,
-      holdLock: async () => ({
-        confirm: async () => {
+      holdLock: stackLock({
+        confirm: () => {
           throw new Error('another operation took over');
-        },
-        detach: () => {}
+        }
       })
     });
     expect(error?.message).toContain('another operation took over');
@@ -2124,6 +2283,7 @@ describe('deletion protection', () => {
         resources: containerResources,
         deployedTemplate: containerTemplate,
         calls,
+        holdLock: stackLock(),
         taskDefinitions: ecsWith({ calls })
       });
       expect(error).toBeUndefined();

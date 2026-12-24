@@ -183,22 +183,46 @@ export class AwsS3 {
       this.#getErrorHandler(`Failed to configure bucket ${bucketName}.`)
     );
 
-  /** Deletes a bucket with every object version in it. A bucket that does not exist counts as deleted. */
-  deleteBucket = async ({ bucketName }: { bucketName: string }) => {
-    if (!(await this.bucketExists({ bucketName }))) return;
-    // A later pass deletes what was written while the previous one ran.
-    for (let pass = 0; pass < 3; pass++) {
-      const versions = await this.listObjectVersions(bucketName);
-      if (!versions.length) break;
-      await this.deleteObjects(bucketName, versions as ObjectIdentifier[]);
-    }
-    await retryWhile(isRecentBucketOperationConflict, () =>
-      this.#createClient().send(new DeleteBucketCommand({ Bucket: bucketName }))
-    ).catch((error) => {
-      if (error?.name === 'NoSuchBucket') return;
-      return this.#getErrorHandler(`Failed to delete bucket ${bucketName}.`)(error);
-    });
+  /** Deletes an object with all its versions, unless it changed since it had this ETag. Says whether it deleted it. */
+  deleteObjectIfUnchanged = async ({
+    bucketName,
+    s3Key,
+    etag
+  }: {
+    bucketName: string;
+    s3Key: string;
+    etag: string;
+  }) => {
+    const versions = (await this.listObjectVersions(bucketName))
+      .filter(({ Key }) => Key === s3Key)
+      .map(({ VersionId }) => ({ Key: s3Key, VersionId }));
+    return this.#createClient()
+      .send(new DeleteObjectCommand({ Bucket: bucketName, Key: s3Key, IfMatch: etag }))
+      .then(
+        async ({ VersionId }) => {
+          // A bucket with versioning only puts a delete marker on the object.
+          if (VersionId) await this.deleteObjects(bucketName, [...versions, { Key: s3Key, VersionId }]);
+          return true;
+        },
+        (error) => {
+          if ([404, 409, 412].includes(error?.$metadata?.httpStatusCode)) return false;
+          return this.#getErrorHandler(`Failed to delete object from bucket ${bucketName}. S3 key: ${s3Key}.`)(error);
+        }
+      );
   };
+
+  /** False when the bucket holds an object again. A missing bucket counts as deleted. */
+  deleteEmptyBucket = async ({ bucketName }: { bucketName: string }) =>
+    retryWhile(isRecentBucketOperationConflict, () =>
+      this.#createClient().send(new DeleteBucketCommand({ Bucket: bucketName }))
+    ).then(
+      () => true,
+      (error) => {
+        if (error?.name === 'NoSuchBucket') return true;
+        if (error?.name === 'BucketNotEmpty') return false;
+        return this.#getErrorHandler(`Failed to delete bucket ${bucketName}.`)(error);
+      }
+    );
 
   bucketExists = async ({ bucketName }: { bucketName: string }) => {
     const errorHandler = this.#getErrorHandler(`Error when checking for bucket with name ${bucketName}.`);
@@ -408,8 +432,10 @@ export class AwsS3 {
       return response.ETag;
     } catch (error) {
       const { name, $metadata } = error as { name?: string; $metadata?: { httpStatusCode?: number } };
-      // 412: the condition doesn't hold. 409: a concurrent conditional write. 404: `IfMatch` on a deleted object.
-      if (name === 'PreconditionFailed' || [404, 409, 412].includes($metadata?.httpStatusCode ?? 0)) return undefined;
+      // 412: the condition doesn't hold. 409: a concurrent conditional write. 404: `IfMatch` on a deleted object, while a
+      // write of a new object gets it only when the bucket does not exist.
+      const conflicts = 'ifMatch' in condition ? [404, 409, 412] : [409, 412];
+      if (name === 'PreconditionFailed' || conflicts.includes($metadata?.httpStatusCode ?? 0)) return undefined;
       return this.#getErrorHandler(`Failed to put object to bucket ${bucketName}. S3 key: ${s3Key}.`)(error as Error);
     }
   };
@@ -633,11 +659,13 @@ export class AwsS3 {
    * `checkEachKey`: fail when S3 could not delete one of the keys. A batch delete answers with success also when some
    * keys failed, and lists those in its answer. Emptying a bucket before it is deleted needs every key gone; removing
    * old artifacts after a deploy does not, and keeps ignoring a key that could not be removed.
+   *
+   * `beforeBatch` runs right before each request, and stops it by throwing.
    */
   deleteObjects = async (
     bucketName: string,
     objectKeys: ObjectIdentifier[],
-    { checkEachKey = false }: { checkEachKey?: boolean } = {}
+    { checkEachKey = false, beforeBatch }: { checkEachKey?: boolean; beforeBatch?: () => Promise<void> } = {}
   ) => {
     const errorHandler = this.#getErrorHandler(`Failed to batch delete objects from bucket ${bucketName}.`);
     const validObjectKeys: ObjectIdentifier[] = objectKeys
@@ -645,16 +673,17 @@ export class AwsS3 {
       .map(({ Key, VersionId }) => (VersionId ? { Key, VersionId } : { Key }));
     if (validObjectKeys.length) {
       const results = await Promise.all(
-        chunkArray(validObjectKeys, 1000).map((chunk) =>
-          this.#createClient()
+        chunkArray(validObjectKeys, 1000).map(async (chunk) => {
+          await beforeBatch?.();
+          return this.#createClient()
             .send(
               new DeleteObjectsCommand({
                 Bucket: bucketName,
                 Delete: { Objects: chunk }
               })
             )
-            .catch(errorHandler)
-        )
+            .catch(errorHandler);
+        })
       );
       const failed = results.flatMap((result) => result?.Errors ?? []);
       if (checkEachKey && failed.length) {

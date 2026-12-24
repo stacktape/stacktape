@@ -7,6 +7,7 @@ shipped in this package and unpacks it into ~/.stacktape/pypi/<version>/<platfor
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -67,8 +68,8 @@ class LauncherError(Exception):
     pass
 
 
-class UnpackError(LauncherError):
-    pass
+class UnusableArchiveError(LauncherError):
+    """An archive that can't be downloaded or unpacked here. Another archive of the release may still work."""
 
 
 def archive_name_for(platform_key: str) -> str:
@@ -141,14 +142,11 @@ def parse_checksums(content: str) -> Dict[str, str]:
     return checksums
 
 
-def expected_checksum(file_name: str) -> str:
+def release_checksums() -> Dict[str, str]:
     manifest_path = Path(__file__).with_name(CHECKSUMS_FILE_NAME)
     if not manifest_path.is_file():
         raise LauncherError(f"The Stacktape package is missing {CHECKSUMS_FILE_NAME}, so nothing was installed.")
-    checksum = parse_checksums(manifest_path.read_text(encoding="utf-8")).get(file_name)
-    if not checksum:
-        raise LauncherError(f"{CHECKSUMS_FILE_NAME} has no checksum for {file_name}, so nothing was installed.")
-    return checksum
+    return parse_checksums(manifest_path.read_text(encoding="utf-8"))
 
 
 def print_progress(downloaded: int, total: int) -> None:
@@ -182,13 +180,16 @@ def download(url: str, destination: Path) -> str:
                         print_progress(downloaded, total)
             if total > 0 and sys.stderr.isatty():
                 sys.stderr.write("\n")
+            if total > 0 and downloaded != total:
+                raise OSError(f"{downloaded} of {total} bytes arrived")
             return digest.hexdigest()
-        except OSError as error:  # URLError and HTTPError are OSErrors.
+        # URLError and HTTPError are OSErrors. A Content-Length that isn't a number is a ValueError.
+        except (OSError, http.client.HTTPException, ValueError) as error:
             last_error = error
             if attempt < DOWNLOAD_ATTEMPTS:
                 info(f"Retrying download ({attempt + 1}/{DOWNLOAD_ATTEMPTS})...")
                 time.sleep(attempt)
-    raise LauncherError(f"The download from {url} didn't finish ({last_error}). Run the command again.")
+    raise UnusableArchiveError(f"The download from {url} didn't finish ({last_error}). Run the command again.")
 
 
 def extract(archive_path: Path, destination: Path) -> None:
@@ -244,37 +245,15 @@ def install_directory(platform_key: str) -> Path:
     return Path.home() / ".stacktape" / "pypi" / RELEASE_VERSION / platform_key
 
 
-def install_archive(archive_name: str, destination: Path) -> None:
-    """Downloads a release archive, checks it and unpacks it into `destination`."""
-    checksum = expected_checksum(archive_name)
-    archive_path = destination / f".download-{archive_name}"
+def stage_archive(archive_name: str, checksum: str, platform_key: str, staging: Path) -> None:
+    """Downloads a release archive, checks it and unpacks it into `staging`, which then is a complete installation."""
+    archive_path = staging / f".download-{archive_name}"
     actual = download(f"{RELEASES_URL}/{RELEASE_VERSION}/{archive_name}", archive_path)
     if actual != checksum:
         raise LauncherError(f"{archive_name} didn't match its checksum, so nothing was installed. Run the command again.")
     try:
-        extract(archive_path, destination)
-    except Exception as error:
-        raise UnpackError(f"Couldn't unpack {archive_name} ({error}).") from error
-    finally:
+        extract(archive_path, staging)
         archive_path.unlink()
-
-
-def install(directory: Path, platform_key: str) -> None:
-    archive_name = archive_name_for(platform_key)
-    directory.parent.mkdir(parents=True, exist_ok=True)
-    # Unpack beside the final directory and rename it into place, so a concurrent or interrupted run never sees a
-    # half-installed release.
-    staging = Path(tempfile.mkdtemp(prefix=f".{RELEASE_VERSION}-", dir=directory.parent))
-    try:
-        info(f"Installing Stacktape CLI {RELEASE_VERSION} for {platform_key}...")
-        try:
-            install_archive(archive_name, staging)
-        except UnpackError as error:
-            if archive_name == ARCHIVES[platform_key]:
-                raise
-            archive_name = ARCHIVES[platform_key]
-            info(f"{error} Trying {archive_name} instead.")
-            install_archive(archive_name, staging)
         make_executable(staging)
         (staging / INSTALL_MARKER_FILE_NAME).write_text(
             json.dumps(
@@ -287,18 +266,42 @@ def install(directory: Path, platform_key: str) -> None:
             ),
             encoding="utf-8",
         )
-        if not is_install_complete(staging, platform_key):
-            raise LauncherError(f"The {archive_name} archive was incomplete. Run the command again.")
-        # The lock keeps a run from deleting an incomplete directory that another run has just replaced with a
-        # complete installation.
-        with install_lock(directory):
-            if not is_install_complete(directory, platform_key):
-                if directory.exists():
-                    shutil.rmtree(directory)
-                os.replace(staging, directory)
-        info(f"Installed Stacktape CLI {RELEASE_VERSION}.")
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
+    except Exception as error:
+        raise UnusableArchiveError(f"Couldn't unpack {archive_name} ({error}).") from error
+    if not is_install_complete(staging, platform_key):
+        raise UnusableArchiveError(f"The {archive_name} archive was incomplete. Run the command again.")
+
+
+def install(directory: Path, platform_key: str) -> None:
+    checksums = release_checksums()
+    fallback = ARCHIVES[platform_key]
+    if fallback not in checksums:
+        raise LauncherError(f"{CHECKSUMS_FILE_NAME} has no checksum for {fallback}, so nothing was installed.")
+    preferred = archive_name_for(platform_key)
+    archive_names = [preferred, fallback] if preferred != fallback and preferred in checksums else [fallback]
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    info(f"Installing Stacktape CLI {RELEASE_VERSION} for {platform_key}...")
+    for archive_name in archive_names:
+        # Unpack beside the final directory and rename it into place, so a concurrent or interrupted run never sees a
+        # half-installed release. Each archive gets a directory of its own.
+        staging = Path(tempfile.mkdtemp(prefix=f".{RELEASE_VERSION}-", dir=directory.parent))
+        try:
+            stage_archive(archive_name, checksums[archive_name], platform_key, staging)
+            # The lock keeps a run from deleting an incomplete directory that another run has just replaced with a
+            # complete installation.
+            with install_lock(directory):
+                if not is_install_complete(directory, platform_key):
+                    if directory.exists():
+                        shutil.rmtree(directory)
+                    os.replace(staging, directory)
+            break
+        except UnusableArchiveError as error:
+            if archive_name == fallback:
+                raise
+            info(f"{error} Trying {fallback} instead.")
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+    info(f"Installed Stacktape CLI {RELEASE_VERSION}.")
 
 
 @contextmanager

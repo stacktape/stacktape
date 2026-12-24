@@ -10,12 +10,11 @@ import {
   acquireStackLock,
   STACK_LOCK_RENEW_INTERVAL_MS,
   STACK_LOCK_S3_KEY,
+  StackLockedError,
   StackLockLostError,
   takeoverAfterMs,
-  viewStackLock,
   waitForStackLock,
   type HeldStackLock,
-  type StackLockedError,
   type StackLockStore
 } from './lock';
 
@@ -44,11 +43,13 @@ const s3Store = (bucketName: string, bucketIsNew: boolean): StackLockStore => ({
 
 export type StackLockOperation = 'deploy' | 'rollback' | 'delete' | 'database resize';
 
-let heldLock: HeldStackLock | undefined;
+/** The lock of a command. `remove` deletes it with the rest of the bucket, and throws when it is another operation's. */
+export type CommandStackLock = HeldStackLock & { remove: () => Promise<void> };
+
+let heldLock: CommandStackLock | undefined;
 /** Set when a later step, such as a code swap, settles the operation at exit and releases the lock only then. */
 let releasedOnlyAtExit = false;
 
-/** Releases the lock this command holds, if any. For a step that needs the bucket empty before the command ends. */
 /**
  * Renews the lock this command holds and throws when another operation took it over: a machine that was paused can
  * come back after its lease ended. For code that changes resources under the command's lock. Nothing when no lock is
@@ -58,15 +59,9 @@ export const confirmHeldStackLock = async () => {
   await heldLock?.confirm();
 };
 
+/** Releases the lock this command holds, if any, before the command ends. */
 export const releaseHeldStackLock = async () => {
   await heldLock?.release();
-};
-
-/** Whether another command holds the stack's lock now. The lock of a killed command stops counting when its lease ends. */
-export const isStackLockHeldByAnother = async ({ bucketName }: { bucketName: string }) => {
-  if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return false;
-  const view = viewStackLock(await awsSdkManager.s3.getObjectIfExists({ bucketName, s3Key: STACK_LOCK_S3_KEY }));
-  return !!view && !view.ended && view.holder.invocationId !== globalStateManager.invocationId;
 };
 
 /**
@@ -101,9 +96,6 @@ const lockHolderName = () => {
   }
 };
 
-/** A previous holder that released the lock this recently may have changed the stack after the command read it. */
-const RECENT_RELEASE_MS = 30_000;
-
 /** Times stay the same while the command waits, so a CI log shows each message once. */
 const utcTime = (ms: number) => `${new Date(ms).toISOString().slice(11, 19)} UTC`;
 
@@ -116,6 +108,94 @@ const describeWait = ({ holder }: StackLockedError, nowMs: number) => {
   }
   const since = holder.startedAtMs === undefined ? '' : `, started at ${utcTime(holder.startedAtMs)}`;
   return `Waiting for another ${operation} of this stack to finish (${by}invocation ${holder.invocationId}${since}).`;
+};
+
+const acquireForThisCommand = ({
+  bucketName,
+  operation,
+  bucketIsNew,
+  now
+}: {
+  bucketName: string;
+  operation: StackLockOperation;
+  bucketIsNew: boolean;
+  now: () => number;
+}) =>
+  acquireStackLock({
+    store: s3Store(bucketName, bucketIsNew),
+    invocationId: globalStateManager.invocationId,
+    operation,
+    heldBy: lockHolderName(),
+    installId: globalStateManager.systemId,
+    now,
+    onLost: () =>
+      tuiManager.warn(
+        'This operation could not renew its lock on the stack in time, so another operation may have taken it over. Check the result of both.'
+      )
+  });
+
+const awsClockSkewMs = async () => (await getAwsSynchronizedTime()).getTime() - Date.now();
+
+/** What code needs that deletes by name under the stack's lock. */
+export type StackLockGuard = Pick<HeldStackLock, 'confirmIfStale' | 'isHeld'>;
+
+/** Deletes the lock object while it is still this holder's, for deleting the bucket. Throws when it is not. */
+const removeStackLock = async (lock: HeldStackLock, bucketName: string) => {
+  const etag = await lock.stopRenewing();
+  const removed = await awsSdkManager.s3.deleteObjectIfUnchanged({ bucketName, s3Key: STACK_LOCK_S3_KEY, etag });
+  lock.detach();
+  if (!removed) throw new StackLockLostError('removal-refused');
+};
+
+/**
+ * Runs `cleanUp` under the stack's lock, for deleting what the lock protects: the lock this command holds, or one it
+ * takes now. Returns `locked` without running it when another operation has the lock, because that operation uses what
+ * would be deleted, and `lost` when another operation took the lock over and `cleanUp` stopped.
+ */
+export const cleanUpUnderStackLock = async ({
+  bucketName,
+  operation,
+  cleanUp
+}: {
+  bucketName: string;
+  operation: StackLockOperation;
+  /** `remove` deletes the lock itself. */
+  cleanUp: (lock: Pick<HeldStackLock, 'confirm' | 'confirmIfStale'> & { remove: () => Promise<void> }) => Promise<void>;
+}): Promise<'finished' | 'locked' | 'lost'> => {
+  let lock: HeldStackLock | undefined = heldLock?.isHeld() ? heldLock : undefined;
+  if (!lock) {
+    const clockSkewMs = await awsClockSkewMs();
+    try {
+      lock = await acquireForThisCommand({
+        bucketName,
+        operation,
+        bucketIsNew: operation === 'deploy',
+        now: () => Date.now() + clockSkewMs
+      });
+    } catch (error) {
+      if (error instanceof StackLockedError) return 'locked';
+      throw error;
+    }
+  }
+  const held: HeldStackLock = lock;
+  let removed = false;
+  try {
+    await cleanUp({
+      confirm: held.confirm,
+      confirmIfStale: held.confirmIfStale,
+      remove: async () => {
+        await removeStackLock(held, bucketName);
+        removed = true;
+      }
+    });
+    return 'finished';
+  } catch (error) {
+    if (removed || held.isHeld()) throw error;
+    return 'lost';
+  } finally {
+    // The lock the command held before stays until the command ends.
+    if (held !== heldLock) await held.release();
+  }
 };
 
 /**
@@ -140,36 +220,23 @@ export const holdStackLock = async ({
   releaseOnExit?: boolean;
   /** Also shows why the command waits, such as in a spinner. Each reason is printed once either way. */
   onWaiting?: (message: string) => void;
-}): Promise<HeldStackLock & { stackMayHaveChanged: boolean }> => {
+}): Promise<CommandStackLock> => {
   const current = heldLock;
   if (current?.isHeld()) {
     if (!releaseOnExit) releasedOnlyAtExit = true;
     return {
       ...current,
-      stackMayHaveChanged: false,
       release: async () => {
         if (!releasedOnlyAtExit) await current.release();
       }
     };
   }
-  const clockSkewMs = (await getAwsSynchronizedTime()).getTime() - Date.now();
+  const clockSkewMs = await awsClockSkewMs();
   const now = () => Date.now() + clockSkewMs;
   const announced = new Set<string>();
   const ancestorHolders = (process.env[STACK_LOCK_HOLDERS_ENV] ?? '').split(',').filter(Boolean);
-  const { lock, waited } = await waitForStackLock({
-    acquire: () =>
-      acquireStackLock({
-        store: s3Store(bucketName, bucketIsNew),
-        invocationId: globalStateManager.invocationId,
-        operation,
-        heldBy: lockHolderName(),
-        installId: globalStateManager.systemId,
-        now,
-        onLost: () =>
-          tuiManager.warn(
-            'Another operation took over this stack, because this one could not renew its lock. Check the result of both.'
-          )
-      }),
+  const lock = await waitForStackLock({
+    acquire: () => acquireForThisCommand({ bucketName, operation, bucketIsNew, now }),
     onWaiting: (busy) => {
       if (ancestorHolders.includes(busy.holder.invocationId)) {
         throw new ExpectedError(
@@ -189,6 +256,13 @@ export const holdStackLock = async ({
       announced.add(message);
       tuiManager.info(message);
     }
+  }).catch(async (error) => {
+    if (!bucketIsNew || (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true))) throw error;
+    throw new ExpectedError(
+      'STACK',
+      `Another first deploy or dev start of stack ${globalStateManager.targetStack.stackName} failed and deleted the deployment bucket while this one was preparing, so this one stopped.`,
+      'Run the command again.'
+    );
   });
   process.env[STACK_LOCK_HOLDERS_ENV] = [...ancestorHolders, globalStateManager.invocationId].join(',');
   if (releaseOnExit) {
@@ -204,38 +278,41 @@ export const holdStackLock = async ({
     });
   }
   releasedOnlyAtExit = !releaseOnExit;
-  heldLock = {
-    ...lock,
-    confirm: async () => {
-      try {
-        await lock.confirm();
-      } catch (error) {
-        if (!(error instanceof StackLockLostError)) throw error;
-        throw new ExpectedError('STACK', error.message, [
-          'This operation stopped here, so it does not overwrite what the other one did. Check the result of the other operation.'
-        ]);
-      }
+  const explained = (check: () => Promise<void>) => async () => {
+    try {
+      await check();
+    } catch (error) {
+      if (!(error instanceof StackLockLostError)) throw error;
+      throw new ExpectedError('STACK', error.message, [
+        'This operation stopped here, so it does not overwrite what the other one did. Check the result of the other operation.'
+      ]);
     }
   };
-  const releasedRecently =
-    lock.previousReleaseAtMs !== undefined && now() - lock.previousReleaseAtMs < RECENT_RELEASE_MS;
-  return { ...heldLock, stackMayHaveChanged: waited || releasedRecently };
+  heldLock = {
+    ...lock,
+    confirm: explained(lock.confirm),
+    confirmIfStale: explained(lock.confirmIfStale),
+    remove: explained(() => removeStackLock(lock, bucketName))
+  };
+  return heldLock;
 };
 
 /**
  * The first step of a command that holds the lock from its start: deploy, rollback and delete. A stack whose deployment
  * bucket does not exist has nowhere to keep the lock; a deploy that creates the bucket takes the lock before its upload.
  */
-export const takeStackLockAtStart = (operation: StackLockOperation) => async (onWaiting: (message: string) => void) => {
-  const bucketName = awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash);
-  if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return undefined;
-  try {
-    const { stackMayHaveChanged } = await holdStackLock({ bucketName, operation, onWaiting });
-    return { stackMayHaveChanged, abandon: abandonHeldStackLock };
-  } catch (error) {
-    // A delete that held the lock removed the bucket while this command waited for it. The stack is gone or going:
-    // the caller reads CloudFormation again instead of failing on the missing bucket.
-    if (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true)) throw error;
-    return { stackMayHaveChanged: true, abandon: abandonHeldStackLock };
-  }
-};
+export const takeStackLockAtStart =
+  (operation: StackLockOperation) =>
+  async (onWaiting: (message: string) => void): Promise<{ abandon: () => void }> => {
+    const bucketName = awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash);
+    const abandon = abandonHeldStackLock;
+    if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return { abandon };
+    try {
+      await holdStackLock({ bucketName, operation, onWaiting });
+    } catch (error) {
+      // A delete that held the lock removed the bucket while this command waited for it. The stack is gone or going:
+      // the caller sees that when it reads the stack again, and does not fail on the missing bucket.
+      if (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true)) throw error;
+    }
+    return { abandon };
+  };

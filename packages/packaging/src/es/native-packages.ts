@@ -228,33 +228,3 @@ export const isInstalledForLambda = async (
   if (hasInstallScript || compiled.length > 0 || manifest.binary?.module_path) return hostMatchesLambda(architecture);
   return true;
 };
-
-/** Names only an addon that uses V8 or Node.js directly contains; such an addon loads in one major Node.js version. */
-const NODE_VERSION_BOUND_NAMES = ['node_register_module_v', 'node_module_register', '_ZN2v8'];
-
-/** Whether an addon is built on Node-API, so that every Node.js version loads it. */
-const isNodeApiAddon = async (path: string) => {
-  const contents = await readFile(path);
-  return (
-    (contents.includes('napi_register_module_v1') || contents.includes('napi_module_register')) &&
-    !NODE_VERSION_BOUND_NAMES.some((name) => contents.includes(name))
-  );
-};
-
-/**
- * Whether everything compiled that install scripts left in a directory certainly runs on this machine, wherever it was
- * installed. Many install scripts only check that their binary exists, so running them again keeps one that a CI cache
- * brought from another CPU, C library or Node.js version. Only Linux with glibc is recognised; elsewhere any compiled
- * file counts as uncertain, as do files under `build/`, which node-gyp may have compiled against a newer C library.
- * `prebuilds/` comes with the package, for every platform it supports, and no script changes it.
- */
-export const compiledFilesFitThisMachine = async (directory: string) => {
-  const { addons, compiled } = await scanPackageFiles(directory);
-  const topDirectory = (path: string) => path.split(sep)[0];
-  if (!compiled.every(({ path, format }) => format === `linux-${process.arch}` && topDirectory(path) !== 'build')) {
-    return false;
-  }
-  if (compiled.length > 0 && !hostIsGlibc()) return false;
-  const installedAddons = addons.filter((path) => topDirectory(path) !== 'prebuilds');
-  return (await Promise.all(installedAddons.map((path) => isNodeApiAddon(join(directory, path))))).every(Boolean);
-};

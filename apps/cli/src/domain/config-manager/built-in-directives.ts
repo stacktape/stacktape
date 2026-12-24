@@ -124,6 +124,21 @@ const LOCAL_DIRECTIVES = new Set([
   'GitInfo'
 ]);
 
+/** Directives that never read a file of the project. One missing here counts as reading them. */
+export const DIRECTIVES_WITHOUT_PROJECT_FILES: ReadonlySet<string> = new Set([
+  ...[...LOCAL_DIRECTIVES].filter((name) => name !== 'File' && name !== 'FileRaw'),
+  'AwsAccountId',
+  'ResourceParam',
+  'CfResourceParam',
+  'Secret',
+  'ContainerSecret',
+  'ContainerSsmParameterVersion',
+  'SsmParam',
+  'CfFormat',
+  'StackOutput',
+  'CfStackOutput'
+]);
+
 /** Looks up the AWS account before the directive runs, for commands that look it up only when needed. */
 const withAwsAccount = (directive: Directive, ensureAwsAccount: () => Promise<void>): Directive => {
   const { resolveFunction, localResolveFunction } = directive;

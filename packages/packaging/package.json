@@ -25,7 +25,6 @@
     "./es/config": "./src/es/config.ts",
     "./es/installed-packages": "./src/es/installed-packages.ts",
     "./es/native-dependencies": "./src/es/native-dependencies.ts",
-    "./es/native-packages": "./src/es/native-packages.ts",
     "./es/packaged-source-map": "./src/es/packaged-source-map.ts",
     "./es/project-root": "./src/es/project-root.ts",
     "./es/source-map-edits": "./src/es/source-map-edits.ts",

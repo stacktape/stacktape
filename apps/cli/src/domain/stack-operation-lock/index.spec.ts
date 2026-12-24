@@ -103,9 +103,10 @@ describe('the stack lock of a command', () => {
     /** Answers `missing` writes with "NoSuchBucket" and accepts the ones after them. Returns how many were sent. */
     const s3WithoutBucketFor = (missing: number) => {
       mock.restore();
-      const sent = { writes: 0 };
+      const sent = { requests: 0, writes: 0 };
       spies.push(
         spyOn(S3Client.prototype, 'send').mockImplementation(async (command: { constructor: { name: string } }) => {
+          sent.requests += 1;
           if (command.constructor.name === 'PutObjectCommand') sent.writes += 1;
           if (sent.writes > missing) return { ETag: 'etag-1' };
           throw Object.assign(new Error('The specified bucket does not exist'), {
@@ -128,7 +129,8 @@ describe('the stack lock of a command', () => {
       const sent = s3WithoutBucketFor(Number.POSITIVE_INFINITY);
       const failure = lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
       await expect(failure).rejects.toThrow('The specified bucket does not exist');
-      expect(sent.writes).toBe(1);
+      // A missing bucket is not a lost race, so nothing reads who won it.
+      expect(sent).toEqual({ requests: 1, writes: 1 });
     });
   });
 

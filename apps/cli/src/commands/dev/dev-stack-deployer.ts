@@ -23,7 +23,7 @@ import { deploymentArtifactManager } from '@domain-services/deployment-artifact-
 import { ensureApiGatewayCloudWatchRole } from '@domain-services/api-gateway-account';
 import { ensureManagedEmailSenders } from '@domain-services/email-sender-manager';
 import { packagingManager } from '@domain-services/packaging-manager';
-import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
+import { holdStackLock } from '@domain-services/stack-operation-lock';
 import { templateManager } from '@domain-services/template-manager';
 import { prepareTemplateForDeploy } from '@domain-services/template-manager/finalize';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
@@ -223,10 +223,10 @@ export const createArtifactStoreOfNewStack = () => {
     // The hook runs when the session ends, which can be hours after the stack was created.
     if (success || stackManager.existingStackDetails) return;
     const endCreation = !interrupted && stackManager.rollsBackOnFailure && !isStackMonitoringError(err);
-    // Releasing writes to the bucket, so it has to finish before the bucket is emptied.
-    await releaseHeldStackLock();
+    // Under the stack's lock, which a failed first start keeps until every cleanup hook has run.
     await deploymentArtifactManager.deleteArtifactStoreOfFailedFirstDeploy(globalStateManager.targetStack.stackName, {
-      endCreation
+      endCreation,
+      interrupted
     });
   });
   return artifactStore;
@@ -281,15 +281,15 @@ export const uploadAndDeployStack = async (
   } catch (err) {
     // Cleanup in case error happened during deploy
     if (stackManager.isAutoRollbackEnabled && !isStackMonitoringError(err)) {
-      await deploymentArtifactManager.deleteArtifactsRollbackedDeploy();
+      await deploymentArtifactManager.deleteArtifactsRollbackedDeploy({ lock });
       await settleStageAfterUpdate({ rolledBack: true });
     }
     throw err;
   } finally {
     await releaseStageLeaseAfterDevUpdate();
-    // Not held for the session, which can take hours.
-    await lock?.release();
   }
+  // Not held for the session, which can take hours. A failed first start keeps it for the cleanup.
+  await lock?.release();
 };
 
 /**

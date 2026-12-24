@@ -132,7 +132,13 @@ export class AwsEcr {
     return imageDetails?.[0]?.imagePushedAt;
   };
 
-  deleteImages = async (repositoryName: string, imageTags: string[], imageDigests: string[]) => {
+  /** `beforeBatch` runs right before each request, and stops it by throwing. */
+  deleteImages = async (
+    repositoryName: string,
+    imageTags: string[],
+    imageDigests: string[],
+    { beforeBatch }: { beforeBatch?: () => Promise<void> } = {}
+  ) => {
     const errorHandler = this.#getErrorHandler(
       `Failed to batch delete images with tags/digests: ${imageTags.join(', ')}, ${imageDigests.join(', ')}.`
     );
@@ -142,6 +148,7 @@ export class AwsEcr {
     ];
     if (imageIds.length) {
       for (const imageIdsBatch of chunkArray(imageIds, 100)) {
+        await beforeBatch?.();
         await this.#createClient()
           .send(new BatchDeleteImageCommand({ repositoryName, imageIds: imageIdsBatch }))
           .catch(errorHandler);

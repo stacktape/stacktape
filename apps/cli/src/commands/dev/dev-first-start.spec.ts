@@ -14,6 +14,7 @@ import { createArtifactStoreOfNewStack, uploadAndDeployStack } from './dev-stack
 const OTHER = 'other-first-start';
 const artifactStore = { usable: Promise.resolve(), completed: Promise.resolve() };
 
+let bucketExists: boolean;
 /** The lock object in the deployment bucket that both first starts use. */
 let lock: { etag: string; body: string } | undefined;
 let revision = 0;
@@ -32,16 +33,24 @@ let calls: string[];
 const record = (name: string) => calls.push(`${name} (lock: ${lockHolder() ?? 'free'})`);
 const spies: { mockRestore: () => void }[] = [];
 const { invocationId } = globalStateManager;
+const deleted = (holder = 'this-first-start') => [
+  `delete uploads of the stage (lock: ${holder})`,
+  `delete repository (lock: ${holder})`,
+  'delete bucket (lock: free)'
+];
 
 beforeEach(() => {
   awsSdkManager.init({ credentials: { accessKeyId: 'test', secretAccessKey: 'test' }, region: 'eu-west-1' });
   globalStateManager.targetStack = { ...globalStateManager.targetStack, stackName: 'app-dev' };
   globalStateManager.invocationId = 'this-first-start';
   deploymentArtifactManager.deploymentBucketName = 'deployment-bucket';
+  deploymentArtifactManager.repositoryName = 'repository';
   stackManager.existingStackDetails = undefined;
+  stackManager.stackCreationRequested = false;
   applicationManager.cleanUpHooks.length = 0;
   applicationManager.finalCleanUpHooks.length = 0;
   delete process.env.STP_STACK_LOCK_HOLDERS;
+  bucketExists = true;
   lock = undefined;
   stack = undefined;
   calls = [];
@@ -49,6 +58,7 @@ beforeEach(() => {
     // The lock reads AWS's clock over HTTPS; these tests use the local one.
     spyOn(time, 'getAwsSynchronizedTime').mockImplementation(async () => new Date()),
     spyOn(awsSdkManager.s3, 'putObjectConditionally').mockImplementation(async ({ body, condition }) => {
+      if (!bucketExists) throw new Error('NoSuchBucket');
       if ('ifNoneMatch' in condition) return lock ? undefined : writeLock(body as string);
       return lock?.etag === condition.ifMatch ? writeLock(body as string) : undefined;
     }),
@@ -57,15 +67,29 @@ beforeEach(() => {
       const { renewedAtMs } = JSON.parse(lock.body) as { renewedAtMs?: number };
       return { ...lock, lastModifiedMs: renewedAtMs ?? Date.now(), serverNowMs: Date.now() };
     }),
-    spyOn(awsSdkManager.s3, 'bucketExists').mockImplementation(async () => true),
+    spyOn(awsSdkManager.s3, 'bucketExists').mockImplementation(async () => bucketExists),
+    spyOn(awsSdkManager.s3, 'listObjectVersions').mockImplementation(async () =>
+      calls.some((call) => call.startsWith('delete uploads of the stage')) ? [] : [{ Key: 'api/v000001-aaaa.zip' }]
+    ),
+    spyOn(awsSdkManager.s3, 'deleteObjects').mockImplementation(async () => {
+      record('delete uploads of the stage');
+    }),
+    spyOn(awsSdkManager.s3, 'deleteObjectIfUnchanged').mockImplementation(async ({ etag }) => {
+      if (lock?.etag !== etag) return false;
+      lock = undefined;
+      return true;
+    }),
+    spyOn(awsSdkManager.s3, 'deleteEmptyBucket').mockImplementation(async () => {
+      record('delete bucket');
+      bucketExists = false;
+      return true;
+    }),
+    spyOn(awsSdkManager.ecr, 'deleteRepository').mockImplementation(async () => {
+      record('delete repository');
+    }),
     spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(async () => stack as StackDetails),
     spyOn(deploymentArtifactManager, 'createArtifactStore').mockImplementation(() => artifactStore),
-    spyOn(deploymentArtifactManager, 'deleteArtifactStore').mockImplementation(async () => {
-      record('delete bucket and repository');
-    }),
-    spyOn(deploymentArtifactManager, 'deleteArtifactsRollbackedDeploy').mockImplementation(async () => {
-      record('delete uploads');
-    }),
+    spyOn(deploymentArtifactManager, 'deleteArtifactsRollbackedDeploy').mockImplementation(async () => {}),
     spyOn(deploymentArtifactManager, 'uploadAllArtifacts').mockImplementation(async () => {
       record('upload');
     }),
@@ -84,12 +108,25 @@ afterEach(() => {
   delete process.env.STP_STACK_LOCK_HOLDERS;
 });
 
-/** What the command does when it fails: its cleanup hooks. */
-const failCommand = () =>
-  Promise.all(
-    applicationManager.cleanUpHooks.map((hook) =>
-      hook({ success: false, interrupted: false, err: new Error('Build failed') })
-    )
+/** What the command does when it ends without success: its cleanup hooks. */
+const endCommand = async ({ interrupted = false } = {}) => {
+  const err = interrupted ? undefined : new Error('Build failed');
+  await Promise.all(applicationManager.cleanUpHooks.map((hook) => hook({ success: false, interrupted, err })));
+  for (const hook of applicationManager.finalCleanUpHooks) await hook();
+};
+/** The error that ends the upload and the creation. */
+const failedStart = () =>
+  uploadAndDeployStack(artifactStore).then(
+    () => undefined,
+    (error: Error) => error.message
+  );
+const failCreation = (duringCreation: () => void) =>
+  spies.push(
+    spyOn(stackManager, 'createStack').mockImplementation(async () => {
+      duringCreation();
+      calls = [];
+      throw new Error('Resource creation failed');
+    })
   );
 
 describe('the first start of a dev stack', () => {
@@ -110,40 +147,76 @@ describe('the first start of a dev stack', () => {
       })
     );
     createArtifactStoreOfNewStack();
-    const error = await uploadAndDeployStack(artifactStore).catch((err: unknown) => err);
-    expect((error as Error).message).toContain('Another operation created stack app-dev while this dev start');
-    await failCommand();
+    expect(await failedStart()).toContain('Another operation created stack app-dev while this dev start');
+    await endCommand();
+    expect(calls).toEqual([]);
+    expect(bucketExists).toBe(true);
+  });
+
+  test('says to run again when another first start failed and deleted the bucket they share', async () => {
+    bucketExists = false;
+    createArtifactStoreOfNewStack();
+    expect(await failedStart()).toContain('failed and deleted the deployment bucket');
+    await endCommand();
     expect(calls).toEqual([]);
   });
 
   test('keeps the bucket and repository when its build fails while another first start holds the lock', async () => {
     holdByOther();
     createArtifactStoreOfNewStack();
-    await failCommand();
+    await endCommand();
     expect(calls).toEqual([]);
     expect(lockHolder()).toBe(OTHER);
   });
 
-  test('deletes them when its build fails and nobody holds the lock, or only a killed command did', async () => {
+  test('deletes them when its build fails and nobody holds the lock', async () => {
     createArtifactStoreOfNewStack();
-    await failCommand();
-    expect(calls).toEqual(['delete bucket and repository (lock: free)']);
-    holdByOther(Date.now() - STACK_LOCK_LEASE_MS - 1000);
-    await failCommand();
-    expect(calls).toHaveLength(2);
+    await endCommand();
+    expect(calls).toEqual(deleted());
   });
 
-  test('frees its own lock before it deletes the bucket of a stack that could not be created', async () => {
-    spies.push(
-      spyOn(stackManager, 'createStack').mockImplementation(async () => {
-        throw new Error('Resource creation failed');
-      })
-    );
+  test('deletes them when its build fails and only a killed command held the lock', async () => {
+    holdByOther(Date.now() - STACK_LOCK_LEASE_MS - 1000);
     createArtifactStoreOfNewStack();
-    expect(await uploadAndDeployStack(artifactStore).catch((err: Error) => err.message)).toBe(
-      'Resource creation failed'
-    );
-    await failCommand();
-    expect(calls.at(-1)).toBe('delete bucket and repository (lock: free)');
+    await endCommand();
+    expect(calls).toEqual(deleted());
+  });
+
+  test('keeps its lock from a failed creation until it has deleted the bucket and repository', async () => {
+    failCreation(() => {});
+    createArtifactStoreOfNewStack();
+    expect(await failedStart()).toBe('Resource creation failed');
+    expect(lockHolder()).toBe('this-first-start');
+    await endCommand();
+    expect(calls).toEqual(deleted());
+  });
+
+  test('deletes nothing when it froze during the creation and another command took the stage over', async () => {
+    failCreation(() => holdByOther());
+    createArtifactStoreOfNewStack();
+    await failedStart();
+    // The next renewal, or the cleanup itself, finds the lock taken.
+    await endCommand();
+    expect(calls).toEqual([]);
+    expect(lockHolder()).toBe(OTHER);
+  });
+
+  test('deletes them after Ctrl+C, but not once it asked AWS to create the stack', async () => {
+    createArtifactStoreOfNewStack();
+    stackManager.stackCreationRequested = true;
+    await endCommand({ interrupted: true });
+    expect(calls).toEqual([]);
+    stackManager.stackCreationRequested = false;
+    await endCommand({ interrupted: true });
+    expect(calls).toEqual(deleted());
+  });
+
+  test('keeps them when the session ends after the stack was created', async () => {
+    createArtifactStoreOfNewStack();
+    await uploadAndDeployStack(artifactStore);
+    calls = [];
+    stackManager.existingStackDetails = { StackStatus: 'CREATE_COMPLETE', stackOutput: {} } as StackDetails;
+    await endCommand();
+    expect(calls).toEqual([]);
   });
 });

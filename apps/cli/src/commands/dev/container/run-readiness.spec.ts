@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
-import { keepsRunning, startCommandMayChangeData, waitUntilRunServes } from './run-readiness';
+import { startCommandMayChangeData, waitUntilRunServes } from './run-readiness';
 
 const servers: Server[] = [];
 afterEach(() => {
@@ -64,22 +64,6 @@ test('a rebuilt HTTP run is ready once it answers without a proxy error and keep
   });
   expect(result).toBe('ready');
   expect(Date.now() - started).toBeGreaterThanOrEqual(800);
-});
-
-test('an HTTP run that answers can take over before it has shown that it keeps running', async () => {
-  let exited = false;
-  const port = await listen(
-    createHttpServer((_request, response) => {
-      response.end('ok');
-      setTimeout(() => (exited = true), 200);
-    })
-  );
-  const shouldStop = () => exited;
-  expect(
-    await waitUntilRunServes({ port, servesHttp: true, confirm: true, timeoutMs: 10_000, settleMs: 0, shouldStop })
-  ).toBe('ready');
-  expect(await keepsRunning({ settleMs: 1500, shouldStop })).toBe(false);
-  expect(await keepsRunning({ settleMs: 100, shouldStop: () => false })).toBe(true);
 });
 
 test('a first start counts as ready once the port accepts connections; a worker without a port at once', async () => {

@@ -1056,7 +1056,7 @@
       "count": 7
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 6
+      "count": 5
     },
     "complexity": {
       "count": 1
@@ -2203,7 +2203,7 @@
   },
   "apps/cli/src/aws/s3.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 15
+      "count": 14
     }
   },
   "apps/cli/src/aws/sdk-manager/index.ts": {

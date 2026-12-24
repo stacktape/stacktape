@@ -89,11 +89,44 @@ export default defineConfig(() => {
 | Preset | Best fit | Caching and routing |
 |--------|----------|---------------------|
 | `static-website` | Multi-page static sites | Browsers revalidate on each use; shared caches hold up to 1 year. |
-| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes; caches `static/**` immutable for 1 year. |
+| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes; browsers revalidate HTML; caches `static/**` immutable for 1 year; other files get no cache header. |
 | `astro-static-website` | Static Astro builds | Caches `_astro/**` immutable for 1 year; browsers revalidate HTML. |
-| `sveltekit-static-website` | Static SvelteKit builds | Caches `_app/**` immutable for 1 year; browsers revalidate HTML. |
-| `nuxt-static-website` | Static Nuxt builds | Caches `_nuxt/**` immutable for 1 year; browsers revalidate HTML. |
+| `sveltekit-static-website` | Static SvelteKit builds | Caches `_app/immutable/**` immutable for 1 year; browsers revalidate HTML and the rest of `_app/`. |
+| `nuxt-static-website` | Static Nuxt builds | Caches `_nuxt/**` immutable for 1 year; browsers revalidate HTML and `_nuxt/builds/**`. |
 | `gatsby-static-website` | Static Gatsby builds | Revalidates HTML, page data, `app-data.json`, and `sw.js`; caches static assets, JS, and CSS immutable for 1 year. |
+
+For a static Astro, Nuxt, or SvelteKit site, use its own preset: with `static-website`, browsers check every file again on each use. The file names in these build folders change when the content changes, with one exception: Astro names an optimized remote image after its URL and size. If you replace such a picture, give it a new URL, or returning visitors keep the old one.
+
+Stacktape doesn't recognize hashed names, so the JS and CSS that Vite and Angular build get no cache header by default. For Vite, add one `fileOptions` rule for `assets/`:
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, HostingBucket } from 'stacktape';
+
+export default defineConfig(() => {
+  const web = new HostingBucket({
+    uploadDirectoryPath: './dist',
+    hostingContentType: 'single-page-app',
+    fileOptions: [
+      {
+        includePattern: 'assets/**/*',
+        headers: [{ key: 'cache-control', value: 'public, max-age=31536000, immutable' }]
+      }
+    ]
+  });
+
+  return {
+    resources: {
+      web
+    }
+  };
+});
+```
+
+
+Vite copies `public/assets/` into the same folder without adding a hash. Move those files to another folder first: browsers don't ask for an immutable file again for a year, even after you deploy a new version.
 
 Use `fileOptions` to override HTTP headers (such as `Cache-Control`) on matching glob patterns.
 

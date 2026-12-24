@@ -35,6 +35,11 @@ export const STACK_LOCK_S3_KEY = 'stack-operation-lock.json';
 export const STACK_LOCK_LEASE_MS = 120_000;
 export const STACK_LOCK_RENEW_INTERVAL_MS = 30_000;
 /**
+ * `confirmIfStale` renews the lock again when the last renewal is longer ago. More than the renewal interval, so an
+ * operation that runs normally makes no extra request, and far less than the lease, so nobody can have taken over.
+ */
+export const STACK_LOCK_STALE_MS = 60_000;
+/**
  * How much of its lease code in the stack leaves unused, and how long everybody waits after such a lease ended before
  * taking it over. A call that changes a resource is started only while more than this is left of the lease, and its
  * client gives up after less than this. So whatever was sent under a lease has landed, or never will, by the time the
@@ -96,7 +101,7 @@ export class StackLockLostError extends Error {
   detail: string;
 
   constructor(detail = 'taken-over') {
-    super('Another operation took over this stack, because this one did not renew its lock in time.');
+    super('This operation did not renew its lock on the stack in time, so another operation may have taken it over.');
     this.detail = detail;
   }
 }
@@ -124,14 +129,11 @@ export const parseStackLockHolder = (body: string): StackLockHolder | undefined 
   return undefined;
 };
 
-/** What a released lock says: when it was released, and the number of the holder that released it. */
-const parseReleased = (body: string): { releasedAtMs?: number; fence?: number } => {
+/** What a released lock says: the number of the holder that released it. */
+const parseReleased = (body: string): { fence?: number } => {
   try {
-    const { releasedAtMs, fence } = JSON.parse(body) as { releasedAtMs?: unknown; fence?: unknown };
-    return {
-      ...(typeof releasedAtMs === 'number' ? { releasedAtMs } : {}),
-      ...(typeof fence === 'number' ? { fence } : {})
-    };
+    const { fence } = JSON.parse(body) as { fence?: unknown };
+    return typeof fence === 'number' ? { fence } : {};
   } catch {
     return {};
   }
@@ -165,8 +167,6 @@ export type HeldStackLock = {
   fence: number;
   /** The operation that stopped without releasing the lock, when this one took it over after its lease ended. */
   tookOverFrom?: StackLockHolder;
-  /** When the previous operation released the lock, if it did. */
-  previousReleaseAtMs?: number;
   /** False once another operation took the lock over, because this one could not renew it in time. */
   isHeld: () => boolean;
   /**
@@ -174,12 +174,20 @@ export type HeldStackLock = {
    * changes the stack, after anything that can take long: a paused process doesn't notice by itself.
    */
   confirm: () => Promise<void>;
+  /**
+   * `confirm`, but without a request while the last renewal is recent. Call it right before every request that deletes
+   * something by its name: a process that was frozen (a suspended laptop, a stopped container) sends it only when the
+   * lock is still its own.
+   */
+  confirmIfStale: () => Promise<void>;
   release: () => Promise<void>;
   /**
    * Stops renewing without touching the lock. An operation that stopped halfway uses it to make the next operation take
    * the lock over after its lease, and a stack delete uses it just before it removes the lock.
    */
   detach: () => void;
+  /** Stops renewing, still holding the lock until its lease ends. Returns the lock's ETag, for deleting the lock. */
+  stopRenewing: () => Promise<string>;
   /**
    * Renews the lock once more, marks it as kept and stops renewing. For a holder that continues in a later invocation
    * with `resumeTenureId`, within the lease time. Throws `StackLockLostError` when the lock is no longer this holder's.
@@ -297,7 +305,7 @@ export const acquireStackLock = async ({
     return replaced;
   };
 
-  const take = async (): Promise<{ etag: string; tookOverFrom?: StackLockHolder; previousReleaseAtMs?: number }> => {
+  const take = async (): Promise<{ etag: string; tookOverFrom?: StackLockHolder }> => {
     if (resumeTenureId) return resume();
     const created = await store.create(bodyAt(now()));
     if (created !== 'conflict') return created;
@@ -334,13 +342,11 @@ export const acquireStackLock = async ({
     }
     const replaced = await replaceOwn(bodyAt(now()), existing.etag);
     if (replaced === 'conflict') throw new StackLockedError(holder ?? unknownHolder(), now());
-    return {
-      ...replaced,
-      ...(holder && !ownActiveLock ? { tookOverFrom: holder } : {}),
-      ...(released.releasedAtMs === undefined ? {} : { previousReleaseAtMs: released.releasedAtMs })
-    };
+    return { ...replaced, ...(holder && !ownActiveLock ? { tookOverFrom: holder } : {}) };
   };
 
+  /** When the last write that proved the lock is this holder's began. */
+  let confirmedAtMs = now();
   const taken = await take();
   let { etag } = taken;
   let held = true;
@@ -356,27 +362,47 @@ export const acquireStackLock = async ({
   const renewNow = async () => {
     if (!held) return;
     if (pastTenureLimit()) return lose('held-too-long');
-    const result = await replaceOwn(bodyAt(now()), etag);
+    const beganAtMs = now();
+    const result = await replaceOwn(bodyAt(beganAtMs), etag);
     // Not held anymore means that this operation stopped using the lock while the renewal ran.
-    if (result !== 'conflict') etag = result.etag;
-    else lose('renewal-refused');
+    if (result === 'conflict') return lose('renewal-refused');
+    ({ etag } = result);
+    confirmedAtMs = beganAtMs;
   };
   const stopRenewing = setRenewTimer(() => {
     // A network blip: the next renewal tries again, and the lease covers several attempts.
     renewal = renewal.then(() => renewNow().catch(() => {}));
   });
 
+  const confirm = async () => {
+    // Queued behind every other renewal: two writes with the same ETag would fail one of them, which reads as a takeover.
+    const confirmation = renewal.then(renewNow);
+    renewal = confirmation.catch(() => {});
+    await confirmation;
+    if (!held) throw new StackLockLostError(lostBecause);
+  };
+  let confirmingStale: Promise<void> | undefined;
+  /** A clock that was set back makes the age negative, which says nothing about how long ago it was. */
+  const isStale = () => {
+    const ageMs = now() - confirmedAtMs;
+    return !held || ageMs < 0 || ageMs > STACK_LOCK_STALE_MS;
+  };
+
   return {
     tenureId,
     fence,
     ...(taken.tookOverFrom ? { tookOverFrom: taken.tookOverFrom } : {}),
-    ...(taken.previousReleaseAtMs === undefined ? {} : { previousReleaseAtMs: taken.previousReleaseAtMs }),
     isHeld: () => held,
-    confirm: async () => {
-      // Queued behind every other renewal: two writes with the same ETag would fail one of them, which reads as a takeover.
-      const confirmation = renewal.then(renewNow);
-      renewal = confirmation.catch(() => {});
-      await confirmation;
+    confirm,
+    confirmIfStale: async () => {
+      if (!isStale()) return;
+      // Requests sent in parallel share one.
+      confirmingStale ??= confirm().finally(() => {
+        confirmingStale = undefined;
+      });
+      await confirmingStale;
+      // The process froze during the confirmation, or S3 took that long. Trying on could go on forever.
+      if (isStale()) lose('confirmation-too-old');
       if (!held) throw new StackLockLostError(lostBecause);
     },
     // Shared, so a caller that empties the bucket right after releasing never races another caller's release write.
@@ -392,6 +418,11 @@ export const acquireStackLock = async ({
     detach: () => {
       stopRenewing();
       held = false;
+    },
+    stopRenewing: async () => {
+      stopRenewing();
+      await renewal;
+      return etag;
     },
     keep: async () => {
       stopRenewing();
@@ -416,14 +447,12 @@ export const waitForStackLock = async ({
   acquire: () => Promise<HeldStackLock>;
   onWaiting: (busy: StackLockedError) => void;
   sleep?: (ms: number) => Promise<unknown>;
-}): Promise<{ lock: HeldStackLock; waited: boolean }> => {
-  let waited = false;
+}): Promise<HeldStackLock> => {
   for (;;) {
     try {
-      return { lock: await acquire(), waited };
+      return await acquire();
     } catch (error) {
       if (!(error instanceof StackLockedError)) throw error;
-      waited = true;
       onWaiting(error);
       await sleep(Math.min(STACK_LOCK_WAIT_POLL_MS, Math.max(error.retryAfterMs, 500)));
     }

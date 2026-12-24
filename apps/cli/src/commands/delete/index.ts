@@ -1,6 +1,6 @@
 import { codeSwapBeginMutation, codeSwapOperation } from '@domain-services/code-swap/lifecycle-hooks';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
-import { holdStackLock } from '@domain-services/stack-operation-lock';
+import { holdStackLock, type CommandStackLock, type StackLockGuard } from '@domain-services/stack-operation-lock';
 import { keptByStackDelete } from '@domain-services/stacktape-features/reconcile';
 import { prepareDatabaseResizesForDelete, refuseOverUnfinishedResize } from '../database-resize/deploy-hook';
 import { createDevNetworkAws, getDevNetworkName } from '@domain-services/dev-network';
@@ -189,9 +189,11 @@ type DeleteExecutionOperation = {
   config: Pick<DeleteOperation['config'], 'config' | 'hooks'>;
   deploymentArtifacts: {
     artifactStoreIsStackResource: boolean;
-    deleteAllArtifacts: () => Promise<unknown>;
-    deleteAllObjects: () => Promise<unknown>;
-    deleteArtifactStore: () => Promise<unknown>;
+    /** The name the user finds the deployment bucket under in AWS. */
+    deploymentBucketName: string;
+    deleteAllArtifacts: (options: { lock?: StackLockGuard }) => Promise<unknown>;
+    deleteAllObjects: (options: { lock?: StackLockGuard }) => Promise<unknown>;
+    deleteArtifactStore: (options: { bucketExisted: boolean }) => Promise<unknown>;
   };
   /** The template CloudFormation would delete. */
   deployedTemplate: Pick<CloudFormationTemplate, 'Resources'> | undefined;
@@ -205,6 +207,7 @@ type DeleteExecutionOperation = {
       onDeleteRequested: () => Promise<unknown>;
       finishInBackground: boolean;
     }) => Promise<{ deletionContinuesInBackground?: PendingDelete[] } | undefined>;
+    ensureStackNotReplaced: () => Promise<void>;
     existingStackDetails: { EnableTerminationProtection?: boolean; StackStatus?: string } | undefined;
     existingStackResources: EnrichedStackResourceInfo[];
   };
@@ -221,7 +224,7 @@ type DeleteExecutionOperation = {
   /** The config resource that owns a CloudFormation logical ID, from the deployed stack info. */
   resourceNameOf?: (logicalId: string) => string | undefined;
   /** Takes the stack's lock, so that the delete cannot overlap a deploy or a rollback. */
-  holdLock?: () => Promise<{ confirm: () => Promise<void>; detach: () => void } | undefined>;
+  holdLock?: () => Promise<Pick<CommandStackLock, 'confirm' | 'confirmIfStale' | 'isHeld' | 'remove'> | undefined>;
   /**
    * Under the lock: refuses while a database resize is unfinished, and returns what to delete of finished resizes once
    * CloudFormation has deleted the databases. Nothing is deleted before.
@@ -453,6 +456,9 @@ export const executeDeleteOperation = async ({
   // Every read and refusal comes before anything changes: an unfinished database resize refuses the delete, and the
   // copies and backups a resize kept are listed now. Under the lease, so no resize starts after the check.
   const lock = await holdLock?.();
+  // The question and a paused machine can take any time. From here on the lock keeps the stack from being replaced.
+  await lock?.confirm();
+  await stack.ensureStackNotReplaced();
   const databaseResizes = await prepareDatabaseResizes?.();
 
   // Only then the stage's features: spend stops end and are restored, a sleeping Aurora database starts, and the runs
@@ -476,6 +482,8 @@ export const executeDeleteOperation = async ({
     template: deployedTemplate,
     resources: stack.existingStackResources
   });
+  // The hooks can take long too. The scale-down and the emptying below find what they change by name.
+  await lock?.confirm();
   // CloudFormation cannot delete a bucket or repository that still has content, so emptying them finishes first. It
   // overlaps the ECS scale-down and the CloudFront disable that the stack delete starts.
   const deleteResult = await stack
@@ -483,21 +491,31 @@ export const executeDeleteOperation = async ({
       // Emptying the bucket keeps the lock, so a deploy cannot start until CloudFormation has accepted the delete. From
       // then on a deploy sees the stack being deleted.
       beforeDelete: async () => {
-        await lock?.confirm();
         // Everything but the lock and the stage's records. The records say what a feature changed (a sleeping stage's
         // task counts, its stopped databases): a delete that stops before CloudFormation has it must leave a stage that
         // can still be brought back.
-        await deploymentArtifacts.deleteAllArtifacts();
+        await deploymentArtifacts.deleteAllArtifacts({ lock });
       },
       // Emptying can take long, and a paused machine could have lost the lock to an operation that now uses the stack.
       beforeDeleteRequest: async () => {
         await lock?.confirm();
       },
       onDeleteRequested: async () => {
-        lock?.detach();
-        // The stack is going. First the records, so nothing in the stack writes them again while the rest goes.
-        await removeStageRecords?.();
-        await deploymentArtifacts.deleteAllObjects();
+        // Still under the lock, which goes last: this process can freeze until the stage exists again.
+        try {
+          await lock?.confirmIfStale();
+          // The stack is going. First the records, so nothing in the stack writes them again while the rest goes.
+          await removeStageRecords?.();
+          // Without a lock the bucket did not exist. One that exists by now belongs to a newer deploy.
+          if (!lock) return;
+          await deploymentArtifacts.deleteAllObjects({ lock });
+          await lock.remove();
+        } catch (error) {
+          if (!lock || lock.isHeld()) throw error;
+          tui.warn(
+            `AWS is deleting the stack, but another operation may have taken over this stage meanwhile. So this delete left what is still in the deployment bucket ${deploymentArtifacts.deploymentBucketName}.`
+          );
+        }
       },
       finishInBackground: finishesInBackground
     })
@@ -513,7 +531,7 @@ export const executeDeleteOperation = async ({
     });
   await databaseResizes?.afterDelete();
   // The deployment bucket and image repository of a stack `deploy` created are not stack resources.
-  if (!artifactStoreIsStackResource) await deploymentArtifacts.deleteArtifactStore();
+  if (!artifactStoreIsStackResource) await deploymentArtifacts.deleteArtifactStore({ bucketExisted: !!lock });
   // CloudFormation deregisters only its own revisions, also when it finishes the delete in the background.
   if (taskDefinitions && ownTaskDefinitions.families.length) {
     const { left } = await deregisterTaskDefinitionsOfStack({

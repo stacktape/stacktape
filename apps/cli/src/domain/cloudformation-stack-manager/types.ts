@@ -39,6 +39,7 @@ export type StackDetails = import('@aws-sdk/client-cloudformation').Stack & {
 
 export type EnrichedStackResourceInfo = import('@aws-sdk/client-cloudformation').StackResourceSummary & {
   tags?: { key?: string; value?: string }[]; // applicable to and AWS::Lambda::Function
+  tagsUnknown?: boolean; // the function's tags could not be read; `tags` then says its code and layers are unknown
   ecsServiceTaskDefinition?: import('@aws-sdk/client-ecs').TaskDefinition; // applicable to AWS::ECS::Service and Stacktape::ECSBlueGreen::Service
   ecsServiceTaskDefinitionTags?: { key?: string; value?: string }[]; // applicable to AWS::ECS::Service and Stacktape::ECSBlueGreen::Service
   ecsService?: import('@aws-sdk/client-ecs').Service; // applicable to AWS::ECS::Service and Stacktape::ECSBlueGreen::Service

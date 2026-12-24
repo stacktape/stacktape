@@ -51,19 +51,21 @@ export interface HostingBucketProps {
    * ---
    *
    * - **`single-page-app`**: For React, Vue, Angular, or any SPA built with Vite/Webpack.
-   *   Enables client-side routing (e.g., `/about` serves `index.html`). HTML is never browser-cached;
-   *   hashed assets (`.js`, `.css`) are cached forever.
+   *   Enables client-side routing (e.g., `/about` serves `index.html`). Browsers check HTML on each
+   *   use and keep `static/` for a year. Files in other folders, such as Vite's `assets/`, get no cache header:
+   *   add a `fileOptions` rule for them.
    *
-   * - **`static-website`** (default): For multi-page static sites. All files are CDN-cached
-   *   but never browser-cached, so users always see the latest content after a deploy.
+   * - **`static-website`** (default): For multi-page static sites. All files are CDN-cached, and browsers check for a
+   *   new version on each use, so users always see the latest content after a deploy.
    *
    * - **`astro-static-website`** / **`sveltekit-static-website`** / **`nuxt-static-website`**:
-   *   Framework-specific presets that cache hashed build assets (`_astro/`, `_app/`, `_nuxt/`)
+   *   Framework-specific presets that cache hashed build assets (`_astro/`, `_app/immutable/`, `_nuxt/`)
    *   indefinitely while keeping HTML fresh.
    *
    * - **`gatsby-static-website`**: Gatsby-specific caching following their recommendations.
    *
-   * You can override any preset's behavior using `fileOptions`.
+   * You can override any preset's behavior using `fileOptions`. If every file in a folder gets a new name when its
+   * content changes, mark the folder as `immutable` there.
    *
    * @default "static-website"
    */

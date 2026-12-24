@@ -8,6 +8,7 @@ import {
 } from '@aws-sdk/client-cloudformation';
 import { DescribeRepositoriesCommand, ECRClient, GetLifecyclePolicyCommand } from '@aws-sdk/client-ecr';
 import {
+  DeleteBucketCommand,
   GetBucketCorsCommand,
   GetBucketPolicyCommand,
   GetBucketTaggingCommand,
@@ -60,7 +61,9 @@ test('a new stack gets its deployment bucket and repository before the stack and
     deploymentArtifactManager.repositoryName = repositoryName;
     expect(deploymentArtifactManager.artifactStoreIsStackResource).toBe(false);
 
-    // A retry after an interrupted first deploy finds both and completes them.
+    // The cleanup of a failed first deploy can leave only the repository, or both. The next first deploy uses them.
+    await deploymentArtifactManager.createArtifactStore().completed;
+    await s3.send(new DeleteBucketCommand({ Bucket: bucketName }));
     await deploymentArtifactManager.createArtifactStore().completed;
     const { usable, completed } = deploymentArtifactManager.createArtifactStore();
     // The upload may start here, so the policy is in place and the bucket takes objects.
