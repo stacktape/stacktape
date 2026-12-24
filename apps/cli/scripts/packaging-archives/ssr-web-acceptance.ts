@@ -609,7 +609,8 @@ export const handler = async (event, context) => {
   const server = createServer((_req, res) => { res.setHeader('content-type', 'image/png'); res.setHeader('content-length', pixel.length); res.end(pixel); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
-  Object.assign(process.env, { AWS_ENDPOINT_URL_S3: origin, BUCKET_NAME: 'site', BUCKET_KEY_PREFIX: '_assets' });
+  // A real Lambda always has credentials; the S3 client does not send a request without them.
+  Object.assign(process.env, { AWS_ACCESS_KEY_ID: 'test', AWS_SECRET_ACCESS_KEY: 'test', AWS_ENDPOINT_URL_S3: origin, BUCKET_NAME: 'site', BUCKET_KEY_PREFIX: '_assets' });
   const { handler: optimize } = await import('./index.mjs');
   const query = { url: event.external ? origin + '/pixel.png' : '/pixel.png', w: '64', q: '75' };
   try { return await optimize({ ...event, rawQueryString: new URLSearchParams(query).toString(), queryStringParameters: query }, context); }
