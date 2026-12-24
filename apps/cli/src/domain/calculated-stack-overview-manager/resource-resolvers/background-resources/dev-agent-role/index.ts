@@ -4,13 +4,18 @@ import { sub } from '@stacktape/cloudformation/intrinsics';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { PARENT_IDENTIFIER_SHARED_GLOBAL } from 'src/config/constants';
-import { addFinalTemplatePolicies, stackIdentifierPolicies, stackReadPolicies } from '../stack-read-policies';
+import {
+  addFinalTemplateStatements,
+  agentRolePolicies,
+  stackIdentifierStatements,
+  stackReadStatements
+} from '../stack-read-policies';
 
 const DEV_AGENT_ROLE_LOGICAL_NAME = 'StpDevAgentRole';
 
 /**
  * Creates the IAM role the dev agent reads AWS with (`/aws/sdk`, deployed tables, Batch job runs), in dev stacks only:
- * nothing else assumes it. It reads only this stack's resources in this stack's region (see `stackReadPolicies`); the
+ * nothing else assumes it. It reads only this stack's resources in this stack's region (see `stackReadStatements`); the
  * agent's executor sends nothing outside the read-only catalog, and the role grants no write either.
  */
 export const resolveDevAgentRole = () => {
@@ -33,9 +38,9 @@ export const resolveDevAgentRole = () => {
         }
       ]
     },
-    Policies: stackReadPolicies()
+    Policies: agentRolePolicies(stackReadStatements())
   });
-  addFinalTemplatePolicies(DEV_AGENT_ROLE_LOGICAL_NAME, stackIdentifierPolicies);
+  addFinalTemplateStatements(DEV_AGENT_ROLE_LOGICAL_NAME, stackIdentifierStatements);
 
   calculatedStackOverviewManager.addCfChildResource({
     nameChain: [PARENT_IDENTIFIER_SHARED_GLOBAL],

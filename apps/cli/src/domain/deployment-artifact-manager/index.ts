@@ -151,6 +151,11 @@ const FAST_RELEASE_MARKER_NAME = 'fast-release';
 const UNZIPPED_SIZE_FACTOR = 6;
 
 const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
+/**
+ * After acceleration is enabled on a new bucket, its accelerated address keeps redirecting uploads to the regional one,
+ * which sends every file twice. It stopped within 6 seconds in measurements.
+ */
+const NEW_BUCKET_ACCELERATION_DELAY_MS = 30_000;
 /** The configuration copy a rollback makes for the next price comparison waits at most this long. */
 const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
 
@@ -308,6 +313,8 @@ class DeploymentArtifactManager {
    * stack `deploy` creates gets them from the CLI before the stack exists, and `delete` removes them after the stack.
    */
   #artifactStoreCreation: Promise<unknown> | undefined;
+  /** From when uploads use the bucket's accelerated address. */
+  #acceleratedUploadsFromMs = 0;
 
   get artifactStoreIsStackResource() {
     const { existingStackResources } = stackManager;
@@ -323,37 +330,45 @@ class DeploymentArtifactManager {
    * Creates the deployment bucket and image repository of a stack that does not exist yet, with the settings the
    * CloudFormation resources of older stacks have. This takes about 3 seconds; CloudFormation needs about 20 seconds for
    * the bucket. The calls are idempotent, so a deploy that failed before creating the stack can run again.
+   *
+   * Artifacts can be uploaded once `usable` resolves, after about 1 second. The rest of the bucket's settings follow
+   * meanwhile, and the stack must not be created before `completed` resolves.
    */
-  createArtifactStore = async () => {
+  createArtifactStore = (): { usable: Promise<unknown>; completed: Promise<unknown> } => {
     const createResourcesForArtifactsActivity = operationProgress.start({
       kind: 'CREATE_RESOURCES_FOR_ARTIFACTS',
       title: 'Creating the deployment bucket and image repository'
     });
     const region = globalStateManager.region;
+    const bucketName = this.deploymentBucketName;
     const tags = stackManager.getTags();
-    this.#artifactStoreCreation = Promise.all([
-      awsSdkManager.s3.createBucket({
-        bucketName: this.deploymentBucketName,
-        region,
-        corsRules: DEPLOYMENT_BUCKET_CORS_RULES,
-        policy: getDeploymentBucketPolicy({ bucketName: this.deploymentBucketName, region }),
-        enableTransferAcceleration: configManager.isS3TransferAccelerationAvailableInDeploymentRegion,
-        tags
-      }),
+    const usable = Promise.all([
+      awsSdkManager.s3.createBucket({ bucketName, region, policy: getDeploymentBucketPolicy({ bucketName, region }) }),
       awsSdkManager.ecr.createRepository({
         repositoryName: this.repositoryName,
         scanOnPush: true,
         lifecyclePolicyText: DEPLOYMENT_REPOSITORY_LIFECYCLE_POLICY_TEXT,
         tags
       })
-    ]);
-    try {
-      await this.#artifactStoreCreation;
-    } catch (error) {
-      createResourcesForArtifactsActivity.fail(error);
-      throw error;
-    }
-    createResourcesForArtifactsActivity.succeed();
+    ]).then(
+      () => createResourcesForArtifactsActivity.succeed(),
+      (error) => {
+        createResourcesForArtifactsActivity.fail(error);
+        throw error;
+      }
+    );
+    this.#acceleratedUploadsFromMs = Number.POSITIVE_INFINITY;
+    const completed = usable.then(async () => {
+      await awsSdkManager.s3.configureNewBucket({
+        bucketName,
+        corsRules: DEPLOYMENT_BUCKET_CORS_RULES,
+        enableTransferAcceleration: configManager.isS3TransferAccelerationAvailableInDeploymentRegion,
+        tags
+      });
+      this.#acceleratedUploadsFromMs = Date.now() + NEW_BUCKET_ACCELERATION_DELAY_MS;
+    });
+    this.#artifactStoreCreation = completed;
+    return { usable, completed };
   };
 
   /** Deletes the deployment bucket and image repository with their contents. Missing ones count as deleted. */
@@ -1664,7 +1679,10 @@ class DeploymentArtifactManager {
         bucketName: this.deploymentBucketName,
         contentType,
         contentEncoding,
-        useS3Acceleration: useS3Acceleration ?? configManager.deploymentConfig.disableS3TransferAcceleration !== true,
+        useS3Acceleration:
+          useS3Acceleration ??
+          (configManager.deploymentConfig.disableS3TransferAcceleration !== true &&
+            Date.now() >= this.#acceleratedUploadsFromMs),
         metadata
       });
     };

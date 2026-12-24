@@ -2190,15 +2190,9 @@ describe('full synthesis contract', () => {
       expect(apiActions).toContain(action);
     }
     // The debug agent only reads queues (see the agent role tests).
-    const debugAgentSqsActions = at(
-      listAt(resources, 'StpDebugAgentRole', 'Properties', 'Policies').find(
-        (policy) => at(policy, 'PolicyName') === 'sqs-access'
-      ),
-      'PolicyDocument',
-      'Statement',
-      0,
-      'Action'
-    );
+    const debugAgentSqsActions = roleStatementsOf(resources.StpDebugAgentRole)
+      .flatMap((statement) => at(statement, 'Action'))
+      .filter((action) => String(action).startsWith('sqs:'));
     expect(debugAgentSqsActions).toContain('sqs:GetQueueAttributes');
     expect(debugAgentSqsActions).not.toContain('sqs:SendMessage');
     for (const method of ['GET', 'PUT', 'POST', 'DELETE']) {

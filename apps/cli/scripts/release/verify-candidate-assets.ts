@@ -12,6 +12,21 @@ export const EXPECTED_RELEASE_ARCHIVES = [
   'windows.zip'
 ] as const;
 
+/**
+ * The same files as each archive above in a tarball compressed with zstd, about a fifth smaller. A launcher or an
+ * installer takes it where it can unpack zstd. Releases up to 4.3.0 do not have it, and their launchers
+ * download the archives above, so every release publishes both.
+ */
+export const toZstdArchiveName = (archiveName: string) => archiveName.replace(/\.(?:tar\.gz|zip)$/, '.tar.zst');
+
+/** Every archive a release publishes, sorted by name. */
+export const PUBLISHED_RELEASE_ARCHIVES = EXPECTED_RELEASE_ARCHIVES.flatMap((name) => [
+  name,
+  toZstdArchiveName(name)
+]).sort();
+
+export const isReleaseArchive = (fileName: string) => /\.(?:tar\.gz|tar\.zst|zip)$/.test(fileName);
+
 const MEBIBYTE = 1024 * 1024;
 
 /**
@@ -33,22 +48,20 @@ export const MAX_RELEASE_ARCHIVE_BYTES: Record<(typeof EXPECTED_RELEASE_ARCHIVES
 };
 
 export const verifyCandidateArchives = async (directory = DIST_PACKAGE_FOLDER_PATH) => {
-  const actualArchives = (await readdir(directory))
-    .filter((fileName) => fileName.endsWith('.tar.gz') || fileName.endsWith('.zip'))
-    .sort();
+  const actualArchives = (await readdir(directory)).filter(isReleaseArchive).sort();
 
   if (
-    actualArchives.length !== EXPECTED_RELEASE_ARCHIVES.length ||
-    actualArchives.some((fileName, index) => fileName !== EXPECTED_RELEASE_ARCHIVES[index])
+    actualArchives.length !== PUBLISHED_RELEASE_ARCHIVES.length ||
+    actualArchives.some((fileName, index) => fileName !== PUBLISHED_RELEASE_ARCHIVES[index])
   ) {
     throw new Error(
-      `Release candidate archive set mismatch. Expected ${EXPECTED_RELEASE_ARCHIVES.join(', ')}; received ${
+      `Release candidate archive set mismatch. Expected ${PUBLISHED_RELEASE_ARCHIVES.join(', ')}; received ${
         actualArchives.join(', ') || '(none)'
       }.`
     );
   }
 
-  for (const fileName of actualArchives as (typeof EXPECTED_RELEASE_ARCHIVES)[number][]) {
+  for (const fileName of EXPECTED_RELEASE_ARCHIVES) {
     const { size } = await stat(join(directory, fileName));
     const maximumSize = MAX_RELEASE_ARCHIVE_BYTES[fileName];
     if (size > maximumSize) {
@@ -57,6 +70,11 @@ export const verifyCandidateArchives = async (directory = DIST_PACKAGE_FOLDER_PA
           maximumSize / MEBIBYTE
         ).toFixed(0)} MiB.`
       );
+    }
+    const zstdArchiveName = toZstdArchiveName(fileName);
+    const { size: zstdSize } = await stat(join(directory, zstdArchiveName));
+    if (zstdSize > size) {
+      throw new Error(`Release archive ${zstdArchiveName} is larger than ${fileName}.`);
     }
   }
 
