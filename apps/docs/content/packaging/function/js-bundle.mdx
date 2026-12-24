@@ -138,7 +138,7 @@ export default defineConfig(() => {
 
 ## Bundling options
 
-On Node.js 18+, `@aws-sdk/client-*` and `@aws-sdk/lib-*` imports are excluded by default because AWS Lambda provides them. Native packages and packages that read their own files are detected and installed beside the bundle automatically.
+The `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages your project has installed are bundled ([details](#which-aws-sdk-version-does-my-function-run)). Native packages and packages that read their own files are detected and installed beside the bundle automatically.
 
 <CodeBlock
   intellisense
@@ -182,7 +182,7 @@ export default defineConfig(() => {
 | `emitTsDecoratorMetadata` | Enables decorator metadata for NestJS / TypeORM (`reflect-metadata`). Disables source maps for that artifact. |
 | `dependenciesToExcludeFromBundle` | Installs listed packages in `node_modules` instead of bundling (for example APM agents like `dd-trace`). `['*']` excludes all dependencies. |
 | `dependenciesToExcludeFromDeploymentPackage` | Drops listed non-bundled packages from the final zip (`['*']` drops all). |
-| `bundleAwsSdk` | Bundles `@aws-sdk/*` packages when your project has them installed (default), always (`true`), or never (`false`, which uses Lambda's built-in copy). |
+| `bundleAwsSdk` | Bundles the AWS SDK when your project has it installed (default), always (`true`), or never (`false`, which uses Lambda's built-in copy). |
 | `minify` / `minifyIdentifiers` | Minifies whitespace/syntax (`true` by default) while keeping function names readable. `minifyIdentifiers: true` renames identifiers every build and breaks Console error grouping across deploys. |
 
 ### Source maps
@@ -238,7 +238,17 @@ Stacktape automatically detects native packages and installs them for Lambda's p
 
 ### Which AWS SDK version does my function run?
 
-The version in your `node_modules`. `js-bundle` bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages your project has installed, because a bundled SDK starts faster than Lambda's built-in copy. If a package isn't installed, your function uses Lambda's built-in SDK v3 (Node.js 18+), which can lag behind npm. Set `bundleAwsSdk: false` to always use the built-in copy.
+The version in your `node_modules`. `js-bundle` bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages your project has installed, because a bundled SDK starts faster than Lambda's built-in copy.
+
+Your function uses Lambda's built-in SDK v3 (Node.js 18+), which can lag behind npm, for all of these packages when:
+
+- it imports one that isn't installed in your project. Functions that share a build make this choice together.
+- you list one in `dependenciesToExcludeFromBundle` or `excludeDependencies`.
+- you set `bundleAwsSdk: false`.
+
+### Why does my own OpenTelemetry setup no longer record AWS calls?
+
+`@opentelemetry/instrumentation-aws-sdk` can only record an SDK that is loaded from `node_modules`, not one inside the bundle. Set `bundleAwsSdk: false` on that function. Stacktape's own [tracing](/observability/tracing) records AWS calls either way.
 
 ### How do I debug a function packaged with `js-bundle`?
 

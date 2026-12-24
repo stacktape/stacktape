@@ -146,35 +146,62 @@ const getNodeMajorVersion = (nodeTarget: number | string | undefined): number | 
   return major ? Number(major) : undefined;
 };
 
+const isAwsSdkPackage = (moduleName: string) =>
+  RUNTIME_PROVIDED_AWS_SDK_FAMILIES.some((family) => moduleName.startsWith(family));
+
+/** What one build does with the AWS SDK (`createAwsSdkRule`). */
+export type AwsSdkRule = {
+  /** Whether the build leaves this module to the Lambda runtime. */
+  isRuntimeProvided: (options: { moduleName: string; isInstalled: () => boolean }) => boolean;
+  /**
+   * Whether the build bundled some SDK packages and left others to the runtime. Such a function has two copies of the
+   * SDK, and a runtime helper such as `lib-storage` fails with a bundled client: build again with `bundleAwsSdk: false`.
+   */
+  isSplit: () => boolean;
+};
+
 /**
- * Whether the build leaves this module to the Lambda runtime.
+ * Decides whether a Lambda bundles the AWS SDK or uses the runtime's copy.
  *
- * An SDK package the project has installed is bundled, like any other dependency: the runtime's copy is loaded from many
+ * SDK packages the project has installed are bundled, like any other dependency: the runtime's copy is loaded from many
  * small files with all of their unused code, and bundling it shortened cold starts by 7-18 % on AWS. The runtime's
- * copy serves code whose project never installed the package. `bundleAwsSdk` overrides the choice: `false` always
- * leaves the SDK to the runtime, and `true` never does.
+ * copy serves code whose project never installed the package. The two copies never meet in one function: when one
+ * package has to come from the runtime, all of them do. `bundleAwsSdk` overrides the choice: `false` always leaves the
+ * SDK to the runtime, and `true` never does. A project that keeps an SDK package, or every package, out of its bundle
+ * expects the runtime's copy too.
  *
- * Container workloads get no such runtime, so this answers `false` for them however new their Node version is.
+ * Container workloads get no such runtime, so they always bundle the SDK, however new their Node version is.
  */
-export const isRuntimeProvidedLambdaModule = ({
+export const createAwsSdkRule = ({
   bundleAwsSdk,
-  isInstalled,
+  packagesOutsideBundle,
   isLambda,
-  moduleName,
   nodeTarget
 }: {
   bundleAwsSdk?: boolean | undefined;
-  /** Whether the importing file can load the module from the project's `node_modules`. */
-  isInstalled: () => boolean;
+  /** The names in `dependenciesToExcludeFromBundle` and `excludeDependencies`. */
+  packagesOutsideBundle: string[];
   isLambda: boolean | undefined;
-  moduleName: string;
   nodeTarget: number | string | undefined;
-}): boolean => {
-  if (!isLambda || bundleAwsSdk) return false;
+}): AwsSdkRule => {
   const major = getNodeMajorVersion(nodeTarget);
-  if (major === undefined || !NODE_LAMBDA_RUNTIMES_PROVIDING_SDK_V3.has(major)) return false;
-  if (!RUNTIME_PROVIDED_AWS_SDK_FAMILIES.some((family) => moduleName.startsWith(family))) return false;
-  return bundleAwsSdk === false || !isInstalled();
+  const runtimeHasSdk = isLambda && major !== undefined && NODE_LAMBDA_RUNTIMES_PROVIDING_SDK_V3.has(major);
+  if (!runtimeHasSdk || bundleAwsSdk) return { isRuntimeProvided: () => false, isSplit: () => false };
+
+  const leaveToRuntime =
+    bundleAwsSdk === false || packagesOutsideBundle.some((name) => name === '*' || isAwsSdkPackage(name));
+  let isAnyBundled = false;
+  let isAnyLeftToRuntime = false;
+  return {
+    isRuntimeProvided: ({ moduleName, isInstalled }) => {
+      if (!isAwsSdkPackage(moduleName)) return false;
+      const isBundled = !leaveToRuntime && isInstalled();
+      isAnyBundled ||= isBundled;
+      isAnyLeftToRuntime ||= !isBundled;
+      return !isBundled;
+    },
+    isSplit: () => isAnyBundled && isAnyLeftToRuntime
+  };
 };
 
 /**
@@ -280,25 +307,20 @@ export type PreResolutionVerdict =
 
 export const classifyBeforeResolution = ({
   aliases,
-  bundleAwsSdk,
+  awsSdkRule,
   isInstalled,
-  isLambda,
   moduleName,
-  nodeTarget,
   specifier
 }: {
   aliases: Record<string, string>;
-  bundleAwsSdk?: boolean | undefined;
+  awsSdkRule: AwsSdkRule;
+  /** Whether the importing file can load the module from the project's `node_modules`. */
   isInstalled: () => boolean;
-  isLambda: boolean | undefined;
   moduleName: string;
-  nodeTarget: number | string | undefined;
   specifier: string;
 }): PreResolutionVerdict => {
   if (isNodeBuiltinImport(specifier)) return { outcome: 'builtin' };
-  if (isRuntimeProvidedLambdaModule({ bundleAwsSdk, isInstalled, isLambda, moduleName, nodeTarget })) {
-    return { outcome: 'runtime-provided' };
-  }
+  if (awsSdkRule.isRuntimeProvided({ moduleName, isInstalled })) return { outcome: 'runtime-provided' };
   if (determineIfAlias({ moduleName, aliases })) return { outcome: 'alias' };
   return { outcome: 'continue' };
 };

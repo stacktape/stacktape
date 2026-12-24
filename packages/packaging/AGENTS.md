@@ -38,8 +38,9 @@ and say why.
 `es/minify` decides what "minify" means for both builds: whitespace and syntax, identifiers only when the user asks. The
 Console's issue detector groups runtime errors by message and function name, and mangled names change every build. The
 AWS SDK rule in `es/import-classification` bundles an installed `@aws-sdk/client-*` or `@aws-sdk/lib-*` package, which
-starts faster than the runtime's copy, and leaves one the project never installed to the Lambda runtime. The e2e
-script's runtime probe is the evidence for that list. `bundleAwsSdk` overrides the choice either way.
+starts faster than the runtime's copy. When a build imports one the project never installed, or the user keeps one out
+of the bundle, it leaves all of them to the Lambda runtime: a bundled client does not work with the runtime's `lib-*`
+helpers. The e2e script's runtime probe is the evidence for that list. `bundleAwsSdk` overrides the choice either way.
 
 ## Packages the bundle leaves out
 

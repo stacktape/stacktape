@@ -31,6 +31,7 @@ import { normalizeBundleIdentity, readEmittedJavaScript, resolveBunOutputPath } 
 import {
   classifyBeforeResolution,
   classifyResolvedModule,
+  createAwsSdkRule,
   getClassifiedSpecifier,
   getModuleName as getModuleNameFromPath,
   isNodeBuiltinImport
@@ -151,7 +152,7 @@ export const buildEsCode = async ({
   allowFailedImports?: boolean | undefined;
   /** Shorten local identifiers too; `es/minify` explains why this is off unless asked. */
   minifyIdentifiers?: boolean | undefined;
-  /** Overrides whether a Lambda bundles the AWS SDK (`isRuntimeProvidedLambdaModule`). */
+  /** Overrides whether a Lambda bundles the AWS SDK (`createAwsSdkRule`). */
   bundleAwsSdk?: boolean | undefined;
   nodeTarget?: string | undefined;
   /** Bun.build's target: `bun` when the image runs on Bun, otherwise `node` (Deno consumes the Node output). */
@@ -245,7 +246,13 @@ export const buildEsCode = async ({
     return undefined;
   };
 
-  const runBuild = async () => {
+  const runBuild = async (sdkChoice = bundleAwsSdk) => {
+    const awsSdkRule = createAwsSdkRule({
+      bundleAwsSdk: sdkChoice,
+      packagesOutsideBundle: [...dependenciesToExcludeFromBundle, ...(excludeDependencies ?? [])],
+      isLambda,
+      nodeTarget
+    });
     const externalDependencies: ResolvedPackageDependency[] = [];
     const externalModules: { name: string; note: string }[] = [];
     const allModules: string[] = [];
@@ -276,11 +283,9 @@ export const buildEsCode = async ({
 
             const preResolution = classifyBeforeResolution({
               aliases,
-              bundleAwsSdk,
+              awsSdkRule,
               isInstalled: () => findModulePath(moduleName, args.importer) !== null,
-              isLambda,
               moduleName,
-              nodeTarget,
               specifier
             });
             if (preResolution.outcome === 'builtin') {
@@ -562,6 +567,8 @@ export const buildEsCode = async ({
         hint: 'Check that the entrypoint file exists and is valid TypeScript/JavaScript.'
       });
     }
+
+    if (awsSdkRule.isSplit()) return runBuild(false);
 
     if (!buildResult.success) {
       const errors = formatBuildLogs(buildResult.logs, { cwd });

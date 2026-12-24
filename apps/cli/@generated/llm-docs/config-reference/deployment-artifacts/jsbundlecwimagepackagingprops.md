@@ -67,10 +67,11 @@ Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtim
 
 By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages installed in your
 `node_modules`. It starts faster than with the runtime's copy and runs the SDK version you develop and test with.
-A package your project doesn't have installed comes from the runtime, because the Node.js 18+ Lambda runtimes ship
-the AWS SDK v3.
+If the function imports one of these packages that your project doesn't have installed, or you exclude one from
+the bundle, all of them come from the runtime, because the Node.js 18+ Lambda runtimes ship the AWS SDK v3.
 
-`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you.
+`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you. Set
+this if you add your own OpenTelemetry instrumentation for AWS calls, which cannot record a bundled SDK.
 `true`: always bundle the SDK. Packaging fails if a package isn't installed.
 
 Container workloads have no runtime-provided SDK and always bundle it.

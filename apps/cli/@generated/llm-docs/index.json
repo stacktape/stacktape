@@ -18105,6 +18105,7 @@
         "page:/packaging/function/js-bundle#what-is-the-maximum-lambda-deployment-package-size",
         "page:/packaging/function/js-bundle#how-do-i-handle-native-binary-dependencies-like-sharp-or-prisma",
         "page:/packaging/function/js-bundle#which-aws-sdk-version-does-my-function-run",
+        "page:/packaging/function/js-bundle#why-does-my-own-opentelemetry-setup-no-longer-record-aws-calls",
         "page:/packaging/function/js-bundle#how-do-i-debug-a-function-packaged-with-js-bundle"
       ]
     },

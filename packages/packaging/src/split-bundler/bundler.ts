@@ -53,9 +53,11 @@ import {
 import {
   classifyBeforeResolution,
   classifyResolvedModule,
+  createAwsSdkRule,
   getClassifiedSpecifier,
   getModuleName,
-  isNodeBuiltinImport
+  isNodeBuiltinImport,
+  type AwsSdkRule
 } from '../es/import-classification';
 import { getBunMinifyConfig } from '../es/minify';
 import { editJavaScript, getSourceMappingUrlEdit, writeJavaScript } from '../es/source-map-edits';
@@ -240,9 +242,7 @@ type AnalyzePluginOptions = {
   monorepoRoot: string | null;
   excludeDependencies: string[];
   dependenciesToExcludeFromBundle: string[];
-  bundleAwsSdk: boolean | undefined;
-  isLambda: boolean | undefined;
-  nodeTarget: number | string | undefined;
+  awsSdkRule: AwsSdkRule;
   shouldIgnoreAllDeps: boolean;
   aliases: Record<string, string>;
   tracker: DependencyTracker;
@@ -270,7 +270,10 @@ const executeBunBuild = async ({
   packageAnalysisCache,
   createPackagingError,
   chunkNaming
-}: Omit<AnalyzePluginOptions, 'tracker'> & {
+}: Omit<AnalyzePluginOptions, 'tracker' | 'awsSdkRule'> & {
+  bundleAwsSdk: boolean | undefined;
+  isLambda: boolean | undefined;
+  nodeTarget: number | string | undefined;
   entrypoints: BuildSplitBundleOptions['entrypoints'];
   sharedOutdir: string;
   tsConfigPath?: string | undefined;
@@ -298,20 +301,27 @@ const executeBunBuild = async ({
   const buildRoot = monorepoRoot || cwd;
   const entryPaths = entrypoints.map((ep) => ep.entryfilePath);
   const anchorEntry = getOwnCodeAnchorEntry(buildRoot);
-  const tracker = createDependencyTracker();
-  const analyzeImport = createImportAnalyzer({
-    cwd,
-    monorepoRoot,
-    excludeDependencies,
-    dependenciesToExcludeFromBundle,
-    bundleAwsSdk,
-    isLambda,
-    nodeTarget,
-    shouldIgnoreAllDeps,
-    aliases,
-    tracker,
-    packageAnalysisCache
-  });
+  const createAnalysis = (sdkChoice: boolean | undefined) => {
+    const tracker = createDependencyTracker();
+    const awsSdkRule = createAwsSdkRule({
+      bundleAwsSdk: sdkChoice,
+      packagesOutsideBundle: [...dependenciesToExcludeFromBundle, ...excludeDependencies],
+      isLambda,
+      nodeTarget
+    });
+    const analyzeImport = createImportAnalyzer({
+      cwd,
+      monorepoRoot,
+      excludeDependencies,
+      dependenciesToExcludeFromBundle,
+      awsSdkRule,
+      shouldIgnoreAllDeps,
+      aliases,
+      tracker,
+      packageAnalysisCache
+    });
+    return { tracker, awsSdkRule, analyzeImport };
+  };
   const runBunBuild = async ({
     outdir,
     analyzePlugin,
@@ -360,11 +370,18 @@ const executeBunBuild = async ({
     return { result, metafile: result.success ? (result.metafile as BuildMetafile) : undefined, outdir };
   };
 
+  let analysis = createAnalysis(bundleAwsSdk);
   let build: Awaited<ReturnType<typeof runBunBuild>>;
   const bunBuildStartedAt = performance.now();
   try {
     // Keep the first build unless separating application code from installed packages needs another pass.
-    build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analyzeImport) });
+    build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analysis.analyzeImport) });
+    if (analysis.awsSdkRule.isSplit()) {
+      // The functions share chunks, so they also share the choice.
+      analysis = createAnalysis(false);
+      build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analysis.analyzeImport) });
+    }
+    const { tracker, awsSdkRule, analyzeImport } = analysis;
     const plan = entrypoints.length > 1 ? build.metafile : undefined;
     if (plan) {
       const anchor = await createOwnCodeAnchorSource({
@@ -390,6 +407,7 @@ const executeBunBuild = async ({
         // Reject unsafe execution order or additional package code that tree shaking would have removed.
         if (
           candidate &&
+          !awsSdkRule.isSplit() &&
           !hasMixedChunk(candidate) &&
           getPackageBytes(candidate) <= getPackageBytes(plan) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024
         ) {
@@ -466,7 +484,7 @@ const executeBunBuild = async ({
     buildResult: { outputs },
     outdir,
     files,
-    tracker,
+    tracker: analysis.tracker,
     metafile,
     bunBuildStartedAt,
     bunBuildFinishedAt
@@ -491,9 +509,7 @@ const createImportAnalyzer = ({
   monorepoRoot,
   excludeDependencies,
   dependenciesToExcludeFromBundle,
-  bundleAwsSdk,
-  isLambda,
-  nodeTarget,
+  awsSdkRule,
   shouldIgnoreAllDeps,
   aliases,
   tracker,
@@ -517,11 +533,9 @@ const createImportAnalyzer = ({
 
     const preResolution = classifyBeforeResolution({
       aliases,
-      bundleAwsSdk,
+      awsSdkRule,
       isInstalled: () => moduleResolver.findModulePath(moduleName, args.importer) !== null,
-      isLambda,
       moduleName,
-      nodeTarget,
       specifier
     });
     if (preResolution.outcome === 'runtime-provided') return leaveOut(specifier);
