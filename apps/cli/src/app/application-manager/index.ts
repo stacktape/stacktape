@@ -73,6 +73,17 @@ class ApplicationManager {
   private interruptedAtMs = 0;
   private endsAtOnce = false;
   private interruptionEnding?: () => { finished: boolean };
+  /**
+   * How long the cleanup of an interrupted command may go on once the command itself has ended. Undoing a first deploy
+   * takes 4 to 6 seconds.
+   */
+  cleanUpAfterCommandMs = 30_000;
+  private lastWords: string[] = [];
+  private hasCommandEnded = false;
+  private resolveCommandEnd = () => {};
+  private commandEnd = new Promise<void>((resolve) => {
+    this.resolveCommandEnd = resolve;
+  });
 
   init = async () => {
     if (!this.isInitialized) {
@@ -93,6 +104,17 @@ class ApplicationManager {
    */
   setInterruptionEnding = (ending: () => { finished: boolean }) => {
     this.interruptionEnding = ending;
+  };
+
+  /** Printed to stderr when an interrupted command ends, after its cleanup and once the terminal is restored. */
+  addLastWords = (message: string) => {
+    this.lastWords.push(message);
+  };
+
+  /** Call it once the command has finished or failed. From then on, only the cleanup keeps the process running. */
+  markCommandEnded = () => {
+    this.hasCommandEnded = true;
+    this.resolveCommandEnd();
   };
 
   registerCleanUpHook = (hook: CleanupHookFunction) => {
@@ -209,7 +231,12 @@ class ApplicationManager {
   handleSignal = async (signal: ExitSignal) => {
     const isSecond = this.isInterrupted && performance.now() - this.interruptedAtMs > SAME_CTRL_C_MS;
     // A closed terminal sends SIGHUP by itself, so it does not mean that somebody wants to skip the cleanup.
-    if (isSecond && signal !== 'SIGHUP') return this.endAtOnce(signal);
+    if (isSecond && signal !== 'SIGHUP') {
+      return this.endAtOnce(
+        signal,
+        `Received ${signal} again. Exiting before the cleanup finished, so something may be left behind.`
+      );
+    }
     return this.handleExitSignal(signal);
   };
 
@@ -227,7 +254,7 @@ class ApplicationManager {
     await this.interruptionHandled;
   };
 
-  private endAtOnce = async (signal: ExitSignal) => {
+  private endAtOnce = async (signal: ExitSignal, reason: string) => {
     if (this.endsAtOnce) return;
     this.endsAtOnce = true;
     process.exitCode = SIGNAL_EXIT_CODES[signal];
@@ -237,42 +264,34 @@ class ApplicationManager {
       if (tuiManager.devTuiActive) process.stdout.write('\x1B[?1049l');
     }
     tuiManager.forceRestoreTerminal();
-    tuiManager.warn(`Received ${signal} again. Exiting before the cleanup finished, so something may be left behind.`);
+    tuiManager.warn(reason);
     this.stopRequested = false;
     tuiManager.emitJsonlResult(this.interruptionResult());
     if (globalStateManager.command !== 'dev') void stopChildProcesses({ waitMs: 0 });
+    this.writeLastWords();
     await Promise.race([drainOutput(), new Promise((resolve) => setTimeout(resolve, 500))]);
     process.exit(SIGNAL_EXIT_CODES[signal]);
+  };
+
+  private writeLastWords = () => {
+    for (const message of this.lastWords.splice(0)) process.stderr.write(`\n${message}\n`);
   };
 
   private endOutputAndChildProcesses = async () => {
     // `dev` stops its workloads in its cleanup, and `dev --agent` leaves its daemon running.
     const stopsChildProcesses = globalStateManager.command !== 'dev';
     if (stopsChildProcesses) await stopChildProcesses({ waitMs: CHILD_PROCESSES_STOP_MS });
+    this.writeLastWords();
     await drainOutput();
     // On Windows, `taskkill` ends the whole tree, this process included, so the exit code is 1. Finding only the child
-    // processes takes PowerShell, which needed more than 5 seconds on GitHub's machines.
-    if (stopsChildProcesses && process.platform === 'win32') {
+    // processes takes PowerShell, which needed more than 5 seconds on GitHub's machines. A command that has already
+    // ended keeps its own exit code instead.
+    if (stopsChildProcesses && process.platform === 'win32' && !this.hasCommandEnded) {
       await new Promise<void>((resolve) => kill(process.pid, () => resolve()));
     }
   };
 
-  private endInterruptedCommand = async (signal: ExitSignal) => {
-    const ending = this.interruptionEnding?.();
-    if (ending?.finished) this.stopRequested = true;
-    const stopped = this.stopRequested;
-    // An interrupted command did not finish, so it must not report shell success. Set first: any path that ends the
-    // process while cleanup still runs exits with it too.
-    const exitCode = stopped ? 0 : SIGNAL_EXIT_CODES[signal];
-    process.exitCode = exitCode;
-    const wasDevTuiActive = tuiManager.devTuiActive;
-    // Before the output stops: a reader of the stream sees the work in flight end before the interruption's result.
-    tuiManager.markInterrupted({ stopped });
-
-    if (!wasDevTuiActive) {
-      await tuiManager.stop();
-      if (!ending) tuiManager.info(stopped ? 'Stopping on request.' : `Received ${signal}. Exiting.`);
-    }
+  private cleanUpAfterInterruption = async ({ stopped }: { stopped: boolean }) => {
     if (globalStateManager.isInitialized) {
       // This exit ends the CLI's whole process tree below, a detached telemetry sender included, so the report is sent
       // from this process.
@@ -294,6 +313,42 @@ class ApplicationManager {
     // Run cleanup hooks. For dev command, the cleanup hook tears down the dev TUI
     // (exits alternate screen, restores cursor) and then prints cleanup progress.
     await this.cleanUp({ success: false, interrupted: true });
+  };
+
+  private endInterruptedCommand = async (signal: ExitSignal) => {
+    const ending = this.interruptionEnding?.();
+    if (ending?.finished) this.stopRequested = true;
+    const stopped = this.stopRequested;
+    // An interrupted command did not finish, so it must not report shell success. Set first: any path that ends the
+    // process while cleanup still runs exits with it too.
+    const exitCode = stopped ? 0 : SIGNAL_EXIT_CODES[signal];
+    process.exitCode = exitCode;
+    const wasDevTuiActive = tuiManager.devTuiActive;
+    // Before the output stops: a reader of the stream sees the work in flight end before the interruption's result.
+    tuiManager.markInterrupted({ stopped });
+
+    if (!wasDevTuiActive) {
+      await tuiManager.stop();
+      if (!ending) tuiManager.info(stopped ? 'Stopping on request.' : `Received ${signal}. Exiting.`);
+    }
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const cleanedUp = await Promise.race([
+      this.cleanUpAfterInterruption({ stopped }).then(() => true),
+      this.commandEnd.then(
+        () =>
+          new Promise<false>((resolve) => {
+            deadline = setTimeout(resolve, this.cleanUpAfterCommandMs, false);
+          })
+      )
+    ]);
+    clearTimeout(deadline);
+    if (!cleanedUp) {
+      const seconds = this.cleanUpAfterCommandMs / 1000;
+      return this.endAtOnce(
+        signal,
+        `The cleanup did not finish within ${seconds} seconds, so something may be left behind.`
+      );
+    }
 
     // Only restore terminal state if the dev TUI was NOT active. When the dev TUI
     // is active, devTuiManager.stop() (called from the cleanup hook) already

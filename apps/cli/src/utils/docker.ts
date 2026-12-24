@@ -1,3 +1,4 @@
+import { applicationManager } from '@application-services/application-manager';
 import type { StdTransformer } from '@utils/streams';
 import type { StacktapeArgs } from 'src/config/cli/types';
 import type { DockerBuildOutputArchitecture, ImageCache } from '@stacktape/packaging/runtime-contracts';
@@ -12,6 +13,8 @@ import { validateEnvVariableValue } from '@utils/validation';
 import { checkExecutableInPath } from './bin-executable';
 
 const STACKTAPE_BUILDER_NAME = 'stacktape-builder';
+/** Longer than any `docker stop` of the cleanup gives a container to end. */
+const CLEANUP_COMMAND_TIMEOUT_MS = 10_000;
 
 type DockerPortBinding = { HostIp?: string; HostPort?: string };
 
@@ -390,7 +393,9 @@ const describeDockerCommand = (commands: string[]) => {
 };
 
 export const execDocker = (commands: string[], args?: ExecDockerOptions) => {
-  const { cwd, skipHandleError, stdinInput, env, redactedValues, timeoutMs } = args || {};
+  const { cwd, skipHandleError, stdinInput, env, redactedValues } = args || {};
+  // After Ctrl+C only the cleanup runs. A Docker that does not answer must not hold it up.
+  const timeoutMs = args?.timeoutMs ?? (applicationManager.isInterrupted ? CLEANUP_COMMAND_TIMEOUT_MS : undefined);
   assertDockerIsInstalled();
   const promise = exec('docker', commands, {
     disableStdout: true,

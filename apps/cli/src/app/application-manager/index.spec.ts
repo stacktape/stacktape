@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type CliError, ExpectedError } from '@utils/errors';
@@ -42,7 +42,7 @@ test('an error without a message is reported by what else it carries, never as a
   expect(normalizeCliError(new Error('plain')).message).toBe('plain');
 });
 
-/** On Windows, `taskkill` ends the CLI together with its child processes. */
+/** On Windows, `taskkill` ends the CLI together with its child processes, unless the command has already ended. */
 const INTERRUPTED_EXIT_CODE = process.platform === 'win32' ? 1 : 130;
 
 describe('a command that is interrupted', () => {
@@ -50,7 +50,7 @@ describe('a command that is interrupted', () => {
   const source = (path: string) => JSON.stringify(join(cli, 'src', path));
 
   /** Runs `script` in a process of its own, whose cleanup takes `cleanUpMs`. `readAfterMs` delays reading its output. */
-  const runInterrupted = async (script: string, { cleanUpMs = 0, readAfterMs = 0 } = {}) => {
+  const runInterrupted = async (script: string, { cleanUpMs = 0, readAfterMs = 0, path = process.env.PATH } = {}) => {
     const home = mkdtempSync(join(tmpdir(), 'stp-interruption-'));
     const code = `
       import { applicationManager } from ${source('app/application-manager/index.ts')};
@@ -70,15 +70,19 @@ describe('a command that is interrupted', () => {
       [process.execPath, '--no-env-file', '--preload', join(cli, 'scripts/test-preload.ts'), '-e', code],
       {
         cwd: cli,
-        env: { PATH: process.env.PATH, HOME: home, SKIP_LOADING_ENV: '1', STP_DISABLE_TELEMETRY: '1' },
+        env: { PATH: path, HOME: home, SKIP_LOADING_ENV: '1', STP_DISABLE_TELEMETRY: '1' },
         stdout: 'pipe',
-        stderr: 'inherit'
+        stderr: 'pipe'
       }
     );
     try {
       if (readAfterMs) await Bun.sleep(readAfterMs);
-      const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-      return { output, exitCode, childStopped: existsSync(join(home, 'child-stopped')) };
+      const [output, errorOutput, exitCode] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited
+      ]);
+      return { output, errorOutput, exitCode, childStopped: existsSync(join(home, 'child-stopped')) };
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -97,8 +101,69 @@ describe('a command that is interrupted', () => {
     );
     expect(output).toContain('cleaned up');
     expect(output.match(/USER_INTERRUPTION/g)).toHaveLength(1);
-    expect(exitCode).toBe(INTERRUPTED_EXIT_CODE);
+    expect(exitCode).toBe(130);
   }, 30_000);
+
+  // CI may send a single signal before it kills the process.
+  test('ends after one signal when it has failed and its cleanup hangs', async () => {
+    const { output, exitCode } = await runInterrupted(
+      `
+      applicationManager.cleanUpAfterCommandMs = 300;
+      process.emit('SIGTERM');
+      await runCommand({ commands: [], args: {} }, new Error('a step failed'));
+      `,
+      { cleanUpMs: 60_000 }
+    );
+    expect(output).not.toContain('cleaned up');
+    expect(output).toContain('The cleanup did not finish within 0.3 seconds');
+    expect(output.match(/USER_INTERRUPTION/g)).toHaveLength(1);
+    expect(exitCode).toBe(143);
+  }, 30_000);
+
+  test('gives its cleanup all the time it needs while the command itself has not ended', async () => {
+    const { output } = await runInterrupted(
+      `
+      applicationManager.cleanUpAfterCommandMs = 100;
+      process.emit('SIGINT');
+      `,
+      { cleanUpMs: 800 }
+    );
+    expect(output).toContain('cleaned up');
+  }, 30_000);
+
+  test('says why another session ended it, also when its output is a pipe', async () => {
+    const { errorOutput } = await runInterrupted(`
+      const { endSessionForLostStage } = await import(${source('commands/dev/dev-network-session.ts')});
+      endSessionForLostStage({ stackName: 'shop-alice', label: 'Alice (alice-laptop)', agentPort: undefined });
+    `);
+    expect(errorOutput).toContain('Alice (alice-laptop) took over dev mode for shop-alice');
+    expect(errorOutput).toContain('--take-over');
+  }, 30_000);
+
+  test.skipIf(process.platform === 'win32')(
+    'does not wait for a Docker that does not answer during its cleanup',
+    async () => {
+      const bin = mkdtempSync(join(tmpdir(), 'stp-hanging-docker-'));
+      writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+      try {
+        const { output, exitCode } = await runInterrupted(
+          `
+          const { inspectDockerContainer } = await import(${source('utils/docker.ts')});
+          applicationManager.registerCleanUpHook(async () => {
+            await inspectDockerContainer('api').catch((error) => console.log('inspection ended:', error.message));
+          });
+          process.emit('SIGINT');
+          `,
+          { path: `${bin}:${process.env.PATH}` }
+        );
+        expect(output).toContain('inspection ended:');
+        expect(exitCode).toBe(130);
+      } finally {
+        rmSync(bin, { recursive: true, force: true });
+      }
+    },
+    30_000
+  );
 
   test('waits for the same cleanup when another step of it handles the interruption too', async () => {
     const { output, exitCode } = await runInterrupted(
