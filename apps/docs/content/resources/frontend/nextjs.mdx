@@ -345,6 +345,7 @@ export default defineConfig(() => {
 
 - **Origin lock**: CloudFront sends a stack-generated secret header that both the server and image Lambdas verify; direct hits to their function URLs return `403`.
 - **Security headers and TLS**: set `cdn.securityHeaders: true` for the AWS managed `SecurityHeadersPolicy` (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) or `cdn.responseHeadersPolicyId` for a custom policy. Custom domains enforce TLS 1.2+ (`TLSv1.2_2021`).
+- **Trailing slashes on API routes**: up to Next.js 16.4, routes under `/api/` answer with and without a slash at the end of the URL, so middleware that compares exact paths must check both `/api/admin` and `/api/admin/`. From Next.js 16.5, and always below a `basePath`, the other form redirects with a 308, as in `next start`: give webhook senders the exact URL, because many don't follow redirects.
 - **Concurrency**: set `serverLambda.reservedConcurrency` on regional SSR to cap concurrent executions.
 
 ## Connecting resources
