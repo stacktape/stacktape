@@ -46,6 +46,40 @@ export type EsImageRuntimeTools = {
 
 const NO_RUNTIME_TOOLS: EsImageRuntimeTools = { tini: false, curl: false };
 
+/**
+ * How the bundle's files reach the image. Paths are directories or files of the build context; `.` is all of it. Every
+ * entry becomes a layer, and a layer is built, compressed and pushed again when it or one before it changes.
+ */
+export type EsImageFiles = {
+  /** What the dependency install reads. Copied beside the install; the image gets it from there with what it wrote. */
+  install?: string | undefined;
+  /** Copied into `/app` in this order, after the installed dependencies: what changes least comes first. */
+  app: string[];
+  /** The manifest the install wrote replaces the bundle's, for a bundle copied whole after its install. */
+  installedManifest?: boolean | undefined;
+};
+
+/** The bundle installs its dependencies beside all of its files, or, without any, is copied as one layer. */
+const wholeBundle = (hasDependencies: boolean): EsImageFiles =>
+  hasDependencies ? { install: '.', app: [] } : { app: ['.'] };
+
+const copyInto = (source: string, directory: string) => `COPY ${source} ${directory}/`;
+
+const copyInstallInputs = ({ install }: EsImageFiles) => (install ? `${copyInto(install, '/install-dir')}\n` : '');
+
+/**
+ * The end of every image: the application's files, installed dependencies first. `WORKDIR` comes before the copies: after
+ * them it would add an empty layer that is built and pushed again with every change of the source.
+ */
+const applicationFiles = ({ files, hasDependencies }: { files: EsImageFiles; hasDependencies: boolean }) =>
+  [
+    'WORKDIR /app',
+    'ENV NODE_ENV production',
+    ...(hasDependencies ? ['COPY --from=deps /install-dir/ /app'] : []),
+    ...files.app.map((source) => copyInto(source, '/app')),
+    ...(files.installedManifest ? ['COPY --from=deps /install-dir/package.json /app/package.json'] : [])
+  ].join('\n');
+
 const alpineRuntimeTools = ({ tini, curl, openssl }: EsImageRuntimeTools) => {
   const packages = [tini && 'tini', curl && 'curl', openssl && 'openssl'].filter(Boolean);
   return packages.length
@@ -71,6 +105,7 @@ const buildNonNodeEsDockerfile = ({
   customDockerBuildCommands,
   entry,
   devMode,
+  files = wholeBundle(dependencies.length > 0),
   runtimeTools = NO_RUNTIME_TOOLS
 }: {
   runtime: Exclude<JsBundleImageRuntime, 'node'>;
@@ -78,10 +113,14 @@ const buildNonNodeEsDockerfile = ({
   customDockerBuildCommands?: string[] | undefined;
   entry: string;
   devMode: boolean;
+  files?: EsImageFiles | undefined;
   runtimeTools?: EsImageRuntimeTools | undefined;
 }) => {
   const images = JS_RUNTIME_IMAGES[runtime];
-  const installDepsCommand = getInstallDependenciesCommand({ dependencies, packageManager: runtime });
+  const installDepsCommand = getInstallDependenciesCommand({
+    dependencies,
+    packageManager: runtime
+  });
   const installRuntimeTools = debianRuntimeTools({ ...runtimeTools, openssl: false });
   const customCommands = (customDockerBuildCommands || []).map((command) => `RUN ${command}`).join('\n');
   if (devMode) {
@@ -103,18 +142,14 @@ ${installRuntimeTools}
 
 ${customCommands}
 
-COPY . /app
-WORKDIR /app
-
-ENV NODE_ENV production
+${applicationFiles({ files, hasDependencies: false })}
 
 ${jsRuntimeCommand(runtime, entry)}`;
   }
   return `FROM ${images.build} AS deps
 
 WORKDIR /install-dir
-COPY . /install-dir
-${installDepsCommand}
+${copyInstallInputs(files)}${installDepsCommand}
 
 FROM ${images.run}
 
@@ -122,10 +157,7 @@ ${installRuntimeTools}
 
 ${customCommands}
 
-COPY --from=deps /install-dir/ /app
-WORKDIR /app
-
-ENV NODE_ENV production
+${applicationFiles({ files, hasDependencies: true })}
 
 ${jsRuntimeCommand(runtime, entry)}`;
 };
@@ -153,7 +185,12 @@ export const buildEsDevDockerfile = ({
   runtime?: JsBundleImageRuntime | undefined;
 }) => {
   if (runtime !== 'node') {
-    return buildNonNodeEsDockerfile({ runtime, dependencies, entry: 'dist/index.js', devMode: true });
+    return buildNonNodeEsDockerfile({
+      runtime,
+      dependencies,
+      entry: 'dist/index.js',
+      devMode: true
+    });
   }
   const installDepsCommand = getInstallDependenciesCommand({
     dependencies,
@@ -214,7 +251,7 @@ export const buildEsDockerfile = ({
   requiresGlibcBinaries,
   customDockerBuildCommands,
   nodeVersion,
-  installBeforeSource,
+  files = wholeBundle(dependencies.length > 0),
   runtime = 'node',
   runtimeTools = NO_RUNTIME_TOOLS
 }: {
@@ -227,13 +264,8 @@ export const buildEsDockerfile = ({
   runtime?: JsBundleImageRuntime | undefined;
   /** Tools the runtime stage installs; see `EsImageRuntimeTools`. */
   runtimeTools?: EsImageRuntimeTools | undefined;
-  /**
-   * npm, pnpm and Bun only: install the dependencies without the bundle's source, so a source-only change reuses the
-   * install. When the bundle has its generated `package.json` (`manifest`), the install starts from it as it would
-   * beside the whole bundle, and the image keeps the manifest the package manager wrote. Set it only when the bundle
-   * holds nothing else the install reads.
-   */
-  installBeforeSource?: { manifest: boolean } | undefined;
+  /** How the bundle's files reach the image; the install runs beside all of them when not given. */
+  files?: EsImageFiles | undefined;
 }) => {
   if (runtime !== 'node') {
     return buildNonNodeEsDockerfile({
@@ -242,6 +274,7 @@ export const buildEsDockerfile = ({
       customDockerBuildCommands,
       entry: 'index.js',
       devMode: false,
+      files,
       runtimeTools
     });
   }
@@ -250,17 +283,6 @@ export const buildEsDockerfile = ({
     packageManager
   });
   const installPackageManagerCommand = getInstallPackageManagerCommand(packageManager);
-  const independentInstall =
-    packageManager === 'npm' || packageManager === 'pnpm' || packageManager === 'bun' ? installBeforeSource : undefined;
-  const copyInstallInputs = !independentInstall
-    ? 'COPY . /install-dir\n'
-    : independentInstall.manifest
-      ? 'COPY package.json /install-dir/\n'
-      : '';
-  const copySourceAfterInstall = independentInstall
-    ? '\nCOPY . /app\nCOPY --from=deps /install-dir/package.json /app/package.json'
-    : '';
-
   if (!dependencies.length) {
     const baseImage = requiresGlibcBinaries
       ? `public.ecr.aws/docker/library/node:${nodeVersion}-bookworm-slim`
@@ -274,10 +296,7 @@ ${installRuntimeTools}
 
 ${(customDockerBuildCommands || []).map((command) => `RUN ${command}`).join('\n')}
 
-COPY . /app
-WORKDIR /app
-
-ENV NODE_ENV production
+${applicationFiles({ files, hasDependencies: false })}
 
 CMD ["node", "--max-old-space-size=16384", "index.js"]`;
   }
@@ -286,7 +305,7 @@ CMD ["node", "--max-old-space-size=16384", "index.js"]`;
     return `FROM public.ecr.aws/docker/library/node:${nodeVersion}-bookworm AS deps
 
 WORKDIR /install-dir
-${copyInstallInputs}
+${copyInstallInputs(files)}
 ${installPackageManagerCommand}${installDepsCommand}
 
 FROM public.ecr.aws/docker/library/node:${nodeVersion}-bookworm-slim
@@ -295,10 +314,7 @@ ${debianRuntimeTools({ ...runtimeTools, openssl: true })}
 
 ${(customDockerBuildCommands || []).map((command) => `RUN ${command}`).join('\n')}
 
-COPY --from=deps /install-dir/ /app${copySourceAfterInstall}
-WORKDIR /app
-
-ENV NODE_ENV production
+${applicationFiles({ files, hasDependencies: true })}
 
 CMD ["node", "--max-old-space-size=16384", "index.js"]`;
   }
@@ -327,7 +343,7 @@ RUN if [[ $(uname -m) == "aarch64" ]] ; \\
     : ''
 }
 WORKDIR /install-dir
-${copyInstallInputs}
+${copyInstallInputs(files)}
 ${installPackageManagerCommand}${installDepsCommand}
 
 # use minimal node package for security and size (slim version doesn't have npm or yarn)
@@ -337,10 +353,7 @@ ${alpineRuntimeTools(runtimeTools)}
 
 ${(customDockerBuildCommands || []).map((command) => `RUN ${command}`).join('\n')}
 
-COPY --from=deps /install-dir/ /app${copySourceAfterInstall}
-WORKDIR /app
-
-ENV NODE_ENV production
+${applicationFiles({ files, hasDependencies: true })}
 
 CMD ["node", "--max-old-space-size=16384", "index.js"]`;
 };

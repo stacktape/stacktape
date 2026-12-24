@@ -1427,14 +1427,13 @@ async function buildpackScenarios() {
         `Building a bundled Prisma ${prisma} js-bundle image on ${runtime} and running a SQLite query in it...`
       );
       const prismaRoot = prismaRoots.get(prisma)!;
-      const distFolderPath = join(artifactsRoot, `es-image-${label}`);
       const prismaImageTag = `stacktape-buildpack-smoke-js-bundle-${label}:${runId}`;
       const prismaImageOutput = await buildJsBundleImage({
         ...common,
         cwd: prismaRoot,
         name: prismaImageTag,
         entryfilePath: join(prismaRoot, 'src', 'index.ts'),
-        distFolderPath,
+        distFolderPath: join(artifactsRoot, `es-image-${label}`),
         nodeVersion: 24,
         outputModuleFormat: 'esm',
         runtime,
@@ -1451,7 +1450,8 @@ async function buildpackScenarios() {
       });
       await assertRunOutput({ dockerArgs: ['--init', prismaImageTag], expected: 'es-prisma-ok:1' });
       // The image carries the one engine its platform loads.
-      const engines = (await readdir(distFolderPath)).filter((file) => file.includes('query_engine'));
+      const { stdout: imageFiles } = await run('docker', ['run', '--rm', '--entrypoint', 'ls', prismaImageTag, '/app']);
+      const engines = imageFiles.split('\n').filter((file) => file.includes('query_engine'));
       const expectedEngine = `libquery_engine-${runtime === 'bun' ? 'debian' : 'linux-musl'}-openssl-3.0.x.so.node`;
       assert.deepEqual(engines, [expectedEngine], `${label} image engines`);
       record(`js-bundle-${label}-image`, prismaImageOutput);

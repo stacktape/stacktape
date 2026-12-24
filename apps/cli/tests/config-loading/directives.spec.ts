@@ -12,7 +12,8 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { ConfigResolver } from '@domain-services/config-manager/config-resolver';
-import { getConfigPath, killPythonBridge } from '@utils/file-loaders';
+import { getConfigPath } from '@utils/file-loaders';
+import { killPythonBridge } from '@utils/python-bridge';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { cp, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

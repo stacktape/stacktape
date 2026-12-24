@@ -15,7 +15,7 @@ import {
   type HandledErrorWithDetails,
   UnexpectedError
 } from '@utils/errors';
-import { killPythonBridge } from '@utils/file-loaders';
+import { killPythonBridge } from '@utils/python-bridge';
 import { reportErrorToPostHog, reportTelemetryEvent } from '@utils/telemetry';
 import { deleteTempFolder } from '@utils/temp-files';
 import { timeAsync } from '@utils/timings';

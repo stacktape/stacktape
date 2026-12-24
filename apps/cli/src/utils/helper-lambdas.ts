@@ -96,18 +96,14 @@ export const loadHelperLambdaDetailsFromDir = async ({
   }
 
   const res = {} as HelperLambdaDetails;
-  for (const { name, fileName, digest } of artifacts) {
-    const artifactPath = join(helperLambdasDir, fileName);
-    const stableArtifactPath = snapshotDir ? join(snapshotDir, fileName) : artifactPath;
-    if (snapshotDir) {
-      await fsExtra.copy(artifactPath, stableArtifactPath);
-    }
-    res[name] = {
-      digest,
-      artifactPath: stableArtifactPath,
-      handler: 'index.default'
-    };
-  }
+  await Promise.all(
+    artifacts.map(async ({ name, fileName, digest }) => {
+      const artifactPath = join(helperLambdasDir, fileName);
+      const stableArtifactPath = snapshotDir ? join(snapshotDir, fileName) : artifactPath;
+      res[name] = { digest, artifactPath: stableArtifactPath, handler: 'index.default' };
+      if (snapshotDir) await fsExtra.copy(artifactPath, stableArtifactPath);
+    })
+  );
 
   return res;
 };

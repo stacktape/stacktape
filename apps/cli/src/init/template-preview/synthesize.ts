@@ -127,7 +127,7 @@ export const synthesizeTemplatePreview = async (request: TemplatePreviewRequest)
     };
     await configManager.init({
       configRequired: true,
-      context: { ...getConfigManagerContext(stackContext), consoleConnected: request.consoleConnected }
+      context: { ...(await getConfigManagerContext(stackContext)), consoleConnected: request.consoleConnected }
     });
     // Secrets are read from AWS at deploy time. The preview shows the reference a deploy writes for one that does not
     // exist yet, the same placeholder `stacktape validate` checks the template with.

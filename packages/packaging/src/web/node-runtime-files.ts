@@ -1,5 +1,4 @@
 /* eslint-disable no-await-in-loop -- Package lookup follows dependency order and stays intentionally bounded. */
-import { nodeFileTrace } from '@vercel/nft';
 import { dirname, join, resolve } from 'node:path';
 import { pathExists } from 'fs-extra';
 import { realpath, stat } from 'node:fs/promises';
@@ -104,6 +103,7 @@ export const copyTracedNodeRuntimeFiles = async ({
     traceBasePath: absoluteTraceBasePath,
     requirePackageName: false
   });
+  const { nodeFileTrace } = await import('@vercel/nft');
   const trace = await nodeFileTrace([absoluteEntrypointPath], {
     base: absoluteTraceBasePath,
     processCwd: applicationManifestRoot,
