@@ -129,6 +129,14 @@ describe('reading project settings from TypeScript and JavaScript without runnin
       "import { defineConfig as cfg, defineConfig } from 'stacktape';\ncfg({ projectName: 'other' }, () => ({}));\nexport default defineConfig({ projectName: 'shop' }, () => {\n  return { resources: {} };\n});\n"
     ],
     [
+      'a second call under a name imported with quotes',
+      "import { defineConfig, \"defineConfig\" as alt } from 'stacktape';\nalt({ projectName: 'other' }, () => ({}));\nexport default defineConfig({ projectName: 'shop' }, () => {\n  return { resources: {} };\n});\n"
+    ],
+    [
+      'a second call under a name imported around a comment',
+      "import {\n  defineConfig,\n  defineConfig // }\n    as alt\n} from 'stacktape';\nalt({ projectName: 'other' }, () => ({}));\nexport default defineConfig({ projectName: 'shop' }, () => {\n  return { resources: {} };\n});\n"
+    ],
+    [
       'a second call after an import inside a template literal',
       "const example = `\nimport {\n`;\nstp.defineConfig({ projectName: 'other' }, () => ({}));\nexport default defineConfig({ projectName: 'shop' }, () => {\n  return { resources: {} };\n});\n"
     ],

@@ -65,6 +65,7 @@ const INSTALL_LOCK_DIR_SUFFIX = '.stacktape-install.lock';
 const LOCK_WAIT_TIMEOUT_MS = 120000;
 const STALE_LOCK_TIMEOUT_MS = 300000;
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60000;
+const MAX_REDIRECTS = 10;
 
 // ANSI color codes
 const colors = {
@@ -159,8 +160,11 @@ async function downloadFile(url, destPath, retries = 3) {
   for (let i = 0; i < retries; i++) {
     try {
       let response = await requestUrl(url);
-      while (response.statusCode === 301 || response.statusCode === 302) {
+      for (let redirects = 0; response.statusCode === 301 || response.statusCode === 302; redirects++) {
         response.resume();
+        if (redirects === MAX_REDIRECTS) {
+          throw new Error('The download from GitHub was redirected too many times. Run the command again.');
+        }
         response = await requestUrl(response.headers.location);
       }
       if (response.statusCode !== 200) {

@@ -1849,13 +1849,18 @@ export class ConfigManager {
 
   /**
    * Whether building the template alone may read the project's installed packages. It installs as for a deployment unless
-   * everything left to do is known to use the configuration only: a synthetic test's script is bundled into the template,
-   * and AWS CDK constructs, transforms and custom directives are project code that can read anything.
+   * everything left to do is known to use the configuration only. A synthetic test's script and an AppSync schema go into
+   * the template, a `buildpack` function's handler is named after its source files (`getLambdaHandler`), and a TanStack
+   * app's asset directory depends on its config file. AWS CDK constructs, transforms and custom directives are project
+   * code that can read anything.
    */
   get synthesisNodeDependenciesRequired(): boolean {
     const usesOnlyTheConfiguration =
       this.syntheticTests.length === 0 &&
       this.awsCdkConstructs.length === 0 &&
+      this.appsyncApis.length === 0 &&
+      this.tanstackWebs.length === 0 &&
+      !this.allUserCodeLambdas.some(({ packaging }) => packaging.type === 'buildpack') &&
       Object.keys(this.transforms).length === 0 &&
       this.finalTransform === null &&
       !this.rawConfig?.directives?.length &&

@@ -369,6 +369,64 @@ export const readGreeting = () => readFileSync('node_modules/greeting/index.js',
   });
 }
 
+// The template depends on files that validation has already found in the installed, older package.
+for (const { name, current, stale, resource } of [
+  {
+    name: 'an AppSync schema',
+    current: { text: 'currentField', files: { 'schema.graphql': 'type Query { currentField: String }' } },
+    stale: { text: 'staleField', files: { 'schema.graphql': 'type Query { staleField: String }' } },
+    resource: `type: appsync-api
+    properties:
+      schemaFilePath: ./node_modules/greeting/schema.graphql
+      authentication:
+        type: aws-iam`
+  },
+  {
+    name: 'the handler of a Java function',
+    current: { text: 'current.Handler', files: { 'Handler.java': 'package current;\npublic class Handler {}\n' } },
+    stale: { text: 'stale.Handler', files: { 'Handler.java': 'package stale;\npublic class Handler {}\n' } },
+    resource: `type: function
+    properties:
+      packaging:
+        type: buildpack
+        properties:
+          entryfilePath: ./node_modules/greeting/Handler.java`
+  },
+  {
+    name: 'the asset directory of a TanStack app',
+    current: { text: '"assets/*', files: {} },
+    stale: { text: '"_build/*', files: { 'app.config.ts': 'export default {};' } },
+    resource: `type: tanstack-web
+    properties:
+      appDirectory: ./node_modules/greeting`
+  }
+]) {
+  test(`synth updates the dependencies before it reads ${name} from them`, async () => {
+    const inDirectory = (directory: string, files: Record<string, string>) =>
+      Object.fromEntries(Object.entries(files).map(([file, contents]) => [`${directory}/${file}`, contents]));
+    const { template } = await synthesize({
+      files: {
+        'stacktape.yml': `scripts:
+  check:
+    type: local-script
+    properties:
+      executeCommand: 'true'
+resources:
+  subject:
+    ${resource}
+`,
+        ...inDirectory('greeting', current.files),
+        ...inDirectory('node_modules/greeting', {
+          'package.json': '{ "name": "greeting", "version": "0.0.1" }',
+          ...stale.files
+        })
+      }
+    });
+    expect(JSON.stringify(template)).toContain(current.text);
+    expect(JSON.stringify(template)).not.toContain(stale.text);
+  });
+}
+
 test('synth installs nothing for late directives that only read the configuration', async () => {
   const { installedDependencies } = await synthesize({
     files: { 'stacktape.yml': yamlConfig({ greeting: "$ResourceParam('files', 'arn')" }) }

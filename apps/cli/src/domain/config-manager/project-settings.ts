@@ -300,8 +300,9 @@ export const readPlainSettings = (source: string): ProjectSettings | undefined =
     if (depth === 0) return undefined;
   }
   if (depth !== 1) return undefined;
-  // The import and this call only, under the function's own name, and no other default export.
-  if (/\bdefineConfig\s+as\s/.test(source)) return undefined;
+  // The import and this call only, and no other default export. An import with `as` can rename the function, also with a
+  // quoted name or a comment in between, so any `as` before the call goes to the parser.
+  if (/\bas\b/.test(source.slice(0, call.index))) return undefined;
   if (/defineConfig/.test(before.replace(/^import\s*\{[^}]*\}/gm, '') + functionBody)) return undefined;
   if (source.match(/\bexport\s+default\b|\bas\s+default\b|\bmodule\.exports\b/g)?.length !== 1) return undefined;
   const settings: Partial<Record<ProjectSettingName, string>> = {};

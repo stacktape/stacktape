@@ -183,7 +183,8 @@ def download(url: str, destination: Path) -> str:
             if total > 0 and downloaded != total:
                 raise OSError(f"{downloaded} of {total} bytes arrived")
             return digest.hexdigest()
-        except (OSError, http.client.HTTPException) as error:  # URLError and HTTPError are OSErrors.
+        # URLError and HTTPError are OSErrors. A Content-Length that isn't a number is a ValueError.
+        except (OSError, http.client.HTTPException, ValueError) as error:
             last_error = error
             if attempt < DOWNLOAD_ATTEMPTS:
                 info(f"Retrying download ({attempt + 1}/{DOWNLOAD_ATTEMPTS})...")
