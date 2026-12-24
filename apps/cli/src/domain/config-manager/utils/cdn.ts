@@ -35,6 +35,15 @@ export const cdnNeedsOriginRequestLambda = (resource: StpCdnCompatibleResource):
   );
 };
 
+/** The headers Next.js varies its responses by. They reach the cache key only when another option needs its own policy. */
+export const NEXTJS_SERVER_CACHE_KEY_HEADERS = [
+  'next-url',
+  'rsc',
+  'next-router-prefetch',
+  'next-router-state-tree',
+  'accept'
+];
+
 type CdnSelectorKind = 'cacheKeyParameters' | 'forwardingOptions';
 type CdnSelectorProperty = 'cookies' | 'headers' | 'queryString';
 

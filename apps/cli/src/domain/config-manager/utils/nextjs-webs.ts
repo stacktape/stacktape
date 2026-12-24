@@ -16,6 +16,7 @@ import { fsPaths } from 'src/config/runtime-paths';
 import { dirExists, isFileAccessible } from '@utils/fs-utils';
 import { configErrors } from '../errors';
 import { getNestedResourceIdentity, type DefaultedResource } from '../normalized-resource';
+import { NEXTJS_SERVER_CACHE_KEY_HEADERS } from './cdn';
 import { applySsrWebPathCachingOverrides } from './ssr-webs';
 
 const nextConfigNames = ['next.config.ts', 'next.config.js', 'next.config.mjs', 'next.config.cjs'];
@@ -141,7 +142,7 @@ export const buildNextjsWebNestedResources = ({
     maxTTL: 31536000,
     cacheKeyParameters: {
       headers: {
-        whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept']
+        whitelist: NEXTJS_SERVER_CACHE_KEY_HEADERS
       },
       cookies: {
         none: true
@@ -192,8 +193,8 @@ export const buildNextjsWebNestedResources = ({
         forwardingOptions: serverForwardingOptions
       };
     }
-    // When only the listed headers differ from the default cache policy, `isCustomCachePolicyNeeded` picks the default
-    // one, which ignores `accept`. A maximum one second below a year makes the policy differ.
+    // When a list of headers is all that differs from the default cache policy, `Authorization` is added to it, and
+    // images would be cached per user. A maximum one second below a year keeps `accept` alone.
     if (maxTTL === 31536000 && !minTTL && !defaultTTL) {
       return { ...routeRewrite, cachingOptions: { ...routeRewrite.cachingOptions, maxTTL: 31535999 } };
     }

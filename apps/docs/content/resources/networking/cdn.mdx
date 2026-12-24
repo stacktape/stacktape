@@ -270,6 +270,8 @@ export default defineConfig(() => {
 
 Supported values: cookies (`none`, `all`, `whitelist`, `allExcept`), headers (`none`, `whitelist`), query strings (`none`, `all`, `whitelist`). Leave cookies and `Authorization` out only for responses safe to share across users.
 
+A header list replaces the default headers. If it is the only caching option on a route to a dynamic origin, Stacktape adds `Authorization` to it. If you also set another caching option, such as `defaultTTL`, list `Authorization` yourself when responses depend on it. CloudFront allows 10 headers in a cache key by default.
+
 ## Route rewrites
 
 Route different path patterns (such as `/assets/*` or `/api/*`) to different origins on one distribution. Rewrites match in order, first match wins, and unmatched paths go to the parent resource. Each rewrite can override `cachingOptions`, `forwardingOptions`, and `edgeFunctions`.
