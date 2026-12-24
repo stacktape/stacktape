@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { StageSavingsParams, StageSavingsResponse } from './cost-findings.js';
 import type { GuardrailDefinition } from './guardrails.js';
 import type { RecordSecurityReportParams, RecordSecurityReportResponse, SecurityScanningLevel } from './security.js';
+import { STACKTAPE_APP_NAME_REFUSAL_REASON } from './refusal-reasons.js';
 import { sourceMapManifestSchema } from './source-maps.js';
 
 /**
@@ -796,8 +797,7 @@ export type DefaultDomainsInfoResponse = {
   domains?: Record<string, string>;
 };
 
-/** The `reason` of a refusal of a `*.stacktape-app.com` name chosen in `customDomains`. */
-export const STACKTAPE_APP_NAME_REFUSAL_REASON = 'STACKTAPE_APP_NAME_REFUSED';
+export { STACKTAPE_APP_NAME_REFUSAL_REASON };
 
 /**
  * Why the Console refuses a chosen name: `INVALID` (format), `RESERVED` (a reserved name or word), `BLOCKED` (blocked

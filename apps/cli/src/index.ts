@@ -281,7 +281,6 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
       return;
     }
     const endReportError = startTiming('notifications:report-error');
-    // Loaded only on failure: the notification manager's AWS dependencies would otherwise load with every command.
     const { notificationManager } = await import('@domain-services/notification-manager');
     await notificationManager.reportError(returnableError.stack || returnableError.message || String(returnableError));
     endReportError();

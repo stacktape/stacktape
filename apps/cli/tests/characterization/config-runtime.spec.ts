@@ -720,7 +720,7 @@ describe('configuration runtime contract', () => {
       const stackContext = getStackContext();
       await configManager.init({
         configRequired: true,
-        context: { ...getConfigManagerContext(stackContext), consoleConnected: true }
+        context: { ...(await getConfigManagerContext(stackContext)), consoleConnected: true }
       });
 
       const getExecutionCounts = getTypescriptExport({

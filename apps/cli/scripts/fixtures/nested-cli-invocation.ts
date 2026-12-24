@@ -11,7 +11,7 @@ const verifyNestedInvocation = async () => {
   await globalStateManager.init({ commands: ['version'], args: {} });
   assert.equal(globalStateManager.invocationId, parentInvocationId, 'The runner operation ID must stay on the parent.');
 
-  const artifacts = Object.values(globalStateManager.helperLambdaDetails);
+  const artifacts = Object.values(await globalStateManager.loadHelperLambdas());
   assert.ok(artifacts.length > 0, 'The parent must load real deployment artifacts.');
   const before = await Promise.all(artifacts.map(({ artifactPath }) => readFile(artifactPath)));
   const marker = join(fsPaths.absoluteTempFolderPath({ invocationId: parentInvocationId }), 'parent-only.txt');
