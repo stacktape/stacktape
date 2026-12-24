@@ -14,7 +14,6 @@ const chunk = ({
   dependsOn?: string[] | undefined;
 }): ChunkUsageAnalysis => ({
   chunkName: name,
-  chunkPath: `/build/shared/chunks/${name}`,
   sizeBytes,
   usedByLambdas: Array.from({ length: usageCount }, (_, index) => `lambda-${index}`),
   usageCount,

@@ -51,7 +51,7 @@ const packIntoLayers = (candidates: ChunkUsageAnalysis[], config: LayerConfig) =
     }
 
     if (assignedLayer > 0) {
-      placements.push({ chunkName: chunk.chunkName, chunkPath: chunk.chunkPath, layerNumber: assignedLayer });
+      placements.push({ chunkName: chunk.chunkName, layerNumber: assignedLayer });
     } else {
       unplaced.push(chunk);
     }
@@ -195,11 +195,7 @@ export const assignChunksToLayers = (
   const unLayeredChunks: ChunkLayerAssignment[] = [];
   for (const chunk of chunkAnalysis) {
     if (!layerCandidates.has(chunk.chunkName)) {
-      unLayeredChunks.push({
-        chunkName: chunk.chunkName,
-        chunkPath: chunk.chunkPath,
-        layerNumber: 0
-      });
+      unLayeredChunks.push({ chunkName: chunk.chunkName, layerNumber: 0 });
     }
   }
 

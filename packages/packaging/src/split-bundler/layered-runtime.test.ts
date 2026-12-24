@@ -11,6 +11,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { BuildSplitBundleOptions } from './types';
 import { buildSplitBundle } from './bundler';
 import { assignChunksToLayers, DEFAULT_LAYER_CONFIG } from './layer-assignment';
 import { createLayerArtifacts } from './layer-builder';
@@ -103,44 +104,46 @@ test('functions load their shared chunk from the layer mount and only ship the a
   await writeFile(join(root, 'src', 'health.ts'), "export const handler = async () => ({ function: 'health' });");
 
   const names = ['orders', 'reports', 'health'];
-  const split = await buildSplitBundle({
-    entrypoints: names.map((name) => ({
-      name,
-      jobName: name,
-      entryfilePath: join(root, 'src', `${name}.ts`),
-      distFolderPath: join(root, 'functions', name)
-    })),
-    sharedOutdir: join(root, 'shared'),
-    cwd: root,
-    minify: true,
-    sourceMaps: 'external',
-    installDependencies: async () => {},
-    createPackagingError
-  });
+  const build = (functionsFolder: string, options: Pick<BuildSplitBundleOptions, 'assignLayers'> = {}) =>
+    buildSplitBundle({
+      entrypoints: names.map((name) => ({
+        name,
+        jobName: name,
+        entryfilePath: join(root, 'src', `${name}.ts`),
+        distFolderPath: join(root, functionsFolder, name)
+      })),
+      sharedOutdir: join(root, 'shared'),
+      cwd: root,
+      minify: true,
+      sourceMaps: 'external',
+      installDependencies: async () => {},
+      createPackagingError,
+      ...options
+    });
+  await build('unlayered');
   // Shared code and its shifted map are prepared once, but each consumer must receive identical complete bytes.
-  const sharedChunks = await readdir(join(root, 'functions', 'orders', 'chunks'));
+  const sharedChunks = await readdir(join(root, 'unlayered', 'orders', 'chunks'));
   expect(sharedChunks.some((name) => name.endsWith('.js.map'))).toBe(true);
   await Promise.all(
     sharedChunks.map(async (chunk) => {
       const [orders, reports] = await Promise.all([
-        readFile(join(root, 'functions', 'orders', 'chunks', chunk)),
-        readFile(join(root, 'functions', 'reports', 'chunks', chunk))
+        readFile(join(root, 'unlayered', 'orders', 'chunks', chunk)),
+        readFile(join(root, 'unlayered', 'reports', 'chunks', chunk))
       ]);
       expect(orders).toEqual(reports);
-      if (chunk.endsWith('.map')) expect(JSON.parse(orders.toString()).sourcesContent).toBeUndefined();
+      if (chunk.endsWith('.map')) {
+        const map = JSON.parse(orders.toString());
+        expect(map.sourcesContent).toBeUndefined();
+        expect(map.sources).toContain('src/lib/shared.ts');
+      }
     })
   );
   // The shared code is the project's own, which normally stays in the functions; this layers it as large own code is.
-  const layerAssignment = assignChunksToLayers(split.chunkAnalysis, {
-    ...DEFAULT_LAYER_CONFIG,
-    minChunkSize: 1,
-    maxOwnCodeInFunctions: 0
+  const split = await build('functions', {
+    assignLayers: ({ chunkAnalysis }) =>
+      assignChunksToLayers(chunkAnalysis, { ...DEFAULT_LAYER_CONFIG, minChunkSize: 1, maxOwnCodeInFunctions: 0 })
   });
-  const { layerArtifacts } = await createLayerArtifacts({
-    lambdaOutputs: split.lambdaOutputs,
-    layerAssignment,
-    layerBasePath: join(root, 'layers')
-  });
+  const { layerArtifacts } = await createLayerArtifacts({ split, layerBasePath: join(root, 'layers') });
 
   expect(layerArtifacts).toHaveLength(1);
   const [layer] = layerArtifacts;
@@ -178,6 +181,10 @@ test('functions load their shared chunk from the layer mount and only ship the a
   expect(health.status, health.stderr).toBe(0);
   expect(JSON.parse(health.stdout)).toEqual({ function: 'health' });
 }, 30_000);
+
+/** The default assignment, without its lower size limit. */
+const layerEveryPackageChunk: BuildSplitBundleOptions['assignLayers'] = ({ chunkAnalysis }) =>
+  assignChunksToLayers(chunkAnalysis, { ...DEFAULT_LAYER_CONFIG, minChunkSize: 1 });
 
 const readLayerCode = (layer: { layerPath: string; chunks: string[] }) =>
   Promise.all(layer.chunks.map((chunk) => readFile(join(layer.layerPath, 'nodejs', 'chunks', chunk), 'utf8')));
@@ -221,15 +228,11 @@ test("an edit of the project's shared code changes the functions, not the layer 
       })),
       sharedOutdir: join(root, label, 'shared'),
       cwd: root,
+      assignLayers: layerEveryPackageChunk,
       installDependencies: async () => {},
       createPackagingError
     });
-    const layerAssignment = assignChunksToLayers(split.chunkAnalysis, { ...DEFAULT_LAYER_CONFIG, minChunkSize: 1 });
-    const { layerArtifacts } = await createLayerArtifacts({
-      lambdaOutputs: split.lambdaOutputs,
-      layerAssignment,
-      layerBasePath: join(root, label, 'layers')
-    });
+    const { layerArtifacts } = await createLayerArtifacts({ split, layerBasePath: join(root, label, 'layers') });
     return { split, layerArtifacts };
   };
 
@@ -291,15 +294,11 @@ const buildTwoFunctions = async (files: Record<string, string>, existingRoot?: s
     })),
     sharedOutdir: join(root, 'shared'),
     cwd: root,
+    assignLayers: layerEveryPackageChunk,
     installDependencies: async () => {},
     createPackagingError
   });
-  const layerAssignment = assignChunksToLayers(split.chunkAnalysis, { ...DEFAULT_LAYER_CONFIG, minChunkSize: 1 });
-  const { layerArtifacts } = await createLayerArtifacts({
-    lambdaOutputs: split.lambdaOutputs,
-    layerAssignment,
-    layerBasePath: join(root, 'layers')
-  });
+  const { layerArtifacts } = await createLayerArtifacts({ split, layerBasePath: join(root, 'layers') });
   return { root, split, layerArtifacts };
 };
 

@@ -14,7 +14,8 @@ import type { Dirent } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { copy, ensureDir, pathExists, readJson } from 'fs-extra';
 import { isProjectBoundary } from './project-root';
-import type { NativeFiles } from './native-packages';
+import type { PackageFiles } from './native-packages';
+import type { ResolvedPackageDependency } from '../runtime-contracts';
 import { lstat, open, readdir, readFile, realpath, stat, symlink } from 'node:fs/promises';
 
 export type PackageManifest = {
@@ -126,18 +127,21 @@ export type PackageAnalysisCache = {
   packageRoots: Map<string, Promise<PackageRootChain>>;
   /** The names a production install gives each of the project's own packages. */
   closures: Map<string, Promise<Set<string>>>;
-  /** The addons, prebuilds and compiled programs in each installed package. */
-  nativeFiles: Map<string, Promise<NativeFiles>>;
+  /** The addons, prebuilds, compiled programs and data files in each installed package. */
+  packageFiles: Map<string, Promise<PackageFiles>>;
   /** Whether each installed package reads its own files at run time. */
   readsOwnFiles: Map<string, Promise<boolean>>;
+  /** What each imported package needs installed beside the bundle (`analyzeDependency`). */
+  externalDependencies: Map<string, Promise<ResolvedPackageDependency[]>>;
 };
 
 export const createPackageAnalysisCache = (): PackageAnalysisCache => ({
   manifests: new Map(),
   packageRoots: new Map(),
   closures: new Map(),
-  nativeFiles: new Map(),
-  readsOwnFiles: new Map()
+  packageFiles: new Map(),
+  readsOwnFiles: new Map(),
+  externalDependencies: new Map()
 });
 
 type PackageRootChain = {
