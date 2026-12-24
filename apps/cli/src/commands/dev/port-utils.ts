@@ -135,11 +135,7 @@ export const waitForTcpPort = async ({
   while (Date.now() < deadline) {
     if (shouldStop()) return 'stopped';
     const currentPort = typeof port === 'number' ? port : port();
-    // While Docker sets up a published port, a connection attempt can get lost, and the kernel repeats it only after a
-    // second. On the loopback a new attempt is faster than waiting for that.
-    const accepted = await Promise.all(
-      LOOPBACK_HOSTS.map((host) => acceptsTcpConnection({ port: currentPort, host, connectTimeoutMs: 250 }))
-    );
+    const accepted = await Promise.all(LOOPBACK_HOSTS.map((host) => acceptsTcpConnection({ port: currentPort, host })));
     const acceptedIndex = accepted.indexOf(true);
     if (acceptedIndex !== -1) {
       onAccepted?.(LOOPBACK_HOSTS[acceptedIndex]!);
