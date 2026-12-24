@@ -6821,9 +6821,6 @@
     }
   },
   "packages/packaging/scripts/e2e-helpers.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
     }
@@ -7005,11 +7002,8 @@
     }
   },
   "packages/packaging/src/es/source-map-edits.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/packaging/src/fs/files.ts": {
@@ -7045,9 +7039,6 @@
     }
   },
   "packages/packaging/src/split-bundler/bundler.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 7
     },

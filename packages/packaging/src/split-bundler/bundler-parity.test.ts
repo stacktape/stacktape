@@ -588,9 +588,10 @@ test("a package's own subpath imports are bundled on both build paths", async ()
   }
 }, 30_000);
 
-test('an ES module artifact answers eval("__dirname") with its own directory on both build paths', async () => {
+test('an ES module artifact without maps keeps eval("__dirname") and its own map links on both build paths', async () => {
   // Prisma 5 looks for its query engine from `eval("__dirname")`, which the build cannot redirect as it does a plain
   // `__dirname`. The project's own `__dirname`, common in ES modules, must keep working beside it.
+  // Without a map the bundle ends in no map link, so the one the project's code writes must stay as it is.
   const root = await createRoot();
   await writePackage({ root, name: 'engine-finder', files: { 'index.js': 'exports.find = () => eval("__dirname");' } });
   await mkdir(join(root, 'src'));
@@ -602,7 +603,8 @@ test('an ES module artifact answers eval("__dirname") with its own directory on 
       "import { find } from 'engine-finder';",
       'const __filename = fileURLToPath(import.meta.url);',
       'const __dirname = dirname(__filename);',
-      'export const handler = () => [find(), __dirname];'
+      'export const link = (name) => `//# sourceMappingURL=${name}.js.map`;',
+      "export const handler = () => [find(), __dirname, link('generated')];"
     ].join('\n')
   );
   await buildEsCode({
@@ -631,7 +633,7 @@ test('an ES module artifact answers eval("__dirname") with its own directory on 
       { cwd: runtime, env: { ...process.env, NODE_PATH: '' }, encoding: 'utf8', timeout: 10_000 }
     );
     expect(execution.status, `${basename(source)}: ${execution.stderr}`).toBe(0);
-    expect(JSON.parse(execution.stdout)).toEqual([runtime, runtime]);
+    expect(JSON.parse(execution.stdout)).toEqual([runtime, runtime, '//# sourceMappingURL=generated.js.map']);
   }
 }, 30_000);
 

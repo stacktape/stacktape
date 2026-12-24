@@ -8,6 +8,7 @@ import type { ArchiveItem, PackagingActivity, RunDocker, RunRailpackPrepare } fr
 import { buildSplitBundle } from '../src/split-bundler/bundler';
 import { assignChunksToLayers } from '../src/split-bundler/layer-assignment';
 import { createLayerArtifacts } from '../src/split-bundler/layer-builder';
+import type { BuildSplitBundleOptions } from '../src/split-bundler/types';
 
 export const write = async (path: string, contents: string | Uint8Array) => {
   await mkdir(dirname(path), { recursive: true });
@@ -155,7 +156,7 @@ export const invokeInLambdaImage = async <Response = unknown>({
 /**
  * A production split build of `project`'s `src/<name>.ts` handlers under `directory` (`functions/<name>`, `shared`,
  * `layers`): chunks used by two or more functions go into layers, which are then created. Returns each function's
- * chunk names as the build left them, before layering moved some of them out.
+ * chunk names, those in layers included.
  */
 export const buildSplitProjectWithLayers = async ({
   project,
@@ -175,34 +176,19 @@ export const buildSplitProjectWithLayers = async ({
     })),
     sharedOutdir: join(directory, 'shared'),
     cwd: project,
-    minify: true,
-    sourceMaps: 'external',
-    sourceMapBannerType: 'pre-compiled',
-    installDependencies: async () => undefined,
-    createPackagingError
+    ...layeredSplitBuild
   });
   const chunksByFunction = new Map(
     names.map((name) => [
       name,
       new Set(
-        split.lambdaOutputs
-          .get(name)!
-          .files.filter((file) => file.includes('/chunks/'))
-          .map((file) => basename(file))
+        split.chunkAnalysis
+          .filter(({ usedByLambdas }) => usedByLambdas.includes(name))
+          .map(({ chunkName }) => chunkName)
       )
     ])
   );
-  const layerAssignment = assignChunksToLayers(split.chunkAnalysis, {
-    minUsageCount: 2,
-    minChunkSize: 1,
-    maxLayers: 3,
-    maxLayerSize: 50 * 1024 * 1024
-  });
-  const { layerArtifacts } = await createLayerArtifacts({
-    lambdaOutputs: split.lambdaOutputs,
-    layerAssignment,
-    layerBasePath: join(directory, 'layers')
-  });
+  const { layerArtifacts } = await createLayerArtifacts({ split, layerBasePath: join(directory, 'layers') });
   return { layerArtifacts, chunksByFunction };
 };
 
@@ -298,6 +284,22 @@ export const activity = createNoopActivity();
 
 export const createPackagingError = ({ message, cause }: { message: string; cause?: unknown }) =>
   new Error(message, { cause });
+
+/** A production split build in which every chunk that two functions share goes into a layer. */
+export const layeredSplitBuild = {
+  minify: true,
+  sourceMaps: 'external',
+  sourceMapBannerType: 'pre-compiled',
+  assignLayers: ({ chunkAnalysis }) =>
+    assignChunksToLayers(chunkAnalysis, {
+      minUsageCount: 2,
+      minChunkSize: 1,
+      maxLayers: 3,
+      maxLayerSize: 50 * 1024 * 1024
+    }),
+  installDependencies: async () => undefined,
+  createPackagingError
+} satisfies Partial<BuildSplitBundleOptions>;
 
 export const archiveItem: ArchiveItem = async ({
   absoluteSourcePath,
