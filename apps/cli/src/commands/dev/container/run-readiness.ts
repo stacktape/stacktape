@@ -1,27 +1,11 @@
 import { getHttpStatus, waitForTcpPort } from '../port-utils';
 
 /**
- * How long a rebuilt container must keep running after it first serves before the previous one is stopped: a process
+ * How long a rebuilt container must keep running after it first serves before it replaces the previous one: a process
  * manager (gunicorn, nginx, supervisord, a Node cluster primary) accepts connections before its app has loaded and
  * exits when the app fails to.
  */
 export const CONTAINER_SETTLE_MS = 2000;
-
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Whether a run that serves is still running `settleMs` later; see `CONTAINER_SETTLE_MS`. */
-export const keepsRunning = async ({
-  settleMs = CONTAINER_SETTLE_MS,
-  shouldStop
-}: {
-  settleMs?: number | undefined;
-  /** The run exited or is being stopped. */
-  shouldStop: () => boolean;
-}) => {
-  const settled = Date.now() + settleMs;
-  while (Date.now() < settled && !shouldStop()) await pause(100);
-  return !shouldStop();
-};
 
 /** Statuses with which a proxy in the container says that the app behind it does not answer. */
 const PROXY_ERROR_STATUSES = new Set([502, 503, 504]);
@@ -39,7 +23,7 @@ export const waitUntilRunServes = async ({
   servesHttp,
   confirm,
   timeoutMs,
-  settleMs,
+  settleMs = CONTAINER_SETTLE_MS,
   shouldStop,
   onAccepted
 }: {
@@ -48,13 +32,14 @@ export const waitUntilRunServes = async ({
   servesHttp: boolean;
   confirm: boolean;
   timeoutMs: number;
-  settleMs?: number | undefined;
+  settleMs?: number;
   /** The run exited or is being stopped. */
   shouldStop: () => boolean;
   /** Gets the loopback address on which the port accepted (see `waitForTcpPort`). */
   onAccepted?: (host: '127.0.0.1' | '::1') => void;
 }): Promise<'ready' | 'timeout' | 'stopped'> => {
   const deadline = Date.now() + timeoutMs;
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   let result =
     port === undefined ? ('ready' as const) : await waitForTcpPort({ port, timeoutMs, shouldStop, onAccepted });
   if (confirm && result === 'ready' && port !== undefined && servesHttp) {
@@ -68,7 +53,10 @@ export const waitUntilRunServes = async ({
       await pause(200);
     }
   }
-  if (confirm && result === 'ready') await keepsRunning({ settleMs, shouldStop });
+  if (confirm && result === 'ready') {
+    const settled = Date.now() + settleMs;
+    while (Date.now() < settled && !shouldStop()) await pause(100);
+  }
   return shouldStop() ? 'stopped' : result;
 };
 

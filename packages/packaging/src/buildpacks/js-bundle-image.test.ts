@@ -69,9 +69,11 @@ const buildImage = async (
     includeFiles,
     imageExtension,
     runtime = 'node',
+    outputModuleFormat,
     existingDigests = []
   }: {
     includeFiles?: string[];
+    outputModuleFormat?: 'esm';
     runtime?: Parameters<typeof buildJsBundleImage>[0]['runtime'];
     imageExtension?: Parameters<typeof buildJsBundleImage>[0]['imageExtension'];
     existingDigests?: string[];
@@ -96,6 +98,7 @@ const buildImage = async (
     existingDigests,
     ...(imageExtension && { imageExtension }),
     runtime,
+    ...(outputModuleFormat && { outputModuleFormat }),
     invocationId: 'test',
     activity,
     minify: false,
@@ -170,6 +173,43 @@ describe('js-bundle image layers', () => {
       'COPY code/ /app/'
     ]);
     expect(context).toEqual(['assets/data/words.txt', 'code/.toolrc.cjs', 'code/index.js', 'code/index.js.map']);
+  });
+
+  // Docker reads `.dockerignore` only at the root of the context, and its patterns name paths from there.
+  test.each<[string, { includeFiles: string[]; type?: 'module' }]>([
+    ['named in includeFiles', { includeFiles: ['.dockerignore', 'data/**'] }],
+    ['matched by a broad pattern', { includeFiles: ['{.*,data/**}'] }],
+    ['in an ESM bundle', { includeFiles: ['.dockerignore', 'data/**'], type: 'module' }]
+  ])('a .dockerignore %s stays at the root of the context, beside the whole bundle', async (_name, input) => {
+    const root = await createProject({ name: 'ms', version: '2.1.3' });
+    await writeIncludedFiles(root);
+    await writeFile(join(root, '.dockerignore'), 'data/private.txt\n');
+    await writeFile(join(root, 'data', 'private.txt'), 'private\n');
+
+    const { dockerfile, context } = await buildImage(root, {
+      includeFiles: input.includeFiles,
+      ...(input.type === 'module' && { outputModuleFormat: 'esm' })
+    });
+
+    expect(copiesOf(dockerfile)?.filter((copy) => !copy.includes('package.json'))).toEqual([
+      'COPY --from=deps /install-dir/ /app',
+      'COPY . /app/'
+    ]);
+    expect(context).toContain('.dockerignore');
+    expect(context).toContain('data/private.txt');
+    expect(context).toContain('index.js');
+  });
+
+  test('a project may include a folder of any name, and the staged layers are gone after the build', async () => {
+    const root = await createProject({ name: 'ms', version: '2.1.3' });
+    await mkdir(join(root, '.image-layers'));
+    await writeFile(join(root, '.image-layers', 'included.txt'), 'included\n');
+
+    for (const _build of ['first', 'into the same output directory']) {
+      const { context } = await buildImage(root, { includeFiles: ['.image-layers/**'] });
+      expect(context).toEqual(['assets/.image-layers/included.txt', 'code/index.js', 'code/index.js.map']);
+    }
+    expect(await readdir(join(root, '.stacktape'))).toEqual(['dist']);
   });
 
   // An install script can read an included file, such as Puppeteer's `.puppeteerrc.cjs`.

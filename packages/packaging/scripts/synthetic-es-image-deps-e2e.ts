@@ -442,6 +442,8 @@ const hasBunPolicyAndLockfile = ({ manifest, tree }: AppPayload) =>
 const installTimesOf = ({ installState }: AppPayload) =>
   Object.values(installState).flatMap((state) => state?.match(PNPM_INSTALL_TIME) ?? []);
 
+const contextCopyOf = (label: string) => join(out, 'dist', `${label}-context`);
+
 /** The production ES image buildpack on `project`, built by this harness's `docker buildx build` with the owned cache. */
 const buildEsImage = async ({
   label,
@@ -476,6 +478,8 @@ const buildEsImage = async ({
       ]
     });
     const dockerfile = await readFile(dockerfilePathOnDisk, 'utf8');
+    // The buildpack removes the directories it sorted the bundle into once the image is built.
+    await cp(buildContextPath, contextCopyOf(label), { recursive: true });
     const started = performance.now();
     const result = await docker(command);
     const wallMs = Math.round(performance.now() - started);
@@ -535,17 +539,12 @@ const packageImage = async (label: string): Promise<Packaged> => {
   });
   // The same bundle in the generator's conservative layout, which installs beside the whole bundle. The buildpack sorts
   // the bundle into one directory per layer, so this puts it together again.
-  const dist = join(out, 'dist', label);
+  const context = contextCopyOf(label);
   const wholeBundle = join(out, 'dist', `${label}-whole`);
-  await cp(dist, wholeBundle, { recursive: true });
-  const layersPath = join(wholeBundle, '.image-layers');
+  const layerPaths = ['install', 'assets', 'code'].map((layer) => join(context, layer)).filter(existsSync);
   await Promise.all(
-    ['install', 'assets', 'code']
-      .map((layer) => join(layersPath, layer))
-      .filter(existsSync)
-      .map((layerPath) => cp(layerPath, wholeBundle, { recursive: true }))
+    (layerPaths.length ? layerPaths : [context]).map((path) => cp(path, wholeBundle, { recursive: true }))
   );
-  await rm(layersPath, { recursive: true, force: true });
   const dependencies = [...build!.dockerfile.matchAll(/^RUN (?:npm install --save|pnpm add|yarn add|bun add) (.+)$/gm)]
     .flatMap((match) => match[1]!.split(' '))
     .map((spec) => ({
@@ -1378,7 +1377,7 @@ if (packageLabel) {
         installStepOf(inputs1).decision === 'DONE' &&
           inputs1.build.dockerfile.includes('COPY install/ /install-dir/') &&
           ['schema.prisma', '.toolrc.cjs'].every((file) =>
-            existsSync(join(out, 'dist', 'inputs1', '.image-layers', 'install', file))
+            existsSync(join(contextCopyOf('inputs1'), 'install', file))
           ) &&
           ['./schema.prisma', './.toolrc.cjs'].every((file) => inputs1.app.tree.includes(file)) &&
           inputs1.runOutput === 'es-image-deps handler-inputs1 ms=172800000',

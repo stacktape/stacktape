@@ -840,17 +840,20 @@ export const dockerRun = async ({
 /** The build command up to its own options. Every build loads its image into the local image store. */
 const toBuildCommand = ({
   useStacktapeBuilder,
-  startsWithoutLayers
+  dockerBuilder
 }: {
   useStacktapeBuilder: boolean;
-  /** A CI build, which uses a cache from the registry. */
-  startsWithoutLayers: boolean;
+  /**
+   * The name of Docker's own builder, for a CI build, which uses a cache from the registry. It is named because a
+   * pipeline may have selected another one, as `docker/setup-buildx-action` does.
+   */
+  dockerBuilder: string | undefined;
 }) => {
   if (useStacktapeBuilder) return ['buildx', 'build', '--builder', STACKTAPE_BUILDER_NAME, '--load'];
   // `docker build` of a Docker client before version 23, which a CI machine may have, knows no `--load` or `--cache-to`.
   // Docker's own builder uses a base image from the local image store however old it is, and nothing refreshed it before
   // a CI build. Stacktape's builder always asks the registry.
-  return startsWithoutLayers ? ['buildx', 'build', '--load', '--pull'] : ['build', '--load'];
+  return dockerBuilder ? ['buildx', 'build', '--builder', dockerBuilder, '--load', '--pull'] : ['build', '--load'];
 };
 
 const toCacheFlags = ({
@@ -867,6 +870,23 @@ const toCacheFlags = ({
   ...(imageCache?.previousImage ? ['--cache-from', `type=registry,ref=${imageCache.previousImage}`] : []),
   ...(imageCache ? ['--cache-to', 'type=inline'] : [])
 ];
+
+/**
+ * Whether a build failed because BuildKit could not read a layer of the previous image. BuildKit takes the image's
+ * manifest as proof that a layer exists and downloads the layer only when a later step needs it, so a layer the registry
+ * then refuses fails the build instead of counting as not cached. A command of the build that fails is never one of
+ * these errors, whatever it printed.
+ */
+const isPreviousImageUnreadable = (error: unknown, previousImage: string) => {
+  if (!(error instanceof CliError) || error.code !== 'DOCKER_COMMAND_FAILED') return false;
+  const solveError = error.message.split('failed to solve').slice(1).join(' ');
+  if (/did not complete successfully|executor failed running|dockerfile parse error/i.test(solveError)) return false;
+  if (!/httpReadSeeker|could not fetch content|failed to extract layer|\/blobs\/sha256:/.test(solveError)) return false;
+  // Another registry or repository in the error belongs to an image the build itself starts from.
+  const [registry, ...repository] = previousImage.replace(/(@[^/]+|:[^/:]+)$/, '').split('/');
+  const named = [...solveError.matchAll(/https?:\/\/([^/\s"]+)\/v2\/([^\s"]+?)\/(?:blobs|manifests)\//g)];
+  return named.every(([, host, path]) => host === registry && path === repository.join('/'));
+};
 
 export const buildDockerImage = async ({
   buildContextPath,
@@ -903,7 +923,10 @@ export const buildDockerImage = async ({
     : process.cwd();
 
   const usesRegistryCache = Boolean(cacheFromRef || cacheToRef);
-  const useStacktapeBuilder = await needsStacktapeBuilder({ builderImages, registryCache: usesRegistryCache });
+  const isCiBuild = usesRegistryCache || Boolean(imageCache);
+  const dockerBuilder = isCiBuild ? (await getDockerEngine())?.builder : undefined;
+  const useStacktapeBuilder =
+    (isCiBuild && !dockerBuilder) || (await needsStacktapeBuilder({ builderImages, registryCache: usesRegistryCache }));
   if (useStacktapeBuilder) await ensureStacktapeBuilder();
 
   // Only the names go on the command line; Docker reads the values out of its own environment. See
@@ -927,14 +950,20 @@ export const buildDockerImage = async ({
   // the tag where it was, and another build with the same tag can move it before this image is pushed.
   const iidDirectory = await mkdtemp(join(tmpdir(), 'stp-image-id-'));
   const iidFilePath = join(iidDirectory, 'id');
-  const command = [
-    ...toBuildCommand({ useStacktapeBuilder, startsWithoutLayers: usesRegistryCache || Boolean(imageCache) }),
+  const toCommand = (reusesPreviousImage: boolean) => [
+    ...toBuildCommand({ useStacktapeBuilder, dockerBuilder }),
+    // Docker may have kept records of the layers it could not read.
+    ...(reusesPreviousImage ? [] : ['--no-cache']),
     '--iidfile',
     iidFilePath,
     ...(dockerBuildOutputArchitecture ? ['--platform', dockerBuildOutputArchitecture] : []),
     '-t',
     imageTag,
-    ...toCacheFlags({ cacheFromRef, cacheToRef, imageCache }),
+    ...toCacheFlags({
+      cacheFromRef,
+      cacheToRef,
+      imageCache: reusesPreviousImage ? imageCache : { previousImage: undefined }
+    }),
     // A generated build file may live on another Windows drive than the context; `relative` is absolute then.
     ...(dockerfilePath
       ? ['-f', isAbsolute(dockerfilePath) ? dockerfilePath : join(buildContextPath, dockerfilePath)]
@@ -946,8 +975,8 @@ export const buildDockerImage = async ({
 
   let stderr: string | undefined;
   let imageId = '';
-  try {
-    ({ stderr } = await execDocker(command, {
+  const build = (reusesPreviousImage: boolean) =>
+    execDocker(toCommand(reusesPreviousImage), {
       env: {
         // With the containerd image store, a build also stores a provenance attestation, and the image becomes an
         // index of two manifests. Nothing that runs the image reads it, and pushing it costs about 0.3 s per image.
@@ -957,6 +986,11 @@ export const buildDockerImage = async ({
       },
       // A failing install or build step can echo a secret; the rejection this call turns into a CliError must not.
       redactedValues: Object.values(secretsPassthrough.env)
+    });
+  try {
+    ({ stderr } = await build(true).catch((error: unknown) => {
+      if (!imageCache?.previousImage || !isPreviousImageUnreadable(error, imageCache.previousImage)) throw error;
+      return build(false);
     }));
     imageId = (await readFile(iidFilePath, 'utf8').catch(() => '')).trim();
   } catch (err) {
@@ -1043,29 +1077,61 @@ const dockerEndpointKey = () =>
     .map((value) => value ?? '')
     .join('|');
 
-const containerdImageStore = new Map<string, Promise<boolean | undefined>>();
+/** Asks Docker once per endpoint; `undefined` when it gave no answer. */
+const askDockerOnce = <Answer>(command: string[], parse: (stdout: string) => Answer) => {
+  const answers = new Map<string, Promise<Answer | undefined>>();
+  return () => {
+    const key = dockerEndpointKey();
+    let answer = answers.get(key);
+    if (answer === undefined) {
+      answer = execDocker(command, { timeoutMs: 10_000 }).then(
+        ({ stdout }) => parse(stdout),
+        () => {
+          // A Docker that is still starting is asked again by the next build.
+          answers.delete(key);
+          return undefined;
+        }
+      );
+      answers.set(key, answer);
+    }
+    return answer;
+  };
+};
+
+/** A version as `major.minor` in one comparable number; 0 for one that is not a release, such as `dev`. */
+const toComparableVersion = (match: RegExpExecArray | null) => (match ? Number(match[1]) * 1000 + Number(match[2]) : 0);
 
 /**
- * Whether Docker keeps images in containerd. It is the default for new installs from Docker Engine 29 and Docker
- * Desktop 4.34; upgraded installs and GitHub's hosted runners keep the classic store. Asked once per endpoint;
- * `undefined` when Docker gave no answer.
+ * Docker's release, the name of its own builder, which is the name of the Docker context, and whether it keeps images in
+ * containerd. That store is the default for new installs from Docker
+ * Engine 29 and Docker Desktop 4.34; upgraded installs and GitHub's hosted runners keep the classic store.
  */
-const usesContainerdImageStore = () => {
-  const key = dockerEndpointKey();
-  let answer = containerdImageStore.get(key);
-  if (answer === undefined) {
-    answer = execDocker(['info', '--format', '{{json .DriverStatus}}'], { timeoutMs: 10_000 }).then(
-      ({ stdout }) => stdout.includes('io.containerd.snapshotter'),
-      () => {
-        // A Docker that is still starting is asked again by the next build.
-        containerdImageStore.delete(key);
-        return undefined;
-      }
-    );
-    containerdImageStore.set(key, answer);
-  }
-  return answer;
-};
+const getDockerEngine = askDockerOnce(
+  ['info', '--format', '{{json .ServerVersion}} {{json .ClientInfo.Context}} {{json .DriverStatus}}'],
+  (stdout) => ({
+    version: toComparableVersion(/^"(\d+)\.(\d+)/.exec(stdout.trim())),
+    builder: /^"\d[^"]*" "([^"]+)"/.exec(stdout.trim())?.[1],
+    containerdImageStore: stdout.includes('io.containerd.snapshotter')
+  })
+);
+
+const getBuildxVersion = askDockerOnce(['buildx', 'version'], (stdout) =>
+  toComparableVersion(/buildx v?(\d+)\.(\d+)/.exec(stdout))
+);
+
+/**
+ * Whether Docker's default builder reads a customer's Dockerfile as Stacktape's own builder does. A Dockerfile without
+ * a `syntax` line is read by the parser built into the builder. Stacktape's builder is always a current BuildKit;
+ * Docker's is as old as the engine. 29.1 is the first with every flag of the current syntax (`COPY --parents` was the
+ * last); 28, which GitHub's runners have, also lacks `COPY --exclude`, and 20.10 lacks `COPY --link` and heredocs.
+ */
+export const defaultBuilderReadsCurrentDockerfiles = async () => ((await getDockerEngine())?.version ?? 0) >= 29_001;
+
+/** Whether Docker's default builder can export a registry cache. Before 0.10, buildx may refuse it on any store. */
+const defaultBuilderExportsRegistryCache = async () =>
+  (await getDockerEngine())?.containerdImageStore === true &&
+  (await defaultBuilderReadsCurrentDockerfiles()) &&
+  ((await getBuildxVersion()) ?? 0) >= 10;
 
 /**
  * Whether a build has to run on Stacktape's docker-container builder. On the classic image store, Docker's default
@@ -1074,8 +1140,8 @@ const usesContainerdImageStore = () => {
  * store it does both, and saves starting the other builder and copying the image out of it. Stacktape's builder cannot
  * read the local image store, so the caller should not prepare base images there.
  *
- * When Docker does not say which store it has, a registry cache takes Stacktape's builder, which works on both. Any
- * other build stays on the default builder and reports Docker's own error.
+ * A registry cache takes Stacktape's builder, which always supports it, unless Docker and buildx are known to. When
+ * Docker does not say which store it has, any other build stays on the default builder and reports Docker's own error.
  */
 export const needsStacktapeBuilder = async ({
   builderImages,
@@ -1085,8 +1151,8 @@ export const needsStacktapeBuilder = async ({
   /** The build imports or exports a cache in a registry. */
   registryCache?: boolean;
 }) => {
-  if (registryCache) return (await usesContainerdImageStore()) !== true;
-  return Boolean(builderImages?.length) && (await usesContainerdImageStore()) === false;
+  if (registryCache) return !(await defaultBuilderExportsRegistryCache());
+  return Boolean(builderImages?.length) && (await getDockerEngine())?.containerdImageStore === false;
 };
 
 const stacktapeBuilders = new Map<string, Promise<void>>();
