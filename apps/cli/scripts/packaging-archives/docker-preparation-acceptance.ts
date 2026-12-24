@@ -268,11 +268,13 @@ if [ "$daemon" = stuck ]; then
 fi
 
 platform=
+builder=
 iidfile=
 load=no
 previous=
 for argument in "$@"; do
   [ "$previous" = --platform ] && platform=$argument
+  [ "$previous" = --builder ] && builder=$argument
   [ "$previous" = --iidfile ] && iidfile=$argument
   [ "$argument" = --load ] && load=yes
   previous=$argument
@@ -303,7 +305,9 @@ registry_ref() {
   shift
   ref_previous=
   for argument in "$@"; do
-    [ "$ref_previous" = "$flag" ] && printf '%s' "$argument" | sed -e 's/^type=registry,ref=//' -e 's/,.*$//'
+    if [ "$ref_previous" = "$flag" ]; then
+      case "$argument" in type=registry,ref=*) printf '%s' "$argument" | sed -e 's/^type=registry,ref=//' -e 's/,.*$//' ;; esac
+    fi
     ref_previous=$argument
   done
 }
@@ -357,12 +361,12 @@ case "$1" in
         echo 'default* docker running v0.32.2'
         exit 0 ;;
       build)
-        if [ "$cache_builder" != yes ]; then
+        if [ "$builder" = stacktape-builder ] && [ "$cache_builder" != yes ]; then
           record answered 1 'no cache builder' "$@"
           echo 'ERROR: no builder "stacktape-builder" found' >&2
           exit 1
         fi
-        if [ ! -f "$state/logged-in" ]; then
+        if [ -n "$(registry_ref --cache-from "$@")$(registry_ref --cache-to "$@")" ] && [ ! -f "$state/logged-in" ]; then
           record answered 1 'registry cache without login' "$@"
           echo 'ERROR: failed to solve: failed to fetch cache: unexpected status: 403 Forbidden' >&2
           exit 1
@@ -381,9 +385,6 @@ case "$1" in
     esac
     refuse 1 'builder change' "$@" ;;
   build)
-    if [ -n "$(registry_ref --cache-from "$@")" ] && [ ! -f "$state/logged-in" ]; then
-      refuse 1 'an image cache without login' "$@"
-    fi
     require_platform "$@"
     record answered 0 "image built$(loaded_image)" "$@"
     exit 0 ;;
@@ -1347,7 +1348,7 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
         const buildsOf = (job: string) =>
           deployments.flatMap(({ dockerOperations }) =>
             dockerOperations
-              .filter(({ operation, args }) => operation === 'build' && valueAfter(args, '-t')?.includes(job))
+              .filter(({ operation, args }) => operation === 'buildx build' && valueAfter(args, '-t')?.includes(job))
               .map(({ args }) => args)
           );
         deployments.forEach((deployment, index) => {
@@ -1357,11 +1358,16 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
           );
           expect(
             !deployment.dockerOperations.some(
-              ({ operation, reason }) => operation.startsWith('buildx build') || reason === 'cache builder'
+              ({ args, reason }) => args.includes('--builder') || reason === 'cache builder'
             ),
             `Deployment ${index + 1} used the separate builder.`
           );
         });
+        // A CI machine that keeps its images must not build on a base image from its first build.
+        expect(
+          [...buildsOf('web'), ...buildsOf('bundled')].every((args) => args.includes('--pull')),
+          'A build can use an outdated base image from the local image store.'
+        );
         const web = buildsOf('web');
         expect(
           web.length === 2 && web.every((args) => valueAfter(args, '--cache-to') === 'type=inline'),
@@ -1379,8 +1385,8 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
         );
         const bundled = buildsOf('bundled');
         expect(
-          bundled.length === 1 && !bundled.some((args) => args.some((arg) => arg.startsWith('--cache'))),
-          `The bundled image, which runs no command, used a cache: ${bundled.map((args) => args.join(' ')).join('; ')}.`
+          bundled.length === 1 && !bundled.some((args) => args.includes('--cache-from')),
+          `The bundled image, which runs no command, started from a cache: ${bundled.map((args) => args.join(' ')).join('; ')}.`
         );
         return `the local builder, starting from ${tagOf(pushed)}`;
       }

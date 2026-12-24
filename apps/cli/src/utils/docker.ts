@@ -871,10 +871,9 @@ export const buildDockerImage = async ({
       : join(process.cwd(), buildContextPath)
     : process.cwd();
 
-  const useStacktapeBuilder = await needsStacktapeBuilder({
-    builderImages,
-    registryCache: Boolean(cacheFromRef || cacheToRef)
-  });
+  const usesRegistryCache = Boolean(cacheFromRef || cacheToRef);
+  const useStacktapeBuilder = await needsStacktapeBuilder({ builderImages, registryCache: usesRegistryCache });
+  const startsWithoutLayers = usesRegistryCache || Boolean(imageCache);
   if (useStacktapeBuilder) await ensureStacktapeBuilder();
 
   // Only the names go on the command line; Docker reads the values out of its own environment. See
@@ -900,8 +899,13 @@ export const buildDockerImage = async ({
   const iidFilePath = join(iidDirectory, 'id');
   const command = [
     // Every build loads its image into the local image store, whichever builder runs it.
-    ...(useStacktapeBuilder ? ['buildx', 'build', '--builder', STACKTAPE_BUILDER_NAME] : ['build']),
+    // `docker build` of a Docker client before version 23, which a CI machine may have, knows no `--load` or `--cache-to`.
+    ...(useStacktapeBuilder || startsWithoutLayers ? ['buildx', 'build'] : ['build']),
+    ...(useStacktapeBuilder ? ['--builder', STACKTAPE_BUILDER_NAME] : []),
     '--load',
+    // Docker's own builder uses a base image from the local image store however old it is, and nothing refreshed it
+    // before this build. Stacktape's builder always asks the registry.
+    ...(startsWithoutLayers && !useStacktapeBuilder ? ['--pull'] : []),
     '--iidfile',
     iidFilePath,
     ...(dockerBuildOutputArchitecture ? ['--platform', dockerBuildOutputArchitecture] : []),
