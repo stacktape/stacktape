@@ -189,7 +189,7 @@ download_with_progress() {
     [ "$bar_width" -gt 50 ] && bar_width=50
     [ "$bar_width" -lt 10 ] && bar_width=10
     printf '\033[?25l' >&2
-    curl --fail --silent --show-error --location --retry 2 -D "$headers" -o "$2" "$1" &
+    curl --fail --silent --show-error --location --retry 2 --speed-limit 1 --speed-time 60 -D "$headers" -o "$2" "$1" &
     curl_pid=$!
     while kill -0 "$curl_pid" 2>/dev/null; do
         draw_progress "$2" "$headers"
@@ -203,95 +203,88 @@ download_with_progress() {
     return "$download_status"
 }
 
+# Downloads $1 to $2. A transfer that ends early, or sends nothing for a minute, fails.
 download() {
     if [ -t 2 ]; then
         download_with_progress "$1" "$2"
     else
-        curl --fail --silent --show-error --location --retry 2 -o "$2" "$1"
+        curl --fail --silent --show-error --location --retry 2 --speed-limit 1 --speed-time 60 -o "$2" "$1"
     fi
 }
 
+# Each line is `<sha256>  <file name>`, and each file has one. Anything else stops the installer before a download.
 download_checksums() {
     curl --fail --silent --show-error --location --retry 2 -o "$work_dir/SHA256SUMS" "$RELEASES_URL/download/$version/SHA256SUMS" ||
         fail "Could not download the checksums of Stacktape $version." \
             "Check that the release exists: $RELEASES_URL/tag/$version"
+    awk 'NF == 0 { next }
+        $0 != ($1 "  " $2) || length($1) != 64 || $1 ~ /[^0-9A-Fa-f]/ || $2 ~ /[\/\\]/ || seen[$2]++ { exit 1 }' "$work_dir/SHA256SUMS" ||
+        fail "The checksums of Stacktape $version have an invalid or duplicate line. Nothing was installed."
 }
 
-# The same files compressed with zstd are about a fifth smaller and unpack faster. Releases up to 4.3.0 do not have them.
-prefer_zstd_archive() {
-    command -v zstd >/dev/null 2>&1 || return 0
-    zstd_archive_name="${archive_name%.tar.gz}.tar.zst"
-    if grep -q "  $zstd_archive_name\$" "$work_dir/SHA256SUMS"; then
-        archive_name=$zstd_archive_name
-    fi
-}
-
-# Downloads `archive_name` to `archive_path` and checks it. Fails when the download does; a wrong checksum ends the
-# installer.
-download_archive() {
-    archive_path="$work_dir/$archive_name"
-    download "$RELEASES_URL/download/$version/$archive_name" "$archive_path" || return 1
-    if [ "$checksum_required" = true ]; then
-        verify_checksum "$archive_path"
-    fi
+checksum_of() {
+    awk -v name="$1" '$2 == name { print $1 }' "$work_dir/SHA256SUMS"
 }
 
 verify_checksum() {
-    expected_checksum=$(awk -v name="$archive_name" '$2 == name { print $1 }' "$work_dir/SHA256SUMS")
-    [ "${#expected_checksum}" -eq 64 ] || fail "Missing or invalid checksum for $archive_name."
+    expected_checksum=$(checksum_of "$1")
+    [ -n "$expected_checksum" ] || fail "Missing checksum for $1. Nothing was installed."
     if command -v sha256sum >/dev/null 2>&1; then
-        actual_checksum=$(sha256sum "$1" | awk '{ print $1 }')
+        actual_checksum=$(sha256sum "$work_dir/$1" | awk '{ print $1 }')
     elif command -v shasum >/dev/null 2>&1; then
-        actual_checksum=$(shasum -a 256 "$1" | awk '{ print $1 }')
+        actual_checksum=$(shasum -a 256 "$work_dir/$1" | awk '{ print $1 }')
     else
         fail "'sha256sum' or 'shasum' is required to verify the download."
     fi
     [ "$actual_checksum" = "$expected_checksum" ] ||
-        fail "Checksum verification failed for $archive_name. Nothing was installed."
+        fail "Checksum verification failed for $1. Nothing was installed."
 }
 
 # Not `tar --zstd`, which BusyBox does not have. The pipe hides a failed zstd, and tar accepts output that ends early
 # between two files, so a finished zstd leaves a file. `cat` reads what tar leaves unread, or zstd could not finish.
 unpack_zstd() {
-    rm -f "$work_dir/decoded"
     { zstd -dcq "$1" && : >"$work_dir/decoded"; } | (tar -xf - -C "$2" && cat >/dev/null) && [ -f "$work_dir/decoded" ]
 }
 
-# Unpacks the zstd archive into `staging_dir`, or explains why not and leaves the directory empty.
-stage_zstd_archive() {
-    problem=''
-    if ! download_archive; then
-        problem=download
-    elif ! unpack_zstd "$archive_path" "$staging_dir"; then
-        problem=unpack
-    fi
-    [ -n "$problem" ] || return 0
-    gzip_archive_name="${archive_name%.tar.zst}.tar.gz"
-    say "${MUTED}Could not $problem $archive_name. Downloading ${NC}$gzip_archive_name${MUTED} instead.${NC}"
-    archive_name=$gzip_archive_name
-    rm -rf "$staging_dir" "$archive_path"
-    mkdir -p "$staging_dir"
-    return 1
+# Downloads the release archive $1, checks it and unpacks it into the new directory $2. When it cannot, `problem` says
+# why; a wrong checksum ends the installer. Callers test the result, which turns `set -e` off in here.
+stage_archive() {
+    problem="Could not download $1."
+    download "$RELEASES_URL/download/$version/$1" "$work_dir/$1" || return 1
+    [ "$checksum_required" = false ] || verify_checksum "$1"
+    problem="Could not unpack $1."
+    mkdir "$2" || return 1
+    case $1 in
+        *.tar.zst) unpack_zstd "$work_dir/$1" "$2" || return 1 ;;
+        *) tar -xzf "$work_dir/$1" -C "$2" || return 1 ;;
+    esac
+    problem="$1 does not contain the stacktape executable."
+    [ -f "$2/stacktape" ]
 }
 
-stage_gzip_archive() {
-    download_archive ||
+# Unpacks the release into `staging_dir`. The same files compressed with zstd are about a fifth smaller and unpack
+# faster. Releases up to 4.3.0 do not have them, and any problem with them leaves the gzip archive.
+stage_release() {
+    zstd_archive_name="${archive_name%.tar.gz}.tar.zst"
+    if [ "$checksum_required" = true ] && command -v zstd >/dev/null 2>&1 && [ -n "$(checksum_of "$zstd_archive_name")" ]; then
+        staging_dir="$work_dir/zstd"
+        stage_archive "$zstd_archive_name" "$staging_dir" && return 0
+        say "${MUTED}$problem Downloading ${NC}$archive_name${MUTED} instead.${NC}"
+        rm -rf "$staging_dir" "${work_dir:?}/$zstd_archive_name" || true
+    fi
+    staging_dir="$work_dir/gzip"
+    stage_archive "$archive_name" "$staging_dir" && return 0
+    [ -d "$staging_dir" ] ||
         fail "Could not download Stacktape $version for $platform_name." \
             "Check that the release exists: $RELEASES_URL/tag/$version"
-    tar -xzf "$archive_path" -C "$staging_dir" || fail "Could not unpack $archive_name. Nothing was installed."
+    fail "$problem Nothing was installed."
 }
 
 # A release archive is a complete installation snapshot. It is unpacked beside the installation first, so a broken
 # download changes nothing. Then each of its top-level entries replaces the installed one by a rename, which also
 # works while an older stacktape is running.
 install_archive() {
-    staging_dir="$work_dir/staging"
-    mkdir -p "$staging_dir"
-    case $archive_name in
-        *.tar.zst) stage_zstd_archive || stage_gzip_archive ;;
-        *) stage_gzip_archive ;;
-    esac
-    [ -f "$staging_dir/stacktape" ] || fail "$archive_name does not contain the stacktape executable."
+    stage_release
     chmod +x "$staging_dir/stacktape"
     [ -f "$staging_dir/esbuild/exec" ] && chmod +x "$staging_dir/esbuild/exec"
 
@@ -429,7 +422,6 @@ main() {
     if checksum_required_for_version "$version"; then
         checksum_required=true
         download_checksums
-        prefer_zstd_archive
     fi
     install_archive
     cleanup

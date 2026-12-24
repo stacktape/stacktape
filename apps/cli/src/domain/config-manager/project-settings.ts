@@ -300,9 +300,9 @@ export const readPlainSettings = (source: string): ProjectSettings | undefined =
     if (depth === 0) return undefined;
   }
   if (depth !== 1) return undefined;
-  // The import and this call only, and no other default export: a comment or a second call needs the parser.
-  if (source.replace(/^import\s*\{[^}]*\}/gm, '').split('defineConfig').length !== 2) return undefined;
-  if (source.split('defineConfig').length > 3) return undefined;
+  // The import and this call only, under the function's own name, and no other default export.
+  if (/\bdefineConfig\s+as\s/.test(source)) return undefined;
+  if (/defineConfig/.test(before.replace(/^import\s*\{[^}]*\}/gm, '') + functionBody)) return undefined;
   if (source.match(/\bexport\s+default\b|\bas\s+default\b|\bmodule\.exports\b/g)?.length !== 1) return undefined;
   const settings: Partial<Record<ProjectSettingName, string>> = {};
   for (const name of SETTING_NAMES) {

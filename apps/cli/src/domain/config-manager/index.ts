@@ -85,7 +85,8 @@ import { processAllNodesSync, traverseToMaximalExtent } from '@utils/misc';
 import { isAuroraEngine } from 'src/aws/rds-engines';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
-import { getIsDirective, getNestedDirectiveReferences } from '@utils/directives';
+import { getDirectiveNames, getIsDirective, getNestedDirectiveReferences } from '@utils/directives';
+import { DIRECTIVES_WITHOUT_PROJECT_FILES } from './built-in-directives';
 import { getNestedSecretReferences } from './secret-references';
 import { requireApexDomain } from '@utils/domains';
 import { recordConfigResources } from '@utils/telemetry-context';
@@ -1847,19 +1848,19 @@ export class ConfigManager {
   }
 
   /**
-   * Whether building the template alone may read the project's installed packages: a synthetic test's script is bundled
-   * into the template, and an AWS CDK construct runs with the project's `aws-cdk-lib`. Transforms and custom directives
-   * are project code that runs while the template is built and can read anything, so a project with one installs as it
-   * does for a deployment.
+   * Whether building the template alone may read the project's installed packages. It installs as for a deployment unless
+   * everything left to do is known to use the configuration only: a synthetic test's script is bundled into the template,
+   * and AWS CDK constructs, transforms and custom directives are project code that can read anything.
    */
   get synthesisNodeDependenciesRequired(): boolean {
-    const runsProjectCode =
-      Object.keys(this.transforms).length > 0 ||
-      this.finalTransform !== null ||
-      (this.rawConfig?.directives?.length ?? 0) > 0;
-    return runsProjectCode
-      ? this.hostNodeDependenciesRequired
-      : this.syntheticTests.length > 0 || this.awsCdkConstructs.length > 0;
+    const usesOnlyTheConfiguration =
+      this.syntheticTests.length === 0 &&
+      this.awsCdkConstructs.length === 0 &&
+      Object.keys(this.transforms).length === 0 &&
+      this.finalTransform === null &&
+      !this.rawConfig?.directives?.length &&
+      getDirectiveNames(this.loadedConfig).every((name) => DIRECTIVES_WITHOUT_PROJECT_FILES.has(name));
+    return !usesOnlyTheConfiguration && this.hostNodeDependenciesRequired;
   }
 
   get hooks() {

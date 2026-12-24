@@ -125,6 +125,14 @@ describe('reading project settings from TypeScript and JavaScript without runnin
       "import { defineConfig } from 'stacktape';\nconst example = `\nexport default defineConfig({ projectName: 'shop' }, () => {\n`;\nexport const build = wrap(() => {\n  return {};\n});\n"
     ],
     [
+      'a second call under another name',
+      "import { defineConfig as cfg, defineConfig } from 'stacktape';\ncfg({ projectName: 'other' }, () => ({}));\nexport default defineConfig({ projectName: 'shop' }, () => {\n  return { resources: {} };\n});\n"
+    ],
+    [
+      'a second call after an import inside a template literal',
+      "const example = `\nimport {\n`;\nstp.defineConfig({ projectName: 'other' }, () => ({}));\nexport default defineConfig({ projectName: 'shop' }, () => {\n  return { resources: {} };\n});\n"
+    ],
+    [
       'braces it cannot count',
       documented("{ projectName: 'shop' }, () => {").replace('resources: {}', 'pattern: /["{]/')
     ]

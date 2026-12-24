@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as tar from 'tar';
 import { generateReleaseChecksums } from '../checksums';
+import { BROKEN_DOWNLOADS, type BrokenDownload, startBrokenDownloads } from '../broken-downloads-fixture';
 import { PUBLISHED_RELEASE_ARCHIVES, toZstdArchiveName } from '../verify-candidate-assets';
 
 const PYTHON = Bun.which('python3') || Bun.which('python');
@@ -82,6 +83,7 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
     const home = join(root, 'home');
     const version = '4.0.0-preview.18';
     let server: ReturnType<typeof Bun.serve> | undefined;
+    const brokenDownloads = await startBrokenDownloads();
     try {
       await mkdir(home);
       const packageRoot = await launcherPackage(root, version);
@@ -109,6 +111,7 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
       const manifest = await readFile(join(releaseDir, 'SHA256SUMS'), 'utf8');
 
       let downloads = 0;
+      let broken: BrokenDownload | undefined;
       server = Bun.serve({
         hostname: '127.0.0.1',
         port: 0,
@@ -117,6 +120,7 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
           const archive = match?.[1] === version ? join(releaseDir, match[2]) : undefined;
           if (!archive || !existsSync(archive)) return new Response('not found', { status: 404 });
           downloads++;
+          if (broken && match?.[2] === ZSTD_ARCHIVE_NAME) return Response.redirect(brokenDownloads.url(broken));
           return new Response(await readFile(archive));
         }
       });
@@ -200,6 +204,19 @@ _launcher.extract = extract_plain_tar
       expect(downloads).toBe(2);
       expect(existsSync(join(installDir, 'left-over.txt'))).toBe(false);
 
+      // So is one whose download breaks off, comes up short or stops.
+      for (const kind of BROKEN_DOWNLOADS) {
+        broken = kind;
+        const result = await reinstall(
+          candidateManifest,
+          '_launcher.DOWNLOAD_TIMEOUT_SECONDS = 0.3\n_launcher.time.sleep = lambda seconds: None\n'
+        );
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stderr, kind).toContain(`Trying ${ARCHIVE_NAME} instead.`);
+        expect(downloads, kind).toBe(4);
+      }
+      broken = undefined;
+
       // A zstd archive that doesn't match its checksum stops the install, although the gzip one would match.
       const tampered = await reinstall(
         candidateManifest.replace(new RegExp(`^\\w{64}(?=  ${ZSTD_ARCHIVE_NAME}$)`, 'm'), '0'.repeat(64))
@@ -238,6 +255,7 @@ _launcher.extract = extract_plain_tar
       expect(cached.stderr).not.toContain('Installing');
       expect((await run(['--fail'])).exitCode).toBe(7);
     } finally {
+      brokenDownloads.stop();
       await server?.stop(true);
       await rm(root, { recursive: true, force: true });
     }

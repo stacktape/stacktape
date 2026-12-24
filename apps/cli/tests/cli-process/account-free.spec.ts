@@ -299,10 +299,23 @@ export default defineConfig(() => ({
 }));
 `;
 
-const DIRECTIVE_CONFIG = `directives:
-  - name: Greeting
-    filePath: ./src/greeting.ts:readGreeting
-scripts:
+const RESOURCE_TRANSFORM_CONFIG = `import { readFileSync } from 'node:fs';
+import { defineConfig, Bucket } from 'stacktape';
+
+export default defineConfig(() => ({
+  scripts: { check: { type: 'local-script', properties: { executeCommand: 'true' } } },
+  resources: {
+    files: new Bucket({
+      transforms: {
+        bucket: (properties) => ({ ...properties, BucketName: readFileSync('node_modules/greeting/index.js', 'utf8') })
+      }
+    })
+  }
+}));
+`;
+
+/** A bucket and a stack output that is formatted, and its arguments read, when the template is built. */
+const yamlConfig = ({ greeting, directives = '' }: Record<string, string>) => `${directives}scripts:
   check:
     type: local-script
     properties:
@@ -314,28 +327,54 @@ resources:
 stackConfig:
   outputs:
     - name: greeting
-      value: $CfFormat('{}', $Greeting())
+      value: $CfFormat('{}', ${greeting})
 `;
 
-// Both run while the template is finished, after the install.
+// Each runs or reads something of the project while the template is built, after the install.
 for (const [name, files] of [
   ['a template transform', { 'stacktape.ts': TRANSFORMED_CONFIG }],
+  ['a resource transform', { 'stacktape.ts': RESOURCE_TRANSFORM_CONFIG }],
   [
     'a custom directive used by one that resolves late',
     {
-      'stacktape.yml': DIRECTIVE_CONFIG,
+      'stacktape.yml': yamlConfig({
+        directives: 'directives:\n  - name: Greeting\n    filePath: ./src/greeting.ts:readGreeting\n',
+        greeting: '$Greeting()'
+      }),
       'src/greeting.ts': `import { readFileSync } from 'node:fs';
 export const readGreeting = () => readFileSync('node_modules/greeting/index.js', 'utf8');
 `
     }
+  ],
+  [
+    'a late $File',
+    {
+      'greeting/text.json': '{ "text": "hello from an installed package" }',
+      'stacktape.yml': yamlConfig({ greeting: "$File('./node_modules/greeting/text.json').text" })
+    }
+  ],
+  [
+    'a $FileRaw inside another late argument',
+    {
+      'stacktape.yml': yamlConfig({
+        greeting: "$Format('{}-{}', $Stage(), $FileRaw('./node_modules/greeting/index.js'))"
+      })
+    }
   ]
-] as const) {
+] as [string, Record<string, string>][]) {
   test(`synth installs the dependencies that ${name} reads`, async () => {
     const { template, installedDependencies } = await synthesize({ files });
     expect(installedDependencies).toBe(true);
     expect(JSON.stringify(template)).toContain('hello from an installed package');
   });
 }
+
+test('synth installs nothing for late directives that only read the configuration', async () => {
+  const { installedDependencies } = await synthesize({
+    files: { 'stacktape.yml': yamlConfig({ greeting: "$ResourceParam('files', 'arn')" }) }
+  });
+  expect(installedDependencies).toBe(false);
+});
 
 test('a Console-only config feature fails account-free validation with the fix', async () => {
   const aws = await startAwsFake();
