@@ -7,7 +7,7 @@ import { parse } from 'yaml';
 import { composeConfig } from '@stacktape/config-inference/compose';
 import { PROJECT_FACTS_SCHEMA_VERSION, projectFactsSchema } from '@stacktape/config-inference/facts';
 import * as authoring from '@stacktape/config-authoring';
-import { projectSettingsFromSource } from '@domain-services/config-manager/project-settings';
+import { projectSettingsFromSource, readPlainSettings } from '@domain-services/config-manager/project-settings';
 import { renderTypeScript, renderYaml, writeComposedConfig } from './write-config';
 import { valueAt } from '../../tests/value-at';
 
@@ -161,6 +161,8 @@ describe('the two formats', () => {
       projectName: 'orders',
       region: 'eu-central-1'
     });
+    // Every command reads them, so the generated form must not need the TypeScript parser.
+    expect(readPlainSettings(typescript)).toBeDefined();
     expect(Object.keys(yaml).slice(0, 2)).toEqual(['projectName', 'region']);
     expect(evaluateEmitted(typescript)).toMatchObject({ projectName: 'orders', region: 'eu-central-1' });
   });
