@@ -13,7 +13,7 @@ import { pickJsBundleOptions } from '../runtime-contracts';
 import type { LanguageSpecificBundleOutput, PackagingOutput, ResolvedPackageDependency } from '../runtime-contracts';
 
 import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
-import { basename, extname, join, sep } from 'node:path';
+import { basename, extname, isAbsolute, join, normalize, sep } from 'node:path';
 import {
   buildEsDevDockerfile,
   buildEsDockerfile,
@@ -108,7 +108,15 @@ export const buildJsBundleImage = async ({
     skipDigestCalculation: devMode
   });
 
-  const { outcome, distIndexFilePath, digest, sourceFiles, distFolderPath, ...otherOutputProps } = bundlingOutput;
+  const {
+    outcome,
+    distIndexFilePath,
+    digest,
+    sourceFiles,
+    distFolderPath,
+    explicitlyIncludedFiles = [],
+    ...otherOutputProps
+  } = bundlingOutput;
   const languageSpecificBundleOutput = normalizeLanguageSpecificBundleOutput(
     bundlingOutput.languageSpecificBundleOutput
   );
@@ -177,11 +185,11 @@ export const buildJsBundleImage = async ({
   });
   const { buildContextPath, files } = await arrangeImageFiles({
     bundlePath,
-    installer: !languageSpecificBundleOutput.es?.externalDependencies?.length
-      ? undefined
-      : runtime === 'node'
-        ? (languageSpecificBundleOutput.es.packageManager ?? 'npm')
-        : runtime,
+    runtime,
+    packageManager: languageSpecificBundleOutput.es?.externalDependencies?.length
+      ? (languageSpecificBundleOutput.es.packageManager ?? 'npm')
+      : undefined,
+    explicitlyIncludedFiles,
     keepWhole: Boolean(imageExtension)
   });
   let dockerfileContents = createEsDockerFile({
@@ -469,31 +477,54 @@ const isBundledCode = (entry: string) => entry === 'package.json' || CODE_EXTENS
  * and uploads only the code. Before, a project with Prisma installed its dependencies again and uploaded the 17 MB engine
  * with every change.
  *
+ * A package's install script can read a file the project includes, such as Puppeteer's `.puppeteerrc.cjs`, which says
+ * where in the project its browser goes. Yarn's installs, the Bun runtime's and those beside a Prisma schema have those
+ * files; npm's, pnpm's and Bun's for Node run without them.
+ *
  * `keepWhole` leaves the bundle in one piece, for code swap, which replaces all of it.
  */
 const arrangeImageFiles = async ({
   bundlePath,
-  installer,
+  runtime,
+  packageManager,
+  explicitlyIncludedFiles,
   keepWhole
 }: {
   bundlePath: string;
-  /** The package manager that installs dependencies in the image; none when everything is bundled. */
-  installer: Installer | undefined;
+  runtime: JsBundleImageRuntime;
+  /** The project's package manager; none when everything is bundled and the image installs nothing. */
+  packageManager: Installer | undefined;
+  /** What `includeFiles` matched: paths below the project, or absolute ones, which land at the root of the bundle. */
+  explicitlyIncludedFiles: string[];
   keepWhole: boolean;
 }): Promise<{ buildContextPath: string; files: EsImageFiles }> => {
   const entries = await readdir(bundlePath);
-  const installInputs = installer === undefined ? [] : await getInstallInputs(bundlePath, entries, installer);
-  if (installInputs === undefined) return { buildContextPath: bundlePath, files: { install: '.', app: [] } };
+  const knownInputs =
+    packageManager === undefined
+      ? []
+      : await getInstallInputs(bundlePath, entries, runtime === 'node' ? packageManager : runtime);
+  if (knownInputs === undefined) return { buildContextPath: bundlePath, files: { install: '.', app: [] } };
+  const installsBesideIncludedFiles =
+    packageManager !== undefined &&
+    (packageManager === 'yarn' || runtime !== 'node' || knownInputs.some((entry) => entry !== 'package.json'));
   if (keepWhole) {
-    if (installer === undefined) return { buildContextPath: bundlePath, files: { app: ['.'] } };
+    if (packageManager === undefined) return { buildContextPath: bundlePath, files: { app: ['.'] } };
     // Copying the whole bundle over the install would put back the inputs the install extended.
-    return installInputs.some((entry) => entry !== 'package.json')
+    return installsBesideIncludedFiles
       ? { buildContextPath: bundlePath, files: { install: '.', app: [] } }
       : {
           buildContextPath: bundlePath,
-          files: { install: installInputs[0], app: ['.'], installedManifest: true }
+          files: { install: knownInputs[0], app: ['.'], installedManifest: true }
         };
   }
+  const includedEntries = new Set(
+    explicitlyIncludedFiles.map((path) =>
+      isAbsolute(path) ? basename(path) : normalize(path).split(sep).find(Boolean)
+    )
+  );
+  const installInputs = entries.filter(
+    (entry) => knownInputs.includes(entry) || (installsBesideIncludedFiles && includedEntries.has(entry))
+  );
   const buildContextPath = join(bundlePath, '.image-layers');
   await rm(buildContextPath, { recursive: true, force: true });
   const rest = entries.filter((entry) => !installInputs.includes(entry));
@@ -515,7 +546,7 @@ const arrangeImageFiles = async ({
     buildContextPath,
     files: {
       install: layers.install.length ? 'install/' : undefined,
-      app: [...(layers.assets.length ? ['assets/'] : []), 'code/']
+      app: [...(layers.assets.length ? ['assets/'] : []), ...(layers.code.length ? ['code/'] : [])]
     }
   };
 };

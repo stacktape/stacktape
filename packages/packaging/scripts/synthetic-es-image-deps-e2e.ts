@@ -10,8 +10,8 @@
  *    must change, and the image must print the edited handler's output;
  * 3. `v3`, after a change to the dependency's version only: the npm install step must run again, installing it;
  * 4. `cjs1` and `cjs2`, CommonJS output, which has no generated manifest, before and after a handler-only edit;
- *    `inputs1` and `inputs2`, the same for a bundle that brings in a Prisma schema, which the install reads, and another
- *    file: a handler-only edit must reuse the install and the other file's layer;
+ *    The CommonJS bundle also brings in a file, whose layer a handler-only edit must reuse. `inputs1` and `inputs2` are
+ *    the same for a bundle with a Prisma schema and a tool's configuration, both of which must be there for the install;
  * 5. `pnpm1` to `pnpm-cjs2`, the same sequence for a pnpm project, where every step of the dependency stage (pnpm
  *    itself, the lifecycle policy, `pnpm add` and the explicit lifecycle scripts) must be reused by handler-only edits;
  * 6. `pnpm-nested`, whose bundle brings in a nested manifest with `includeFiles`: pnpm reads it, so the image must keep
@@ -131,7 +131,14 @@ const projectOf = (packageManager: PackageManager) =>
 const fixtureOf = (label: string) => ({
   packageManager: (['pnpm', 'yarn', 'bun'] as const).find((name) => label.startsWith(name)) ?? ('npm' as const),
   outputModuleFormat: (label.includes('cjs') ? 'cjs' : 'esm') as 'cjs' | 'esm',
-  includeFiles: label === 'pnpm-nested' ? ['assets/**'] : label.startsWith('inputs') ? ['schema.prisma', 'data/**'] : []
+  includeFiles:
+    label === 'pnpm-nested'
+      ? ['assets/**']
+      : label.startsWith('inputs')
+        ? ['schema.prisma', '.toolrc.cjs']
+        : label.startsWith('cjs')
+          ? ['data/**']
+          : []
 });
 const dockerEnv = { ...Bun.env, DOCKER_CONFIG: dockerConfig };
 const docker = (args: string[]) => run('docker', args, undefined, dockerEnv);
@@ -151,21 +158,21 @@ const hashTree = async (root: string) => {
 /**
  * A project whose handler imports `ms`, kept out of the bundle so the image installs it with the project's package
  * manager. `nestedManifest` adds a manifest below the project for `includeFiles` to bring into the bundle, and
- * `installInputs` a Prisma schema, which an install reads, and a file it does not.
+ * `includedFiles` a Prisma schema, a tool's configuration, which an install script may read, and a data file.
  */
 const writeProject = async ({
   marker,
   msVersion,
   packageManager = 'npm',
   nestedManifest = false,
-  installInputs = false,
+  includedFiles = false,
   project = projectOf(packageManager)
 }: {
   marker: string;
   msVersion: string;
   packageManager?: PackageManager;
   nestedManifest?: boolean;
-  installInputs?: boolean;
+  includedFiles?: boolean;
   project?: string;
 }) => {
   await write(
@@ -248,8 +255,9 @@ const writeProject = async ({
       `${JSON.stringify({ name: 'es-image-deps-assets', version: '1.0.0', private: true }, null, 2)}\n`
     );
   }
-  if (installInputs) {
+  if (includedFiles) {
     await write(join(project, 'schema.prisma'), 'generator client {\n  provider = "prisma-client-js"\n}\n');
+    await write(join(project, '.toolrc.cjs'), 'module.exports = {};\n');
     await write(join(project, 'data', 'words.txt'), 'included\n');
   }
   // What the bundler reads to learn the version; the image installs the real package.
@@ -1183,13 +1191,13 @@ if (packageLabel) {
       packaged.push(await packageInFreshProcess('v2'));
       await writeProject({ marker: 'handler-v2', msVersion: '2.1.2' });
       packaged.push(await packageInFreshProcess('v3'));
-      await writeProject({ marker: 'handler-cjs1', msVersion: '2.1.2' });
+      await writeProject({ marker: 'handler-cjs1', msVersion: '2.1.2', includedFiles: true });
       packaged.push(await packageInFreshProcess('cjs1'));
-      await writeProject({ marker: 'handler-cjs2', msVersion: '2.1.2' });
+      await writeProject({ marker: 'handler-cjs2', msVersion: '2.1.2', includedFiles: true });
       packaged.push(await packageInFreshProcess('cjs2'));
-      await writeProject({ marker: 'handler-inputs1', msVersion: '2.1.2', installInputs: true });
+      await writeProject({ marker: 'handler-inputs1', msVersion: '2.1.2', includedFiles: true });
       packaged.push(await packageInFreshProcess('inputs1'));
-      await writeProject({ marker: 'handler-inputs2', msVersion: '2.1.2', installInputs: true });
+      await writeProject({ marker: 'handler-inputs2', msVersion: '2.1.2', includedFiles: true });
       packaged.push(await packageInFreshProcess('inputs2'));
       await writeProject({ marker: 'handler-pnpm1', msVersion: '2.1.3', packageManager: 'pnpm' });
       packaged.push(await packageInFreshProcess('pnpm1'));
@@ -1357,27 +1365,30 @@ if (packageLabel) {
         `${cjs1.runOutput}; ms ${cjs1.installedMs}`
       );
       check(
-        'cjs2: a handler-only edit of CommonJS output reused the npm install',
-        installStepOf(cjs2).decision === 'CACHED' && cjs2.runOutput === 'es-image-deps handler-cjs2 ms=172800000',
-        `${JSON.stringify(installStepOf(cjs2))}; ${cjs2.runOutput}`
+        'cjs2: a handler-only edit of CommonJS output reused the npm install and the included file',
+        installStepOf(cjs2).decision === 'CACHED' &&
+          cjs2.build.steps.find(({ instruction }) => instruction.includes('COPY assets/ /app/'))?.decision ===
+            'CACHED' &&
+          cjs2.app.tree.includes('./data/words.txt') &&
+          cjs2.runOutput === 'es-image-deps handler-cjs2 ms=172800000',
+        `${summarize(cjs2.build.steps)}; ${cjs2.runOutput}`
       );
-      const otherFilesOf = ({ build }: Packaged) =>
-        build.steps.find(({ instruction }) => instruction.includes('COPY assets/ /app/')) ?? null;
       check(
-        'inputs1: a bundle with a Prisma schema installs beside only the schema and runs its handler',
+        'inputs1: a bundle with a Prisma schema installs beside it and the included configuration, and runs its handler',
         installStepOf(inputs1).decision === 'DONE' &&
-          !inputs1.build.dockerfile.includes('COPY . /install-dir') &&
-          inputs1.app.tree.includes('./schema.prisma') &&
-          inputs1.app.tree.includes('./data/words.txt') &&
+          inputs1.build.dockerfile.includes('COPY install/ /install-dir/') &&
+          ['schema.prisma', '.toolrc.cjs'].every((file) =>
+            existsSync(join(out, 'dist', 'inputs1', '.image-layers', 'install', file))
+          ) &&
+          ['./schema.prisma', './.toolrc.cjs'].every((file) => inputs1.app.tree.includes(file)) &&
           inputs1.runOutput === 'es-image-deps handler-inputs1 ms=172800000',
         `${JSON.stringify(installStepOf(inputs1))}; ${inputs1.runOutput}`
       );
       check(
-        'inputs2: a handler-only edit beside a Prisma schema reused the install and the included files',
+        'inputs2: a handler-only edit beside a Prisma schema reused the install',
         installStepOf(inputs2).decision === 'CACHED' &&
-          otherFilesOf(inputs2)?.decision === 'CACHED' &&
           inputs2.runOutput === 'es-image-deps handler-inputs2 ms=172800000',
-        `${JSON.stringify(installStepOf(inputs2))}; ${JSON.stringify(otherFilesOf(inputs2))}; ${inputs2.runOutput}`
+        `${JSON.stringify(installStepOf(inputs2))}; ${inputs2.runOutput}`
       );
       check(
         'yarn1: the cold build ran the Yarn install, and the image runs its handler with the dependency',
