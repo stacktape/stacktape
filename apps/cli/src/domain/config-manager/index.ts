@@ -1840,10 +1840,17 @@ export class ConfigManager {
       this.solidstartWebs.length > 0 ||
       this.tanstackWebs.length > 0 ||
       this.remixWebs.length > 0 ||
-      this.syntheticTests.length > 0 ||
-      this.awsCdkConstructs.length > 0 ||
-      this.convexes.length > 0
+      this.convexes.length > 0 ||
+      this.synthesisLoadsNodeDependencies
     );
+  }
+
+  /**
+   * Whether building the template alone reads the project's installed packages: a synthetic test's script is bundled into
+   * the template, and an AWS CDK construct runs with the project's `aws-cdk-lib`.
+   */
+  get synthesisLoadsNodeDependencies(): boolean {
+    return this.syntheticTests.length > 0 || this.awsCdkConstructs.length > 0;
   }
 
   get hooks() {

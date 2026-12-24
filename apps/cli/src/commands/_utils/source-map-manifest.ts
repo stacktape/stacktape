@@ -14,8 +14,6 @@ const parseLambdaTimestamp = (value: string | undefined) =>
   value ? Date.parse(value.replace(/([+-]\d\d)(\d\d)$/, '$1:$2')) : Number.NaN;
 
 const record = async (manifest: SourceMapManifest) => {
-  // The manifest maps errors for the Console's error tracking.
-  if (globalStateManager.isAccountFree) return;
   try {
     await recordSourceMapManifest(manifest);
   } catch (error) {
@@ -30,11 +28,12 @@ export type RecordedSourceMaps = { manifest: SourceMapManifest; aliases: Record<
 /**
  * Tells the Console which source maps describe each function `template` deploys, before the code switches: an error
  * from the new code can arrive while the deployment is still running. Returns what `recordSourceMapActivation` needs,
- * or `undefined` when no function has stored maps.
+ * or `undefined` when no function has stored maps or no Console tracks the stack's errors.
  */
 export const recordSourceMapsBeforeSwitch = async (
   template: CloudFormationTemplate
 ): Promise<RecordedSourceMaps | undefined> => {
+  if (globalStateManager.isAccountFree) return undefined;
   const manifest = deploymentArtifactManager.getSourceMapManifest(template);
   if (!manifest.functions.length) return undefined;
   await record(manifest);
@@ -87,8 +86,9 @@ export const recordSourceMapActivation = async (recorded: RecordedSourceMaps | u
   await processConcurrently(
     functions.map((entry, index) => async () => {
       try {
-        const latest = await awsSdkManager.lambda.getFunction({ lambdaResourceName: entry.lambdaName });
-        const tags = await awsSdkManager.lambda.listTags({ lambdaArn: latest.FunctionArn! });
+        const { configuration: latest, tags } = await awsSdkManager.lambda.getFunctionWithTags({
+          lambdaResourceName: entry.lambdaName
+        });
         if (tags[tagNames.codeDigest()] !== entry.digest) return;
         const activeSince = parseLambdaTimestamp(latest.LastModified);
         if (!Number.isFinite(activeSince)) return;
