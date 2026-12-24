@@ -98,6 +98,7 @@ import {
 } from './shared-layers';
 import type { KeptFunctionCode } from './kept-function-code';
 import type { KeptImage } from './kept-image';
+import { isStackLockHeldByAnother } from '@domain-services/stack-operation-lock';
 import { templateManager } from '@domain-services/template-manager';
 import { keepServiceLambdaCodeForRollback } from '@domain-services/template-manager/service-lambda-created-resources';
 import { getStacktapeServiceLambdaPermissionsBoundaryStatements } from '@domain-services/config-manager/utils/lambdas';
@@ -381,7 +382,8 @@ class DeploymentArtifactManager {
    * A stack whose creation rolls back is being deleted and no longer needs them. The CLI reports some failures, such as a
    * container that cannot start, while the creation still runs; with `endCreation`, the stack this command created is
    * deleted, as CloudFormation's automatic rollback would once the creation fails. A stack whose creation failed without
-   * rollback keeps them for the next deploy, which updates it.
+   * rollback keeps them for the next deploy, which updates it. Another first deploy or dev start of the stage that holds
+   * the stack's lock keeps them too: it uploads to the same bucket. Release this command's own lock first.
    */
   deleteArtifactStoreOfFailedFirstDeploy = async (stackName: string, { endCreation }: { endCreation: boolean }) => {
     // A failed command cancels the caller's wait for the creation, not the AWS calls. A build that fails first would
@@ -397,6 +399,7 @@ class DeploymentArtifactManager {
         roleArn: configManager.deploymentConfig?.cloudformationRoleArn
       });
     }
+    if (await isStackLockHeldByAnother({ bucketName: this.deploymentBucketName })) return;
     await this.deleteArtifactStore();
   };
 
@@ -462,7 +465,7 @@ class DeploymentArtifactManager {
     operation,
     createsStack = false
   }: {
-    operation: 'deploy' | 'rollback';
+    operation: 'deploy' | 'rollback' | 'dev start';
     /** The operation found no stack when it started and plans to create it. */
     createsStack?: boolean;
   }) => {

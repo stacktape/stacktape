@@ -12,6 +12,7 @@ import {
   STACK_LOCK_S3_KEY,
   StackLockLostError,
   takeoverAfterMs,
+  viewStackLock,
   waitForStackLock,
   type HeldStackLock,
   type StackLockedError,
@@ -59,6 +60,13 @@ export const confirmHeldStackLock = async () => {
 
 export const releaseHeldStackLock = async () => {
   await heldLock?.release();
+};
+
+/** Whether another command holds the stack's lock now. The lock of a killed command stops counting when its lease ends. */
+export const isStackLockHeldByAnother = async ({ bucketName }: { bucketName: string }) => {
+  if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return false;
+  const view = viewStackLock(await awsSdkManager.s3.getObjectIfExists({ bucketName, s3Key: STACK_LOCK_S3_KEY }));
+  return !!view && !view.ended && view.holder.invocationId !== globalStateManager.invocationId;
 };
 
 /**

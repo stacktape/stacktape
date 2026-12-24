@@ -23,6 +23,7 @@ import { deploymentArtifactManager } from '@domain-services/deployment-artifact-
 import { ensureApiGatewayCloudWatchRole } from '@domain-services/api-gateway-account';
 import { ensureManagedEmailSenders } from '@domain-services/email-sender-manager';
 import { packagingManager } from '@domain-services/packaging-manager';
+import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
 import { templateManager } from '@domain-services/template-manager';
 import { prepareTemplateForDeploy } from '@domain-services/template-manager/finalize';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
@@ -213,7 +214,7 @@ export const addDevPublicEndpoints = () => {
  * fails and leaves no stack deletes them again. One that is interrupted while CloudFormation works leaves the creation
  * running, and the next start continues with that stack.
  */
-const createArtifactStoreOfNewStack = () => {
+export const createArtifactStoreOfNewStack = () => {
   const artifactStore = deploymentArtifactManager.createArtifactStore();
   // A build failure is the error to report; these are reported where the deployment waits for them.
   artifactStore.usable.catch(() => {});
@@ -222,6 +223,8 @@ const createArtifactStoreOfNewStack = () => {
     // The hook runs when the session ends, which can be hours after the stack was created.
     if (success || stackManager.existingStackDetails) return;
     const endCreation = !interrupted && stackManager.rollsBackOnFailure && !isStackMonitoringError(err);
+    // Releasing writes to the bucket, so it has to finish before the bucket is emptied.
+    await releaseHeldStackLock();
     await deploymentArtifactManager.deleteArtifactStoreOfFailedFirstDeploy(globalStateManager.targetStack.stackName, {
       endCreation
     });
@@ -232,6 +235,62 @@ const createArtifactStoreOfNewStack = () => {
 /** Only watching the stack failed, so what CloudFormation did is unknown. */
 const isStackMonitoringError = (error: unknown) =>
   typeof error === 'object' && error !== null && 'type' in error && error.type === 'STACK_MONITORING';
+
+/**
+ * Uploads what was built and creates or updates the stack. `artifactStore` is set for a stack that does not exist yet.
+ */
+export const uploadAndDeployStack = async (
+  artifactStore: ReturnType<typeof deploymentArtifactManager.createArtifactStore> | undefined
+) => {
+  await artifactStore?.usable;
+
+  // As in `deploy`: two first starts of a stage share one bucket and use the same keys, so only one of them may upload and
+  // create the stack. The other one waits here and then stops, before it changes anything.
+  const lock = artifactStore
+    ? await holdStackLock({
+        bucketName: deploymentArtifactManager.deploymentBucketName,
+        operation: 'deploy',
+        bucketIsNew: true
+      })
+    : undefined;
+  if (lock) await deploymentArtifactManager.ensureNoReleaseSinceStart({ operation: 'dev start', createsStack: true });
+
+  // Upload artifacts
+  operationProgress.setPhase('UPLOAD');
+  await deploymentArtifactManager.uploadAllArtifacts({ includeTemplates: true });
+  await artifactStore?.completed;
+
+  // Deploy the stack
+  operationProgress.setPhase('DEPLOY');
+  try {
+    await addBoundaryToDeployedRoles({
+      deploymentArtifacts: deploymentArtifactManager,
+      stack: stackManager,
+      tui: tuiManager
+    });
+    const templateUrl = deploymentArtifactManager.cloudformationTemplateUrl;
+    // A long upload, or a paused machine, can outlast the lock.
+    await lock?.confirm();
+    const { warningMessages } = artifactStore
+      ? await stackManager.createStack(templateUrl)
+      : await stackManager.deployStack(templateUrl);
+    warningMessages?.forEach((msg) => {
+      tuiManager.warn(msg);
+    });
+    await settleStageAfterUpdate({ rolledBack: false });
+  } catch (err) {
+    // Cleanup in case error happened during deploy
+    if (stackManager.isAutoRollbackEnabled && !isStackMonitoringError(err)) {
+      await deploymentArtifactManager.deleteArtifactsRollbackedDeploy();
+      await settleStageAfterUpdate({ rolledBack: true });
+    }
+    throw err;
+  } finally {
+    await releaseStageLeaseAfterDevUpdate();
+    // Not held for the session, which can take hours.
+    await lock?.release();
+  }
+};
 
 /**
  * Deploy a stripped-down dev stack.
@@ -257,8 +316,7 @@ export const deployDevStack = async ({
 
   // As in `deploy`: a new stack's deployment bucket and image repository are created directly while the functions
   // build, and the stack is then created in one CloudFormation operation.
-  const createsStack = !stackManager.existingStackDetails;
-  const artifactStore = createsStack ? createArtifactStoreOfNewStack() : undefined;
+  const artifactStore = stackManager.existingStackDetails ? undefined : createArtifactStoreOfNewStack();
 
   // Set dev stack metadata
   calculatedStackOverviewManager.addStackMetadata({
@@ -395,39 +453,7 @@ export const deployDevStack = async ({
   // Dev stacks leave WebSocket access logs out; this covers logs that `cloudformationResources` turn on.
   await ensureApiGatewayCloudWatchRole(templateManager.getTemplate());
 
-  await artifactStore?.usable;
-
-  // Upload artifacts
-  operationProgress.setPhase('UPLOAD');
-  await deploymentArtifactManager.uploadAllArtifacts({ includeTemplates: true });
-  await artifactStore?.completed;
-
-  // Deploy the stack
-  operationProgress.setPhase('DEPLOY');
-  try {
-    await addBoundaryToDeployedRoles({
-      deploymentArtifacts: deploymentArtifactManager,
-      stack: stackManager,
-      tui: tuiManager
-    });
-    const templateUrl = deploymentArtifactManager.cloudformationTemplateUrl;
-    const { warningMessages } = createsStack
-      ? await stackManager.createStack(templateUrl)
-      : await stackManager.deployStack(templateUrl);
-    warningMessages?.forEach((msg) => {
-      tuiManager.warn(msg);
-    });
-    await settleStageAfterUpdate({ rolledBack: false });
-  } catch (err) {
-    // Cleanup in case error happened during deploy
-    if (stackManager.isAutoRollbackEnabled && !isStackMonitoringError(err)) {
-      await deploymentArtifactManager.deleteArtifactsRollbackedDeploy();
-      await settleStageAfterUpdate({ rolledBack: true });
-    }
-    throw err;
-  } finally {
-    await releaseStageLeaseAfterDevUpdate();
-  }
+  await uploadAndDeployStack(artifactStore);
 
   // The template just deployed is the deployed one for cleanup and for the rest of the session.
   templateManager.oldTemplate = templateManager.getTemplate();
