@@ -33,6 +33,13 @@ export const getDirectiveName = (str: string) => {
   return match[0];
 };
 
+/** The names of all directives in `value`, including the ones used as arguments of another directive. */
+export const getDirectiveNames = (value: unknown): string[] => {
+  if (typeof value === 'string')
+    return getIsDirective(value) ? [...value.matchAll(/\$(\w+)\(/g)].map(([, name]) => name) : [];
+  return typeof value === 'object' && value !== null ? Object.values(value).flatMap(getDirectiveNames) : [];
+};
+
 /** A literal argument, or a directive used as an argument, which carries its definition. */
 export type DirectiveParam =
   | { name: string; isDirective: true; definition: string; value: null }
