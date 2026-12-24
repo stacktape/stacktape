@@ -209,8 +209,15 @@ export const editJavaScript = (
   edits: TextEdit[]
 ) => ({ code: applyTextEdits(code, edits), sourceMap: sourceMap && shiftSourceMap(sourceMap, code, edits) });
 
-/** The edit that renames the map a file's `sourceMappingURL` comment, its last line, names. */
-export const getSourceMappingUrlEdit = (code: string, mapName: string): TextEdit | null => {
+/**
+ * The edit that renames the map a file's `sourceMappingURL` comment, its last line, names. A file without a map has no
+ * such comment; the same text in it belongs to the project's own code.
+ */
+export const getSourceMappingUrlEdit = (
+  { code, sourceMap }: { code: string; sourceMap?: SourceMapJson | undefined },
+  mapName: string
+): TextEdit | null => {
+  if (!sourceMap) return null;
   const start = code.lastIndexOf('//# sourceMappingURL=');
   const match = start === -1 ? null : /^\/\/# sourceMappingURL=\S+\.js\.map/.exec(code.slice(start));
   return match && { start, end: start + match[0].length, text: `//# sourceMappingURL=${mapName}` };

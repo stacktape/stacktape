@@ -589,7 +589,7 @@ export const buildEsCode = async ({
           ),
           // If user exports `handler` but not `default`, append a re-export for Lambda runtime compatibility.
           outputModuleFormat === 'esm' ? getDefaultExportEdit(emitted.code) : null,
-          getSourceMappingUrlEdit(emitted.code, `${basename(distPath)}.map`)
+          getSourceMappingUrlEdit(emitted, `${basename(distPath)}.map`)
         ].filter((edit) => edit !== null)
       ),
       appendedCode: outputModuleFormat === 'cjs' && isLambda ? CJS_HANDLER_INTEROP : '',

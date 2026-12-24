@@ -1073,7 +1073,7 @@ const writeFunctionPackages = async ({
         const entry = getEmitted(files, entryPath);
         const entryEdits = [
           ...getChunkImportEdits(entry.code, getChunkPrefixFor(layeredChunkNames, './chunks/')),
-          ...[getDefaultExportEdit(entry.code), getSourceMappingUrlEdit(entry.code, 'index.js.map')].filter(
+          ...[getDefaultExportEdit(entry.code), getSourceMappingUrlEdit(entry, 'index.js.map')].filter(
             (edit) => edit !== null
           )
         ];
