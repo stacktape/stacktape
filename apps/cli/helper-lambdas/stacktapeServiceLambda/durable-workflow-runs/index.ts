@@ -30,9 +30,6 @@ export const MAX_PAGES = 100;
 
 type RunStatus = keyof typeof DURABLE_WORKFLOW_RUN_METRICS;
 
-export const isDurableWorkflowRunCheckEvent = (event: unknown): event is DurableWorkflowRunCheckInput =>
-  Boolean((event as Partial<DurableWorkflowRunCheckInput>)?.durableWorkflowRunCheck?.functionName);
-
 /** The whole minute a check counts: the one before the minute preceding the scheduled time. */
 export const getCheckedWindow = (time: string) => {
   const scheduled = Date.parse(time);

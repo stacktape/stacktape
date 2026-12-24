@@ -472,6 +472,11 @@ export const initializeStackOperationLifecycle = async ({
     phase: 'INITIALIZE'
   });
 
+  // Only the summary of a deployment shows what the stack spends. A new stack has spent nothing, so its deploy waits for
+  // the answer while it builds (see `deployLocally`).
+  const budgetsLoaded = commandModifiesStack ? budgetManager.init({ parent: loadMetadataFromAwsActivity }) : undefined;
+  budgetsLoaded?.catch(() => {});
+
   // we are using allSettled instead of all because we want all operations to finish before throwing (especially startStackOperationRecording)
   // at the same time we want to make execution as fast and parallel as possible
   try {
@@ -512,8 +517,6 @@ export const initializeStackOperationLifecycle = async ({
         reuseVpc: configManager.reuseVpcConfig,
         resourcesRequiringPrivateSubnet: configManager.allResourcesRequiringPrivateSubnets
       }),
-      // Only the summary of a deployment shows what the stack spends.
-      commandModifiesStack ? budgetManager.init({ parent: loadMetadataFromAwsActivity }) : undefined,
       domainManager.init({
         domains: configManager.allUsedDomainsInConfig,
         fromParameterStore: true,
@@ -534,6 +537,7 @@ export const initializeStackOperationLifecycle = async ({
       }),
       notificationManager.init({ consoleApiAccess: usesConsole })
     ]);
+    if (stackManager.existingStackDetails) await budgetsLoaded;
     await Promise.all([
       deployedStackOverviewManager.init({
         stackDetails: stackManager.existingStackDetails,
@@ -715,7 +719,9 @@ export const initializeStackServicesForLocalResolve = async () => {
     stackManager.init({
       stackName: stackContext.stackName,
       commandModifiesStack: false,
-      commandRequiresDeployedStack: false
+      commandRequiresDeployedStack: false,
+      whileLoadingResourceDetails: () =>
+        templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName })
     }),
     vpcManager.init({
       reuseVpc: configManager.reuseVpcConfig,
@@ -724,7 +730,6 @@ export const initializeStackServicesForLocalResolve = async () => {
   ]);
   await notificationManager.init({ consoleApiAccess: !globalStateManager.isAccountFree });
   await Promise.all([
-    templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName }),
     deployedStackOverviewManager.init({
       stackDetails: stackManager.existingStackDetails,
       stackResources: stackManager.existingStackResources
@@ -950,16 +955,15 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
     stackName,
     commandModifiesStack,
     commandRequiresDeployedStack: true,
-    takeStackLock: stackLockOperation && takeStackLockAtStart(stackLockOperation)
+    takeStackLock: stackLockOperation && takeStackLockAtStart(stackLockOperation),
+    whileLoadingResourceDetails: () =>
+      templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName })
   });
 
-  await Promise.all([
-    templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName }),
-    deployedStackOverviewManager.init({
-      stackDetails: stackManager.existingStackDetails,
-      stackResources: stackManager.existingStackResources
-    })
-  ]);
+  await deployedStackOverviewManager.init({
+    stackDetails: stackManager.existingStackDetails,
+    stackResources: stackManager.existingStackResources
+  });
 
   const { existingStackDetails } = stackManager;
   const { stackInfoMap } = deployedStackOverviewManager;

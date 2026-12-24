@@ -19,6 +19,7 @@ import { operationProgress, operationSession, selectStackProgress } from '../../
 import { awsSdkManager } from '../../src/utils/aws-sdk-manager';
 import { EcsServiceDeploymentStatusPoller } from '../../src/aws/ecs-deployment-monitoring';
 import { calculatedStackOverviewManager } from '../../src/domain/calculated-stack-overview-manager';
+import { resetDomainServiceInitialization } from '../../src/utils/decorators';
 import * as time from '../../src/utils/time';
 import * as misc from '../../src/utils/misc';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
@@ -894,6 +895,73 @@ describe('a deploy that fails without automatic rollback', () => {
   });
 });
 
+describe('loading a deployed stack', () => {
+  test.each([
+    { loadsResourceDetails: true, reads: ['template', 'tags'] },
+    { loadsResourceDetails: false, reads: ['template'] }
+  ])('loads the template beside the function tags: %o', ({ loadsResourceDetails, reads: expectedReads }) =>
+    withCredentiallessSynthesisBoundary(async () => {
+      const { existingStackDetails, existingStackResources } = stackManager;
+      const { localTargetAwsAccount } = globalStateManager;
+      globalStateManager.localTargetAwsAccount = {
+        id: 'local-account',
+        organizationId: 'local',
+        name: 'local',
+        awsAccountId: '123456789012',
+        connectionMode: 'BASIC',
+        state: 'ACTIVE',
+        primaryRegions: ['eu-west-1'],
+        defaultRegion: 'eu-west-1'
+      };
+      globalStateManager.rawCommands = ['logs'];
+      globalStateManager.rawArgs = { region: 'eu-west-1' };
+      resetDomainServiceInitialization();
+      const reads: string[] = [];
+      const templateLoading = Promise.withResolvers<void>();
+      const spies = [
+        spyOn(awsSdkManager.cloudFormation, 'getDetails').mockResolvedValue(stackDetails('UPDATE_COMPLETE')),
+        spyOn(awsSdkManager.cloudFormation, 'getResources').mockResolvedValue([
+          {
+            LogicalResourceId: 'ApiFunction',
+            PhysicalResourceId: `${stackName}-api`,
+            ResourceType: 'AWS::Lambda::Function',
+            ResourceStatus: 'CREATE_COMPLETE',
+            LastUpdatedTimestamp: started
+          }
+        ]),
+        // The tags arrive only once the template is loading, so reading the template after them would never finish.
+        spyOn(awsSdkManager.lambda, 'getFunctionWithTags').mockImplementation(async () => {
+          await templateLoading.promise;
+          reads.push('tags');
+          return { configuration: {}, tags: { team: 'payments' } };
+        })
+      ];
+      try {
+        await stackManager.init({
+          stackName,
+          commandModifiesStack: false,
+          commandRequiresDeployedStack: true,
+          loadsResourceDetails,
+          whileLoadingResourceDetails: async () => {
+            expect(stackManager.existingStackDetails?.StackName).toBe(stackName);
+            reads.push('template');
+            templateLoading.resolve();
+          }
+        });
+        expect(reads).toEqual([...expectedReads]);
+        expect(
+          stackManager.existingStackResources.map(({ LogicalResourceId, tags }) => [LogicalResourceId, tags])
+        ).toEqual([['ApiFunction', loadsResourceDetails ? [{ key: 'team', value: 'payments' }] : undefined]]);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+        resetDomainServiceInitialization();
+        globalStateManager.localTargetAwsAccount = localTargetAwsAccount;
+        Object.assign(stackManager, { existingStackDetails, existingStackResources });
+      }
+    })
+  );
+});
+
 describe('continuing a stack an earlier deploy left failed', () => {
   const withStack = (status: StackDetails['StackStatus'], run: () => void) => {
     globalStateManager.rawCommands = ['deploy'];
@@ -1557,5 +1625,64 @@ describe('a container that cannot start, seen before CloudFormation gives up on 
     const { cancelled, message } = await failingService(false);
     expect(cancelled).toBe(0);
     expect(message).toContain('1. api\n     Service api failed to start');
+  });
+});
+
+describe('loading a stack', () => {
+  /** Loads a stack whose resource list arrives only once the lock is taken. Returns the order of the requests. */
+  const loadWithLock = async (stackMayHaveChanged: boolean) => {
+    const order: string[] = [];
+    const lockTaken = Promise.withResolvers<void>();
+    const getDetails = spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(async () => {
+      order.push('details');
+      return stackDetails('UPDATE_COMPLETE');
+    });
+    const getResources = spyOn(awsSdkManager.cloudFormation, 'getResources').mockImplementation(async () => {
+      order.push('list');
+      const listed = order.filter((step) => step === 'list').length;
+      await lockTaken.promise;
+      return [
+        {
+          LogicalResourceId: `Listing${listed}`,
+          ResourceType: 'AWS::SQS::Queue',
+          PhysicalResourceId: 'queue',
+          ResourceStatus: 'CREATE_COMPLETE',
+          LastUpdatedTimestamp: started
+        }
+      ];
+    });
+    resetDomainServiceInitialization();
+    try {
+      await stackManager.init({
+        stackName,
+        commandModifiesStack: false,
+        commandRequiresDeployedStack: true,
+        takeStackLock: async () => {
+          order.push('lock');
+          lockTaken.resolve();
+          return { stackMayHaveChanged, abandon: () => {} };
+        }
+      });
+      return {
+        order,
+        resources: stackManager.existingStackResources.map(({ LogicalResourceId }) => LogicalResourceId)
+      };
+    } finally {
+      resetDomainServiceInitialization();
+      getDetails.mockRestore();
+      getResources.mockRestore();
+    }
+  };
+
+  test('takes the lock without waiting for the resource list', async () => {
+    const { order, resources } = await loadWithLock(false);
+    expect(order).toEqual(['list', 'details', 'lock']);
+    expect(resources).toEqual(['Listing1']);
+  });
+
+  test('lists the resources again when another operation may have changed them before the lock was taken', async () => {
+    const { order, resources } = await loadWithLock(true);
+    expect(order).toEqual(['list', 'details', 'lock', 'details', 'list']);
+    expect(resources).toEqual(['Listing2']);
   });
 });
