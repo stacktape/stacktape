@@ -327,7 +327,7 @@ export const endDevSession = ({
       mode: 0o600
     });
   } else {
-    process.once('exit', () => process.stderr.write(`\n${message}\n`));
+    applicationManager.addLastWords(message);
   }
   // The same path as Ctrl+C and the agent's stop route.
   stop();

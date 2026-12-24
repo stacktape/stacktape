@@ -266,6 +266,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
       })
     });
   } catch (err) {
+    applicationManager.markCommandEnded();
     // Already reported: the command's own work succeeded.
     if (completedCommandError && err === completedCommandError) throw err;
     markTiming('command:failed');
@@ -297,6 +298,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
     // A notices refresh still in flight must not outlive the command or keep the process running.
     announcementsManager.stop();
     // The process exits when the command ends, which would cut off the cleanup after Ctrl+C. It writes the result too.
+    applicationManager.markCommandEnded();
     await applicationManager.interruptionHandled;
   }
 };
