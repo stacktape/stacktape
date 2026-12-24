@@ -1136,7 +1136,7 @@
         },
         "Policies": [
           {
-            "PolicyName": "lambda-access",
+            "PolicyName": "stack-read-access",
             "PolicyDocument": {
               "Version": "2012-10-17",
               "Statement": [
@@ -1177,15 +1177,7 @@
                       "aws:ResourceTag/stp:stack-name": "j2-v3-baseline-j2base"
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "dynamodb-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1211,15 +1203,7 @@
                       "aws:ResourceTag/stp:stack-name": "j2-v3-baseline-j2base"
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "s3-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1242,15 +1226,7 @@
                       "Fn::Sub": "arn:aws:s3:::*932f0975*/*"
                     }
                   ]
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "sqs-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1269,15 +1245,7 @@
                       "aws:ResourceTag/stp:stack-name": "j2-v3-baseline-j2base"
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "sns-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": ["sns:GetTopicAttributes", "sns:ListSubscriptionsByTopic", "sns:ListTagsForResource"],
@@ -1291,15 +1259,7 @@
                       "aws:ResourceTag/stp:stack-name": "j2-v3-baseline-j2base"
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "eventbridge-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1321,15 +1281,7 @@
                       "aws:ResourceTag/stp:stack-name": "j2-v3-baseline-j2base"
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "stepfunctions-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1352,15 +1304,7 @@
                       "aws:ResourceTag/stp:stack-name": "j2-v3-baseline-j2base"
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "logs-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1392,15 +1336,7 @@
                       }
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "ecs-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1432,15 +1368,7 @@
                       }
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "cognito-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1463,15 +1391,7 @@
                       "aws:ResourceTag/stp:stack-name": "j2-v3-baseline-j2base"
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "secretsmanager-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": ["secretsmanager:DescribeSecret", "secretsmanager:ListSecretVersionIds"],
@@ -1485,15 +1405,7 @@
                       "aws:ResourceTag/stp:stack-name": "j2-v3-baseline-j2base"
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "cloudformation-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1510,15 +1422,7 @@
                       "Fn::Sub": "${AWS::StackId}"
                     }
                   ]
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "cloudwatch-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1537,15 +1441,7 @@
                       }
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "batch-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": [
@@ -1576,15 +1472,7 @@
                       }
                     }
                   }
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "deny-dangerous-operations",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Deny",
                   "Action": [
@@ -1602,15 +1490,7 @@
                     "ssm:GetParametersByPath"
                   ],
                   "Resource": "*"
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "eventbridge-list-rules",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": ["events:ListRules"],
@@ -1619,15 +1499,7 @@
                       "Fn::Sub": "arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/j2-v3-baseline-j2base-events/*"
                     }
                   ]
-                }
-              ]
-            }
-          },
-          {
-            "PolicyName": "apigateway-access",
-            "PolicyDocument": {
-              "Version": "2012-10-17",
-              "Statement": [
+                },
                 {
                   "Effect": "Allow",
                   "Action": ["apigateway:GET"],

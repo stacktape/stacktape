@@ -6,18 +6,19 @@ import { calculatedStackOverviewManager } from '@domain-services/calculated-stac
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { PARENT_IDENTIFIER_SHARED_GLOBAL } from 'src/config/constants';
 import {
-  addFinalTemplatePolicies,
+  addFinalTemplateStatements,
+  agentRolePolicies,
   ownResourceArns,
-  policy,
+  type PolicyStatement,
   regionalArn,
-  stackIdentifierPolicies,
-  stackReadPolicies
+  stackIdentifierStatements,
+  stackReadStatements
 } from '../stack-read-policies';
 
 const DEBUG_AGENT_ROLE_LOGICAL_NAME = 'StpDebugAgentRole';
 
 /** What only the debug commands read, by the identifiers of this stack's search domains and canaries. */
-const debugOnlyPolicies = (template: CloudFormationTemplate) => {
+const debugOnlyStatements = (template: CloudFormationTemplate): PolicyStatement[] => {
   const domains = ownResourceArns(template, 'AWS::OpenSearchService::Domain', 'DomainName', (name) => [name]);
   const canaries = ownResourceArns(template, 'AWS::Synthetics::Canary', 'Name', (name) => [name]);
   return [
@@ -25,37 +26,33 @@ const debugOnlyPolicies = (template: CloudFormationTemplate) => {
     // matches `/`, and `POST /orders/_doc/_search` indexes a document.
     ...(domains.length
       ? [
-          policy('opensearch-http-access', [
-            {
-              Effect: 'Allow',
-              Action: ['es:ESHttpGet', 'es:ESHttpHead'],
-              Resource: domains.map((name) => regionalArn('es', `domain/${name}/*`))
-            }
-          ])
+          {
+            Effect: 'Allow' as const,
+            Action: ['es:ESHttpGet', 'es:ESHttpHead'],
+            Resource: domains.map((name) => regionalArn('es', `domain/${name}/*`))
+          }
         ]
       : []),
     // Synthetics creates a canary's function and log group itself, without the stack tag; both carry the canary's
     // name.
     ...(canaries.length
       ? [
-          policy('synthetics-access', [
-            {
-              Effect: 'Allow',
-              Action: ['synthetics:GetCanary', 'synthetics:GetCanaryRuns'],
-              Resource: canaries.map((name) => regionalArn('synthetics', `canary:${name}`))
-            },
-            {
-              Effect: 'Allow',
-              Action: [
-                'logs:DescribeLogStreams',
-                'logs:GetLogEvents',
-                'logs:FilterLogEvents',
-                'logs:GetLogGroupFields',
-                'logs:StartQuery'
-              ],
-              Resource: canaries.map((name) => regionalArn('logs', `log-group:/aws/lambda/cwsyn-${name}-*`))
-            }
-          ])
+          {
+            Effect: 'Allow' as const,
+            Action: ['synthetics:GetCanary', 'synthetics:GetCanaryRuns'],
+            Resource: canaries.map((name) => regionalArn('synthetics', `canary:${name}`))
+          },
+          {
+            Effect: 'Allow' as const,
+            Action: [
+              'logs:DescribeLogStreams',
+              'logs:GetLogEvents',
+              'logs:FilterLogEvents',
+              'logs:GetLogGroupFields',
+              'logs:StartQuery'
+            ],
+            Resource: canaries.map((name) => regionalArn('logs', `log-group:/aws/lambda/cwsyn-${name}-*`))
+          }
         ]
       : [])
   ];
@@ -63,7 +60,7 @@ const debugOnlyPolicies = (template: CloudFormationTemplate) => {
 
 /**
  * Creates the IAM role `aws call`, `query dynamodb` and `query opensearch` read a deployed stack with, also after a
- * failed `stacktape dev` start. It reads only this stack's resources in this stack's region (see `stackReadPolicies`).
+ * failed `stacktape dev` start. It reads only this stack's resources in this stack's region (see `stackReadStatements`).
  * It sends no write.
  */
 export const resolveDebugAgentRole = () => {
@@ -85,11 +82,11 @@ export const resolveDebugAgentRole = () => {
         }
       ]
     },
-    Policies: stackReadPolicies()
+    Policies: agentRolePolicies(stackReadStatements())
   });
-  addFinalTemplatePolicies(DEBUG_AGENT_ROLE_LOGICAL_NAME, (template) => [
-    ...stackIdentifierPolicies(template),
-    ...debugOnlyPolicies(template)
+  addFinalTemplateStatements(DEBUG_AGENT_ROLE_LOGICAL_NAME, (template) => [
+    ...stackIdentifierStatements(template),
+    ...debugOnlyStatements(template)
   ]);
 
   calculatedStackOverviewManager.addCfChildResource({
