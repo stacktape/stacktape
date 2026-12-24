@@ -356,11 +356,12 @@ export const getReleaseBundleOptions = ({
 });
 
 /**
- * Parts of Bun left out of the executable, about 1 MB of each archive: its test runner and the opt-in HTTP/3 client.
- * Customers' configurations and hook scripts run inside the executable (`script-file-runner.ts`) and a call into a
- * removed part throws, so everything else a script could call stays, such as `node:sqlite` and `node:inspector`.
+ * The part of Bun left out of the executable: the opt-in HTTP/3 client, 0.3 MB of each archive. Customers'
+ * configurations and hook scripts run inside the executable (`script-file-runner.ts`) and a call into a removed part
+ * throws, so everything else a script could call stays, such as `bun:test` (0.7 MB), whose `expect` a check after a
+ * deployment may use, `node:sqlite` and `node:inspector`.
  */
-const UNUSED_BUN_FEATURES: Bun.Build.TrimFeature[] = ['http3', 'test'];
+const UNUSED_BUN_FEATURES: Bun.Build.TrimFeature[] = ['http3'];
 
 /**
  * Release targets whose executable carries Bun bytecode, at nesting depth 1. Bun generates it on the build host, and

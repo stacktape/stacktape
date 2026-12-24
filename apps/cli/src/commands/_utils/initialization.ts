@@ -568,7 +568,7 @@ export const initializeStackOperationLifecycle = async ({
   await commandLifecycle.registerHooks(configManager.hooks);
   const nodeDependenciesRequired = packagesWorkloads
     ? configManager.hostNodeDependenciesRequired
-    : configManager.synthesisLoadsNodeDependencies;
+    : configManager.synthesisNodeDependenciesRequired;
   if (!isRemoteRunnerDeployInvocation() && nodeDependenciesRequired) {
     await dependencyInstaller.install({
       rootProjectDirPath: globalStateManager.workingDir,

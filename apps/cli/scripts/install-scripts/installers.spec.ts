@@ -296,6 +296,56 @@ exec '${process.execPath}' -e 'process.stdout.write(require("node:zlib").zstdDec
       expect(recovered.output).toContain('Could not unpack linux.tar.zst. Downloading linux.tar.gz instead.');
       expect(await downloaded()).toEqual(['linux.tar.zst', 'linux.tar.gz']);
       expect(await readFile(join(bin, 'stacktape'), 'utf8')).toContain('candidate executable');
+
+      // So is one whose decoder fails after the executable, where tar sees a complete, shorter archive.
+      await writeFile(join(payload, 'left-over.txt'), 'x');
+      await tar.c({ zstd: true, file: join(downloads, 'linux.tar.zst'), cwd: payload }, ['left-over.txt', 'stacktape']);
+      await generateReleaseChecksums({ directory: downloads });
+      const decoder = await readFile(join(commands, 'zstd'), 'utf8');
+      await writeFile(join(commands, 'zstd'), `${decoder.replace('exec ', '')}exit 1\n`);
+      await rm(requests);
+      const failedDecoder = run();
+      expect(failedDecoder.exitCode, failedDecoder.output).toBe(0);
+      expect(await downloaded()).toEqual(['linux.tar.zst', 'linux.tar.gz']);
+      expect(existsSync(join(bin, 'left-over.txt'))).toBe(false);
+
+      // So is one that can't be downloaded.
+      await writeFile(join(commands, 'zstd'), decoder);
+      await rm(join(downloads, 'linux.tar.zst'));
+      await rm(requests);
+      const refused = run();
+      expect(refused.exitCode, refused.output).toBe(0);
+      expect(refused.output).toContain('Could not download linux.tar.zst. Downloading linux.tar.gz instead.');
+      expect(await downloaded()).toEqual(['linux.tar.zst', 'linux.tar.gz']);
+
+      // So is one without the executable.
+      await tar.c({ zstd: true, file: join(downloads, 'linux.tar.zst'), cwd: payload }, ['left-over.txt']);
+      await generateReleaseChecksums({ directory: downloads });
+      await rm(requests);
+      const incomplete = run();
+      expect(incomplete.exitCode, incomplete.output).toBe(0);
+      expect(incomplete.output).toContain('linux.tar.zst does not contain the stacktape executable.');
+      expect(await downloaded()).toEqual(['linux.tar.zst', 'linux.tar.gz']);
+      expect(existsSync(join(bin, 'left-over.txt'))).toBe(false);
+
+      // The checksums are read whole before anything is downloaded.
+      const manifest = await readFile(join(downloads, 'SHA256SUMS'), 'utf8');
+      const zstdLine = manifest.split('\n').find((line) => line.endsWith('linux.tar.zst'));
+      for (const invalid of [`${manifest}${zstdLine}\n`, `${manifest}not a checksum\n`]) {
+        await writeFile(join(downloads, 'SHA256SUMS'), invalid);
+        await rm(requests);
+        const refusedManifest = run();
+        expect(refusedManifest.exitCode).not.toBe(0);
+        expect(refusedManifest.output).toContain('have an invalid or duplicate line. Nothing was installed.');
+        expect(await downloaded()).toEqual([]);
+      }
+      await rm(join(downloads, 'linux.tar.zst'));
+
+      // One the release does not list is not asked for.
+      await generateReleaseChecksums({ directory: downloads });
+      await rm(requests);
+      expect(run().exitCode).toBe(0);
+      expect(await downloaded()).toEqual(['linux.tar.gz']);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

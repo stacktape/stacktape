@@ -85,7 +85,8 @@ import { processAllNodesSync, traverseToMaximalExtent } from '@utils/misc';
 import { isAuroraEngine } from 'src/aws/rds-engines';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
-import { getIsDirective, getNestedDirectiveReferences } from '@utils/directives';
+import { getDirectiveNames, getIsDirective, getNestedDirectiveReferences } from '@utils/directives';
+import { DIRECTIVES_WITHOUT_PROJECT_FILES } from './built-in-directives';
 import { getNestedSecretReferences } from './secret-references';
 import { requireApexDomain } from '@utils/domains';
 import { recordConfigResources } from '@utils/telemetry-context';
@@ -1841,16 +1842,30 @@ export class ConfigManager {
       this.tanstackWebs.length > 0 ||
       this.remixWebs.length > 0 ||
       this.convexes.length > 0 ||
-      this.synthesisLoadsNodeDependencies
+      this.syntheticTests.length > 0 ||
+      this.awsCdkConstructs.length > 0
     );
   }
 
   /**
-   * Whether building the template alone reads the project's installed packages: a synthetic test's script is bundled into
-   * the template, and an AWS CDK construct runs with the project's `aws-cdk-lib`.
+   * Whether building the template alone may read the project's installed packages. It installs as for a deployment unless
+   * everything left to do is known to use the configuration only. A synthetic test's script and an AppSync schema go into
+   * the template, a `buildpack` function's handler is named after its source files (`getLambdaHandler`), and a TanStack
+   * app's asset directory depends on its config file. AWS CDK constructs, transforms and custom directives are project
+   * code that can read anything.
    */
-  get synthesisLoadsNodeDependencies(): boolean {
-    return this.syntheticTests.length > 0 || this.awsCdkConstructs.length > 0;
+  get synthesisNodeDependenciesRequired(): boolean {
+    const usesOnlyTheConfiguration =
+      this.syntheticTests.length === 0 &&
+      this.awsCdkConstructs.length === 0 &&
+      this.appsyncApis.length === 0 &&
+      this.tanstackWebs.length === 0 &&
+      !this.allUserCodeLambdas.some(({ packaging }) => packaging.type === 'buildpack') &&
+      Object.keys(this.transforms).length === 0 &&
+      this.finalTransform === null &&
+      !this.rawConfig?.directives?.length &&
+      getDirectiveNames(this.loadedConfig).every((name) => DIRECTIVES_WITHOUT_PROJECT_FILES.has(name));
+    return !usesOnlyTheConfiguration && this.hostNodeDependenciesRequired;
   }
 
   get hooks() {
