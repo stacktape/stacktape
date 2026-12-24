@@ -441,6 +441,51 @@ test('after Ctrl+C no stack is created or updated any more, so the cleanup can d
   expect(repositoryExists).toBe(false);
 });
 
+test('after Ctrl+C an upload that was sent lands before the cleanup deletes the bucket, and no other starts', async () => {
+  await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+  const answer = Promise.withResolvers<void>();
+  void manager.startWrite(async () => {
+    await answer.promise;
+    put('api/v000002-bbbb.zip', 'code');
+  });
+  applicationManager.isInterrupted = true;
+  const laterWrite = mock(async () => {});
+  void manager.startWrite(laterWrite);
+  void manager.uploadAllArtifacts({ includeTemplates: true, uploads: new Map() });
+  repositoryExists = false;
+  const cleanedUp = cleanUp({ interrupted: true });
+  await Bun.sleep(10);
+  expect(objects!.has('api/v000001-aaaa.zip')).toBe(true);
+  answer.resolve();
+  await cleanedUp;
+  expect(objects).toBeUndefined();
+  expect(laterWrite).not.toHaveBeenCalled();
+  expect(repositoryExists).toBe(false);
+});
+
+test('leaves neither the bucket nor its lock when Ctrl+C comes while a first deploy takes the lock', async () => {
+  const written = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  spies.push(
+    spyOn(awsSdkManager.s3, 'putObjectConditionally').mockImplementationOnce(async ({ body }) => {
+      const etag = put(STACK_LOCK_S3_KEY, body as string);
+      written.resolve();
+      await answer.promise;
+      return etag;
+    })
+  );
+  void lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy', bucketIsNew: true });
+  await written.promise;
+  applicationManager.isInterrupted = true;
+  const cleanedUp = cleanUp({ interrupted: true });
+  await Bun.sleep(10);
+  expect(objects!.has('api/v000001-aaaa.zip')).toBe(true);
+  answer.resolve();
+  await cleanedUp;
+  expect(objects).toBeUndefined();
+  expect(repositoryExists).toBe(false);
+});
+
 test('Ctrl+C after the stack creation was requested keeps everything, also when no stack shows yet', async () => {
   stackManager.stackCreationRequested = true;
   await cleanUp({ interrupted: true });

@@ -183,6 +183,8 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
     const endExecute = startTiming('command:execute', { command });
     commandResult = await executor();
     endExecute();
+    // The cleanup after Ctrl+C runs by itself, and ends the process.
+    if (applicationManager.isInterrupted) return;
     // A deployment that ran its hooks is finished and live. A failing `afterDeploy` hook therefore fails the command
     // without reporting or cleaning up the deployment as failed.
     let failedAfterDeployHook: HookFailure | undefined;
@@ -271,15 +273,9 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
       isInterrupted: applicationManager.isInterrupted,
       message: (err as Error)?.message?.slice(0, 200)
     });
-    if (applicationManager.isInterrupted) {
-      tuiManager.emitJsonlResult(applicationManager.interruptionResult());
-      return;
-    }
+    if (applicationManager.isInterrupted) return;
     const returnableError = await applicationManager.handleError(err);
-    if (applicationManager.isInterrupted || !returnableError) {
-      tuiManager.emitJsonlResult(applicationManager.interruptionResult());
-      return;
-    }
+    if (applicationManager.isInterrupted || !returnableError) return;
     const endReportError = startTiming('notifications:report-error');
     const { notificationManager } = await import('@domain-services/notification-manager');
     await notificationManager.reportError(returnableError.stack || returnableError.message || String(returnableError));
@@ -300,6 +296,8 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
   } finally {
     // A notices refresh still in flight must not outlive the command or keep the process running.
     announcementsManager.stop();
+    // The process exits when the command ends, which would cut off the cleanup after Ctrl+C. It writes the result too.
+    await applicationManager.interruptionHandled;
   }
 };
 

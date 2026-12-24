@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { applicationManager } from '@application-services/application-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -310,7 +311,8 @@ export const endDevSession = ({
   code,
   message,
   agentPort,
-  stop = () => process.emit('SIGINT')
+  // A second signal would cut off a cleanup that already runs.
+  stop = () => applicationManager.isInterrupted || process.emit('SIGINT')
 }: {
   code: string;
   message: string;

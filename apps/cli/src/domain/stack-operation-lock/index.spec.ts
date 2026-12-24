@@ -46,6 +46,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   lockModule.abandonHeldStackLock();
+  applicationManager.isInterrupted = false;
   spies.splice(0).forEach((spy) => spy.mockRestore());
   delete process.env.STP_STACK_LOCK_HOLDERS;
 });
@@ -98,6 +99,32 @@ describe('the stack lock of a command', () => {
     expect(lockModule.waitedForStackLockOfAnotherMachine()).toBe(true);
     expect(JSON.parse(object!.body)).toMatchObject({ installId: 'this-machine', heldBy: expect.stringContaining('@') });
   }, 15_000);
+
+  test.each([true, false])(
+    'Ctrl+C while the command takes the lock starts no further step and leaves no lock (released at exit: %p)',
+    async (releaseOnExit) => {
+      const written = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<void>();
+      spies.push(
+        spyOn(awsSdkManager.s3, 'putObjectConditionally').mockImplementationOnce(async ({ body }) => {
+          const etag = write(body as string);
+          written.resolve();
+          await answer.promise;
+          return etag;
+        })
+      );
+      const nextStep = mock(() => {});
+      void lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy', releaseOnExit }).then(nextStep);
+      await written.promise;
+      applicationManager.isInterrupted = true;
+      const ended = exitCommand(false);
+      answer.resolve();
+      await ended;
+      await Bun.sleep(10);
+      expect(JSON.parse(object!.body)).toHaveProperty('releasedAtMs');
+      expect(nextStep).not.toHaveBeenCalled();
+    }
+  );
 
   describe('while S3 does not know the bucket', () => {
     /** Answers `missing` writes with "NoSuchBucket" and accepts the ones after them. Returns how many were sent. */
