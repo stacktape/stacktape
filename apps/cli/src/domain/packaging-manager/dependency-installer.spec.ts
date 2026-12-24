@@ -171,6 +171,12 @@ describe("a pipeline's npm ci with install scripts", () => {
     }
   });
 
+  const runInCi = async (directory: string) => {
+    Object.assign(ci, { isCI: true });
+    Object.assign(process.env, { npm_config_cache: join(root, 'npm-cache'), npm_config_offline: 'true' });
+    await dependencyInstaller.install({ rootProjectDirPath: directory, activity: createDetachedActivity() });
+  };
+
   test('is kept and only the scripts run again; it is installed again when one of them fails', async () => {
     const scripted = await packDependency('fixture-scripted', {
       // Works once, like a script that needs the package as it was unpacked.
@@ -183,7 +189,7 @@ describe("a pipeline's npm ci with install scripts", () => {
     await writeJson(join(workspace, 'package.json'), {
       name: '@scripted/tool',
       version: '1.0.0',
-      scripts: { prepare: `node -e "require('node:fs').writeFileSync('prepared', '')"` }
+      scripts: { prepare: `node -e "require('node:fs').appendFileSync('prepared', 'once ')"` }
     });
     await writeJson(join(directory, 'package.json'), {
       name: 'scripted',
@@ -194,17 +200,14 @@ describe("a pipeline's npm ci with install scripts", () => {
     });
     npm(directory, 'install', '--package-lock-only', '--ignore-scripts');
     npm(directory, 'ci', '--ignore-scripts');
-    expect(await verify(directory)).toEqual([
-      npmRunPackageScripts(['fixture-scripted', '@scripted/tool']),
-      NPM_RUN_PROJECT_SCRIPTS
-    ]);
+    expect(await verify(directory)).toEqual([npmRunPackageScripts(['fixture-scripted']), NPM_RUN_PROJECT_SCRIPTS]);
     // Only npm ci, which unpacks the package again, removes this file.
     const sentinel = 'node_modules/fixture-scripted/sentinel';
     await writeFile(join(directory, sentinel), '');
-    Object.assign(ci, { isCI: true });
-    Object.assign(process.env, { npm_config_cache: join(root, 'npm-cache'), npm_config_offline: 'true' });
-    await dependencyInstaller.install({ rootProjectDirPath: directory, activity: createDetachedActivity() });
-    expect(existsSync(join(workspace, 'prepared'))).toBe(true);
+    // npm before 11 runs a workspace's `prepare` even with --ignore-scripts.
+    await rm(join(workspace, 'prepared'), { force: true });
+    await runInCi(directory);
+    expect(await readFile(join(workspace, 'prepared'), 'utf8')).toBe('once ');
     // The project's script reads what the package's script wrote, so they ran in npm's order.
     expect(existsSync(join(directory, 'generated'))).toBe(true);
     expect(existsSync(join(directory, sentinel))).toBe(true);
@@ -212,9 +215,36 @@ describe("a pipeline's npm ci with install scripts", () => {
     const scriptsRanBefore = join(root, 'scripted-again');
     await cp(directory, scriptsRanBefore, { recursive: true, verbatimSymlinks: true });
     await rm(localStatePaths.dependencyInstallHashFile({ installDirectory: scriptsRanBefore }));
-    await dependencyInstaller.install({ rootProjectDirPath: scriptsRanBefore, activity: createDetachedActivity() });
+    await runInCi(scriptsRanBefore);
     expect(existsSync(join(scriptsRanBefore, built))).toBe(true);
     expect(existsSync(join(scriptsRanBefore, sentinel))).toBe(false);
+  });
+
+  test('is installed again when a cache brought a binary of another CPU, which its script would keep', async () => {
+    // Like bcrypt 5 and ffmpeg-static, the script does nothing when its file exists. The bytes are an ELF header.
+    const downloaded = await packDependency('fixture-downloaded', {
+      installScript: `const { existsSync, writeFileSync } = require('node:fs');
+const header = Buffer.from('7f454c4602010100000000000000000003003e00', 'hex');
+if (process.arch === 'arm64') header[18] = 0xb7;
+if (!existsSync('tool')) writeFileSync('tool', header);
+`
+    });
+    const directory = join(root, 'downloaded');
+    await mkdir(directory);
+    await writeJson(join(directory, 'package.json'), {
+      name: 'downloaded',
+      private: true,
+      dependencies: { 'fixture-downloaded': downloaded }
+    });
+    npm(directory, 'install');
+    const tool = join(directory, 'node_modules', 'fixture-downloaded', 'tool');
+    const forThisMachine = await readFile(tool);
+    const forAnotherCpu = Buffer.from(forThisMachine);
+    forAnotherCpu[18] = process.arch === 'arm64' ? 0x3e : 0xb7;
+    await writeFile(tool, forAnotherCpu);
+    expect(await verify(directory)).toBeNull();
+    await runInCi(directory);
+    expect(await readFile(tool)).toEqual(forThisMachine);
   });
 });
 

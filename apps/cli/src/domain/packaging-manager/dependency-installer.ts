@@ -6,6 +6,7 @@ import { getLockFileData } from '@stacktape/packaging/bundlers/es/utils';
 import ci from 'ci-info';
 import { pathExists, readFile, realpath, remove, stat, writeFile } from 'fs-extra';
 import { createHash } from 'node:crypto';
+import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readPackageUp } from 'read-package-up';
@@ -19,6 +20,7 @@ import {
 import { parseYaml } from '@utils/yaml';
 import { exec } from '@utils/exec';
 import { CliError } from '@utils/errors';
+import { compiledFilesFitThisMachine } from '@stacktape/packaging/es/native-packages';
 import { findProjectRoot } from '@stacktape/packaging/es/project-root';
 import { localStatePaths } from 'src/config/local-state-paths';
 import { startTiming } from '@utils/timings';
@@ -318,6 +320,30 @@ const isWorkspaceEntry = (path: string) => !path.split('/').includes('node_modul
 /** The name of an installed package's folder, `@scope/name` for `node_modules/a/node_modules/@scope/name`. */
 const installedName = (path: string) => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
 
+/** `node_modules` directories npm or build tools own, which hold no code that a package's install script generated. */
+const NODE_MODULES_TOOL_DIRECTORIES = new Set(['.bin', '.cache']);
+
+/**
+ * Where install scripts write inside `node_modules`: the packages that have them, and directories without a package
+ * next to those, such as the `.prisma` client Prisma generates.
+ */
+const getInstallScriptOutputs = async (installDir: string, packagePaths: string[]) => {
+  const nodeModules = new Set([
+    'node_modules',
+    ...packagePaths.map((path) => path.slice(0, -installedName(path).length))
+  ]);
+  const generated = await Promise.all(
+    [...nodeModules].map(async (directory) =>
+      (await readdir(join(installDir, directory), { withFileTypes: true }))
+        .filter(
+          (entry) => entry.isDirectory() && entry.name.startsWith('.') && !NODE_MODULES_TOOL_DIRECTORIES.has(entry.name)
+        )
+        .map(({ name }) => join(directory, name))
+    )
+  );
+  return [...packagePaths, ...generated.flat()].map((path) => join(installDir, path));
+};
+
 /**
  * The commands that make a markerless npm tree a completed `npm ci` of exactly this lockfile, without deleting and
  * unpacking the packages again: none, or those that run install scripts, since npm does not record whether scripts ran.
@@ -331,7 +357,9 @@ const installedName = (path: string) => path.slice(path.lastIndexOf('node_module
  *   packages, so an interrupted, stale or `--omit` install is refused. Only an optional package whose `os`, `cpu` or
  *   `libc` excludes this machine may be missing: npm skips those, such as `@esbuild/darwin-arm64` on Linux;
  * - every linked package is a symlink to a workspace in this project, and every other installed `package.json` names
- *   its locked package and version.
+ *   its locked package and version;
+ * - what install scripts compiled or downloaded runs on this machine (`compiledFilesFitThisMachine`), since a script
+ *   that finds its binary from a CI cache of another machine keeps it.
  */
 export const getMissingNpmCiCommands = async ({
   installDir,
@@ -372,11 +400,11 @@ export const getMissingNpmCiCommands = async ({
     const workspaceNames = new Map(
       entries.flatMap(([path, { link, resolved }]) => (link && resolved ? [[resolved, installedName(path)]] : []))
     );
-    const packagesWithScripts = new Set(
-      entries.flatMap(([path, { hasInstallScript }]) =>
-        hasInstallScript && !isWorkspaceEntry(path) ? [installedName(path)] : []
-      )
+    const pathsWithScripts = entries.flatMap(([path, { hasInstallScript }]) =>
+      hasInstallScript && !isWorkspaceEntry(path) ? [path] : []
     );
+    const packagesWithScripts = new Set(pathsWithScripts.map(installedName));
+    const projectHasScripts = hasInstallScripts(manifest);
     const installed = await Promise.all(
       entries.map(async ([path, entry]) => {
         if (entry.link) {
@@ -394,7 +422,8 @@ export const getMissingNpmCiCommands = async ({
         if (isWorkspaceEntry(path)) {
           const workspaceName = workspaceNames.get(path);
           if (workspaceName === undefined) return false;
-          if (hasInstallScripts(installedManifest)) packagesWithScripts.add(workspaceName);
+          // The `npm install` that runs the project's scripts runs those of its workspaces first.
+          if (!projectHasScripts && hasInstallScripts(installedManifest)) packagesWithScripts.add(workspaceName);
           return (
             NPM_ROOT_DEPENDENCY_FIELDS.every((field) =>
               isDeepStrictEqual(entry[field as keyof NpmLockedPackage] ?? {}, installedManifest[field] ?? {})
@@ -409,9 +438,11 @@ export const getMissingNpmCiCommands = async ({
       })
     );
     if (!installed.every(Boolean)) return null;
+    const scriptOutputs = await getInstallScriptOutputs(installDir, pathsWithScripts);
+    if (!(await Promise.all(scriptOutputs.map(compiledFilesFitThisMachine))).every(Boolean)) return null;
     return [
       ...(packagesWithScripts.size > 0 ? [npmRunPackageScripts([...packagesWithScripts])] : []),
-      ...(hasInstallScripts(manifest) ? [NPM_RUN_PROJECT_SCRIPTS] : [])
+      ...(projectHasScripts ? [NPM_RUN_PROJECT_SCRIPTS] : [])
     ];
   } catch {
     return null;
