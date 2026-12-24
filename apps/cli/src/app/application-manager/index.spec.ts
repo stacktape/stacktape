@@ -67,7 +67,18 @@ describe('a command that is interrupted', () => {
       [process.execPath, '--no-env-file', '--preload', join(cli, 'scripts/test-preload.ts'), '-e', code],
       {
         cwd: cli,
-        env: { PATH: process.env.PATH, HOME: home, SKIP_LOADING_ENV: '1', STP_DISABLE_TELEMETRY: '1' },
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          SKIP_LOADING_ENV: '1',
+          STP_DISABLE_TELEMETRY: '1',
+          // Without these, PowerShell finds no programs and starts slowly.
+          ...(process.platform === 'win32' && {
+            SystemRoot: process.env.SystemRoot,
+            PATHEXT: process.env.PATHEXT,
+            LOCALAPPDATA: process.env.LOCALAPPDATA
+          })
+        },
         stdout: 'pipe',
         stderr: 'inherit'
       }
@@ -157,11 +168,10 @@ describe('a command that is interrupted', () => {
     const { output, exitCode } = await runInterrupted(`
       const child = Bun.spawn([process.execPath, '-e', 'console.log("ready"); setInterval(() => {}, 1000)'], { stdout: 'pipe' });
       await child.stdout.getReader().read();
-      console.log('child', child.pid);
+      void child.exited.then(() => console.log('child ended'));
       process.emit('SIGINT');
     `);
-    const childPid = Number(output.match(/child (\d+)/)?.[1]);
-    expect(() => process.kill(childPid, 0)).toThrow();
+    expect(output).toContain('child ended');
     expect(exitCode).toBe(130);
   }, 30_000);
 
