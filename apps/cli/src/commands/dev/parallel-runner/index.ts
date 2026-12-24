@@ -34,7 +34,7 @@ import { prepareImage, type PrepareImageResult } from '../container';
 import { summarizeDockerBuildError } from '../container/build-error';
 import { snapshotRunBundle } from '../container/bundle-snapshot';
 import { createOutputTail, describeMaskedContainerExit } from '../container/exit-reason';
-import { startCommandMayChangeData, waitUntilRunServes } from '../container/run-readiness';
+import { keepsRunning, startCommandMayChangeData, waitUntilRunServes } from '../container/run-readiness';
 import {
   DOCKER_HOST_NAME,
   ensureLoopbackRelays,
@@ -879,6 +879,8 @@ const startContainerWorkload = async (
     listenHost?: '127.0.0.1' | '::1';
     /** Dev mode stops it: its exit is no crash. */
     stopping: boolean;
+    /** A rebuilt run that serves but may still turn out to exit: that fails the rebuild, which reports it. */
+    onTrial?: boolean;
     stderr: () => string;
     /** What the run received, to mask its secret values where its output is quoted. */
     environment: Record<string, unknown>;
@@ -902,7 +904,7 @@ const startContainerWorkload = async (
   // The run's port is free once it exits: the stable ports and the public URL lead nowhere until a run serves again.
   const reportUnexpectedExit = (run: ContainerRun) => {
     route.ends(run);
-    if (run !== route.current || run.stopping || applicationManager.isInterrupted) return;
+    if (run !== route.current || run.stopping || run.onTrial || applicationManager.isInterrupted) return;
     reportWorkloadError(`Container stopped unexpectedly${describeExit(run)}`);
   };
   const reportWorkloadError = (error: string, hints?: string[]) => {
@@ -1037,17 +1039,23 @@ const startContainerWorkload = async (
     route.routeTo(run);
   };
 
+  const hasEnded = (run: ContainerRun) => run.exited || run.stopping || applicationManager.isInterrupted;
   /** Waits until `run` serves (see `waitUntilRunServes`); a rebuilt run must also confirm it (`confirm`). */
   const waitUntilServing = async (
     run: ContainerRun,
-    { timeoutMs = CONTAINER_READY_TIMEOUT_MS, confirm = false } = {}
+    {
+      timeoutMs = CONTAINER_READY_TIMEOUT_MS,
+      confirm = false,
+      settleMs
+    }: { timeoutMs?: number; confirm?: boolean; settleMs?: number | undefined } = {}
   ): Promise<'ready' | 'timeout' | 'stopped'> => {
     const result = await waitUntilRunServes({
       port: primaryHostPort ? run.publishedPorts[0]! : undefined,
       servesHttp,
       confirm,
       timeoutMs,
-      shouldStop: () => run.exited || run.stopping || applicationManager.isInterrupted,
+      settleMs,
+      shouldStop: () => hasEnded(run),
       onAccepted: (host) => {
         if (!switched) run.listenHost = host;
       }
@@ -1199,6 +1207,10 @@ const startContainerWorkload = async (
    * serves and keeps running (see `waitUntilServing`); the previous one stops then. When the new one exits first, or
    * does not serve in time, the previous one keeps serving. When it exits while the previous one stops, the previous
    * build starts again. The two runs alternate between two container names.
+   *
+   * An HTTP workload that answered a request has loaded its app, so it takes the ports over at once, and the developer
+   * does not wait for the rest. The previous one keeps running until the new one has shown that it stays up, and serves
+   * again when it does not. Nothing shows that a worker or another protocol's server has loaded.
    */
   const replaceBesideCurrent = async (image: PrepareImageResult, containerEnvironment: Record<string, unknown>) => {
     await openPortSwitches();
@@ -1207,7 +1219,17 @@ const startContainerWorkload = async (
     const name = previous?.name === localContainerName ? nextContainerName : localContainerName;
     await gracefullyStopContainer(name);
     const run = await launchContainer(image, containerEnvironment, name);
-    const result = await waitUntilServing(run, { confirm: true });
+    const takesOverAtOnce = servesHttp && primaryHostPort !== undefined;
+    let result = await waitUntilServing(run, { confirm: true, settleMs: takesOverAtOnce ? 0 : undefined });
+    if (result === 'ready' && takesOverAtOnce) {
+      run.onTrial = true;
+      await routeTo(run);
+      if (!(await keepsRunning({ shouldStop: () => hasEnded(run) }))) {
+        result = 'stopped';
+        if (previous) route.routeTo(previous);
+      }
+      run.onTrial = false;
+    }
     if (result === 'ready' || (result === 'timeout' && !previous?.served)) {
       await routeTo(run);
       if (previous) await stopRun(previous);
@@ -1237,7 +1259,7 @@ const startContainerWorkload = async (
     }
     throw new ExpectedError(
       'DOCKER',
-      `Container "${resourceName}" exited before it served${describeExit(run)}${stillServes}`
+      `Container "${resourceName}" exited ${run.served ? 'right after it started serving' : 'before it served'}${describeExit(run)}${stillServes}`
     );
   };
 
