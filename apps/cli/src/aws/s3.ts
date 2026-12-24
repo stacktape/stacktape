@@ -134,14 +134,12 @@ export class AwsS3 {
     policy,
     beforeRequest,
     corsRules,
-    enableTransferAcceleration,
     tags
   }: {
     bucketName: string;
     policy: Record<string, unknown>;
     beforeRequest: () => Promise<void>;
     corsRules?: CORSRule[];
-    enableTransferAcceleration?: boolean;
     tags?: Tag[];
   }) => {
     const client = this.#createClient();
@@ -149,16 +147,6 @@ export class AwsS3 {
     await this.#applySetting(bucketName, () =>
       client.send(new PutBucketPolicyCommand({ Bucket: bucketName, Policy: JSON.stringify(policy) }))
     );
-    if (enableTransferAcceleration) {
-      await this.#applySetting(bucketName, () =>
-        client.send(
-          new PutBucketAccelerateConfigurationCommand({
-            Bucket: bucketName,
-            AccelerateConfiguration: { Status: 'Enabled' }
-          })
-        )
-      );
-    }
     if (corsRules) {
       await this.#applySetting(bucketName, () =>
         client.send(new PutBucketCorsCommand({ Bucket: bucketName, CORSConfiguration: { CORSRules: corsRules } }))
@@ -170,6 +158,16 @@ export class AwsS3 {
       );
     }
   };
+
+  enableTransferAcceleration = ({ bucketName }: { bucketName: string }) =>
+    this.#applySetting(bucketName, () =>
+      this.#createClient().send(
+        new PutBucketAccelerateConfigurationCommand({
+          Bucket: bucketName,
+          AccelerateConfiguration: { Status: 'Enabled' }
+        })
+      )
+    );
 
   /**
    * S3 refuses concurrent configuration of a new bucket ("OperationAborted"), and its SDK retries that only after

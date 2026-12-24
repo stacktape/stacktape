@@ -400,6 +400,7 @@ describe('a first deploy that overlaps with the cleanup of the stage has a repos
       getPendingSharedLayer: () => undefined
     } as never);
     spies.push(
+      spyOn(awsSdkManager.s3, 'enableTransferAcceleration').mockResolvedValue(undefined as never),
       spyOn(awsSdkManager.s3, 'configureNewBucket').mockResolvedValue(undefined as never),
       spyOn(manager, 'loginToEcr').mockResolvedValue(undefined),
       spyOn(manager, 'uploadImage').mockImplementation((async () => {
@@ -464,11 +465,11 @@ test('after Ctrl+C no stack is created or updated any more, so the cleanup can d
 });
 
 describe('the bucket of a first deploy', () => {
-  const createStore = () => {
+  const createStore = ({ accelerated = false } = {}) => {
     operationProgress.setSilentMode(true);
     spies.push(
       spyOn(stackManager, 'getTags').mockReturnValue([]),
-      spyOn(configManager, 'isS3TransferAccelerationAvailableInDeploymentRegion', 'get').mockReturnValue(false)
+      spyOn(configManager, 'isS3TransferAccelerationAvailableInDeploymentRegion', 'get').mockReturnValue(accelerated)
     );
     return manager.createArtifactStore();
   };
@@ -483,6 +484,30 @@ describe('the bucket of a first deploy', () => {
     await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
     await artifactStore.complete();
     expect(policyWrittenUnder).toEqual([globalStateManager.invocationId]);
+  });
+
+  test('is accelerated before the lock, and the policy and the cleanup wait for that request', async () => {
+    objects = undefined;
+    const answer = Promise.withResolvers<void>();
+    const enabled = spyOn(awsSdkManager.s3, 'enableTransferAcceleration').mockImplementation(
+      (async () => answer.promise) as never
+    );
+    spies.push(enabled);
+    const artifactStore = createStore({ accelerated: true });
+    await artifactStore.usable;
+    expect(lockHolder()).toBeUndefined();
+    expect(enabled).toHaveBeenCalledTimes(1);
+    await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+    const completed = artifactStore.complete();
+    const cleanedUp = cleanUp();
+    await Bun.sleep(10);
+    expect(policyWrittenUnder).toEqual([]);
+    expect(objects).toBeDefined();
+    answer.resolve();
+    await completed;
+    expect(policyWrittenUnder).toEqual([globalStateManager.invocationId]);
+    await cleanedUp;
+    expect(objects).toBeUndefined();
   });
 
   test('is deleted also when AWS refused the repository before it was created', async () => {

@@ -354,7 +354,8 @@ class DeploymentArtifactManager {
    * Artifacts can be uploaded once `usable` resolves, after about 1 second. `complete` applies the bucket's policy and
    * settings, and the stack must not be created before it resolves. Call it only once this command holds the stack's
    * lock and found that no stack appeared: another first deploy uses the same bucket, and may have put its own policy on
-   * it by then, also when this command created the bucket.
+   * it by then, also when this command created the bucket. Only Transfer Acceleration is switched on right away: every
+   * deploy wants it on, and it takes a while to work.
    */
   createArtifactStore = (): { usable: Promise<unknown>; complete: () => Promise<void> } => {
     const createResourcesForArtifactsActivity = operationProgress.start({
@@ -374,8 +375,14 @@ class DeploymentArtifactManager {
       }
     );
     this.#acceleratedUploadsFromMs = Number.POSITIVE_INFINITY;
+    const accelerationEnabled = bucketCreation.then(async () => {
+      if (configManager.isS3TransferAccelerationAvailableInDeploymentRegion) {
+        await awsSdkManager.s3.enableTransferAcceleration({ bucketName });
+      }
+      this.#acceleratedUploadsFromMs = Date.now() + NEW_BUCKET_ACCELERATION_DELAY_MS;
+    });
     // Also when one of them fails: the cleanup would otherwise miss what the other one creates a moment later.
-    this.#artifactStoreCreation = Promise.allSettled([bucketCreation, repositoryCreation]).then(
+    this.#artifactStoreCreation = Promise.allSettled([bucketCreation, repositoryCreation, accelerationEnabled]).then(
       ([bucket, repository]) => ({
         bucketFailed: bucket.status === 'rejected',
         repositoryCreated: repository.status === 'fulfilled'
@@ -384,18 +391,17 @@ class DeploymentArtifactManager {
     return {
       usable,
       complete: async () => {
-        await usable;
+        // S3 can refuse two changes of a new bucket's settings at once.
+        await Promise.all([usable, accelerationEnabled]);
         await this.startWrite(() =>
           awsSdkManager.s3.configureNewBucket({
             bucketName,
             policy: getDeploymentBucketPolicy({ bucketName, region }),
             beforeRequest: this.#confirmMayWrite,
             corsRules: DEPLOYMENT_BUCKET_CORS_RULES,
-            enableTransferAcceleration: configManager.isS3TransferAccelerationAvailableInDeploymentRegion,
             tags
           })
         );
-        this.#acceleratedUploadsFromMs = Date.now() + NEW_BUCKET_ACCELERATION_DELAY_MS;
       }
     };
   };
