@@ -2,10 +2,10 @@
  * What a `package` of the measurement fixture must leave in the project's `.stacktape`, taken from the packaging code,
  * and the checks of inspected samples (`artifact-inspection.ts`) against it.
  *
- * The contract. Every command that initializes its global state snapshots the install's helper Lambdas into
- * `<invocation>/helper-lambdas/` (`loadHelperLambdaDetails`, the ZIPs the install's manifest lists), before any
- * packaging. So every sample, a failed one included, must hold exactly the install's helper-Lambda ZIPs there, byte for
- * byte as `install.json` records them. The packaging outputs are all under `<invocation>/build/`:
+ * The contract. Every command that resolves a config first snapshots the install's helper Lambdas into
+ * `<invocation>/helper-lambdas/` (`loadHelperLambdas`, the ZIPs the install's manifest lists), before any packaging.
+ * So every sample, a failed one included, must hold exactly the install's helper-Lambda ZIPs there, byte for byte as
+ * `install.json` records them. The packaging outputs are all under `<invocation>/build/`:
  * - `lambdas/<job>-<digest>.zip`, one per packaged function, and the function's unzipped dist folder `lambdas/<job>/`
  *   beside it. The per-function build (`js-bundle-lambda.ts`) and the split path
  *   (`#packageNodeLambdasWithSplitBundling`) both zip the dist folder to `<dist>.zip` and rename that to

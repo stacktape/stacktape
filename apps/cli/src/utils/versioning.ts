@@ -1,4 +1,6 @@
-import { coerce, gt, valid } from 'semver';
+import coerce from 'semver/functions/coerce';
+import gt from 'semver/functions/gt';
+import valid from 'semver/functions/valid';
 import { jsonFetch } from './http-client';
 import { valueAtPath } from './misc';
 
