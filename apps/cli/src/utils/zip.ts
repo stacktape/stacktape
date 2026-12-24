@@ -6,8 +6,7 @@ import { mkdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import { Transform } from 'node:stream';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { listArchiveEntries, matchesExecutablePattern } from '@stacktape/packaging/artifact/archive-entries';
-import { TarArchive, ZipArchive } from 'archiver';
-import * as tar from 'tar';
+import type { TarArchive, ZipArchive } from 'archiver';
 import { writeZip as writeParallelZip, ZipLimitError } from './zip-writer';
 
 export type ArchiveResult = {
@@ -153,6 +152,7 @@ export const writeZipWithArchiver = async ({
   compressionLevel: number;
   fixedTime?: boolean;
 }) => {
+  const { ZipArchive } = await import('archiver');
   const archive = new ZipArchive({ store: compressionLevel === 0, zlib: { level: compressionLevel } });
   const date = fixedTime ? { date: new Date(0) } : {};
   // `archive.file` reads the modification time from the file; an appended source has none.
@@ -210,7 +210,7 @@ export const writeZipWithArchiver = async ({
  * Tar archives are only the CLI's release archives. Their build marks every file executable on disk, so their explicit
  * patterns alone decide which entries are executable, as before.
  */
-const writeTarWithArchiver = ({
+const writeTarWithArchiver = async ({
   sourcePath,
   isDirectory,
   outputPath,
@@ -225,6 +225,7 @@ const writeTarWithArchiver = ({
   compressionLevel: number;
   store: boolean;
 }) => {
+  const { TarArchive } = await import('archiver');
   const archive = new TarArchive({ gzip: !store, gzipOptions: { level: compressionLevel } });
   return writeArchiveStream({
     archive,
@@ -385,6 +386,7 @@ export const createArchive = async ({
 export const archiveItem: ArchiveItem = async (input) => (await createArchive(input)).path;
 
 export const extractTgzArchive = async ({ sourcePath, distDirPath }: { sourcePath: string; distDirPath: string }) => {
+  const tar = await import('tar');
   await tar.x({ file: sourcePath, cwd: distDirPath });
   const distPath = join(distDirPath, basename(sourcePath).replace('.tgz', ''));
   await rename(join(distDirPath, 'package'), distPath);

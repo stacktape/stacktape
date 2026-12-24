@@ -18,13 +18,14 @@ import {
   type StackLockStore
 } from './lock';
 
-const s3Store = (bucketName: string): StackLockStore => ({
+const s3Store = (bucketName: string, bucketIsNew: boolean): StackLockStore => ({
   create: async (body) => {
     const etag = await awsSdkManager.s3.putObjectConditionally({
       bucketName,
       s3Key: STACK_LOCK_S3_KEY,
       body,
-      condition: { ifNoneMatch: '*' }
+      condition: { ifNoneMatch: '*' },
+      bucketIsNew
     });
     return etag === undefined ? 'conflict' : { etag };
   },
@@ -120,11 +121,14 @@ const describeWait = ({ holder }: StackLockedError, nowMs: number) => {
 export const holdStackLock = async ({
   bucketName,
   operation,
+  bucketIsNew = false,
   releaseOnExit = true,
   onWaiting
 }: {
   bucketName: string;
   operation: StackLockOperation;
+  /** This command has just created the bucket, so S3 may not know it yet. */
+  bucketIsNew?: boolean;
   releaseOnExit?: boolean;
   /** Also shows why the command waits, such as in a spinner. Each reason is printed once either way. */
   onWaiting?: (message: string) => void;
@@ -147,7 +151,7 @@ export const holdStackLock = async ({
   const { lock, waited } = await waitForStackLock({
     acquire: () =>
       acquireStackLock({
-        store: s3Store(bucketName),
+        store: s3Store(bucketName, bucketIsNew),
         invocationId: globalStateManager.invocationId,
         operation,
         heldBy: lockHolderName(),

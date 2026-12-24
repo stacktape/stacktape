@@ -13,9 +13,14 @@ import type {
 import { pickJsBundleOptions } from '../runtime-contracts';
 import type { LanguageSpecificBundleOutput, PackagingOutput, ResolvedPackageDependency } from '../runtime-contracts';
 
-import { readdir, readFile } from 'node:fs/promises';
-import { basename, join, sep } from 'node:path';
-import { buildEsDevDockerfile, buildEsDockerfile, type EsImageRuntimeTools } from '../docker/dockerfiles';
+import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { basename, extname, isAbsolute, join, normalize, sep } from 'node:path';
+import {
+  buildEsDevDockerfile,
+  buildEsDockerfile,
+  type EsImageFiles,
+  type EsImageRuntimeTools
+} from '../docker/dockerfiles';
 import { getFolder } from '../fs/files';
 import objectHash from 'object-hash';
 import { createEsBundle } from '../bundlers/es';
@@ -106,7 +111,15 @@ export const buildJsBundleImage = async ({
     skipDigestCalculation: devMode
   });
 
-  const { outcome, distIndexFilePath, digest, sourceFiles, distFolderPath, ...otherOutputProps } = bundlingOutput;
+  const {
+    outcome,
+    distIndexFilePath,
+    digest,
+    sourceFiles,
+    distFolderPath,
+    explicitlyIncludedFiles = [],
+    ...otherOutputProps
+  } = bundlingOutput;
   const languageSpecificBundleOutput = normalizeLanguageSpecificBundleOutput(
     bundlingOutput.languageSpecificBundleOutput
   );
@@ -115,12 +128,12 @@ export const buildJsBundleImage = async ({
     return { ...bundlingOutput, size: null, jobName: name };
   }
 
-  const buildContextPath = getFolder(distIndexFilePath);
+  const bundlePath = getFolder(distIndexFilePath);
 
   // Dev mode: use cached base image with volume mounting
   if (devMode) {
     const { imageName, devBaseImageBuilt } = await buildDevBaseImage({
-      buildContextPath,
+      buildContextPath: bundlePath,
       languageSpecificBundleOutput,
       requiresGlibcBinaries,
       nodeVersion,
@@ -169,8 +182,20 @@ export const buildJsBundleImage = async ({
   }
 
   // Production mode: full Docker build with code baked in
-  const createDockerfileStep = activity.child({ kind: 'CREATE_DOCKERFILE', title: 'Creating Dockerfile' });
-  let dockerfileContents = await createEsDockerFile({
+  const createDockerfileStep = activity.child({
+    kind: 'CREATE_DOCKERFILE',
+    title: 'Creating Dockerfile'
+  });
+  const { buildContextPath, files } = await arrangeImageFiles({
+    bundlePath,
+    runtime,
+    packageManager: languageSpecificBundleOutput.es?.externalDependencies?.length
+      ? (languageSpecificBundleOutput.es.packageManager ?? 'npm')
+      : undefined,
+    explicitlyIncludedFiles,
+    keepWhole: Boolean(imageExtension)
+  });
+  let dockerfileContents = createEsDockerFile({
     languageSpecificBundleOutput,
     requiresGlibcBinaries,
     customDockerBuildCommands: otherProps.customDockerBuildCommands,
@@ -184,7 +209,7 @@ export const buildJsBundleImage = async ({
         productionDependencies: new Set(languageSpecificBundleOutput.es?.productionDependencies)
       })
     },
-    buildContextPath
+    files
   });
   let nodeBaseDigest: string | undefined;
   if (
@@ -192,12 +217,12 @@ export const buildJsBundleImage = async ({
     !cacheFromRef &&
     !cacheToRef &&
     (languageSpecificBundleOutput.es?.externalDependencies?.length ?? 0) > 0 &&
-    dockerfileContents.includes('COPY . /app\nCOPY --from=deps /install-dir/package.json /app/package.json')
+    files.installedManifest
   ) {
     // This generated install reads only its manifest. Its actual image ID covers the runtime and installed bytes,
     // including changed transitive packages, without the application's changing source layer.
     const base = await buildGeneratedDockerImage({
-      dockerfileContents: dockerfileContents.replace('COPY . /app\n', ''),
+      dockerfileContents: dockerfileContents.replace('COPY . /app/\n', ''),
       buildDockerImage,
       imageTag: `${localImageName}-code-swap-base`,
       buildContextPath,
@@ -206,7 +231,7 @@ export const buildJsBundleImage = async ({
       cacheToRef
     });
     nodeBaseDigest = base.id;
-    dockerfileContents = `FROM ${localImageName}-code-swap-base\nCOPY . /app\nWORKDIR /app\nENV NODE_ENV=production\nCMD ["node", "index.js"]\n`;
+    dockerfileContents = `FROM ${localImageName}-code-swap-base\nCOPY . /app/\nWORKDIR /app\nENV NODE_ENV=production\nCMD ["node", "index.js"]\n`;
   }
   if (imageExtension)
     dockerfileContents = await imageExtension.transform({
@@ -348,7 +373,10 @@ const buildDevBaseImage = async ({
   }
 
   const buildPromise = (async () => {
-    const buildImageStep = activity.child({ kind: 'BUILD_IMAGE', title: 'Building dev base image' });
+    const buildImageStep = activity.child({
+      kind: 'BUILD_IMAGE',
+      title: 'Building dev base image'
+    });
 
     const dockerfileContents = buildEsDevDockerfile({
       dependencies,
@@ -380,13 +408,13 @@ const buildDevBaseImage = async ({
 };
 
 /**
- * What each package manager reads in the directory it installs into, besides the dependencies it is told to install:
- * manifests, lockfiles, configuration, hooks and installed modules. Prisma's client install script also reads the
- * schema there. The lifecycle policy replaces a bundled `pnpm-workspace.yaml` before the install, but copying the
- * bundle after the install would put it back over the policy. Bun migrates npm, Yarn and pnpm lockfiles.
+ * What each package manager reads in the directory it installs into, besides the dependencies it is told to install and
+ * the inputs in `COPIED_INSTALL_INPUTS`: lockfiles, configuration and hooks. The lifecycle policy replaces a bundled
+ * `pnpm-workspace.yaml` before the install, but copying the bundle after the install would put it back over the policy.
+ * Bun migrates npm, Yarn and pnpm lockfiles. Yarn is version 1.
  */
 const INSTALL_INPUTS = {
-  npm: new Set(['.npmrc', 'package-lock.json', 'npm-shrinkwrap.json', 'node_modules', 'schema.prisma', 'prisma']),
+  npm: new Set(['.npmrc', 'package-lock.json', 'npm-shrinkwrap.json']),
   pnpm: new Set([
     '.npmrc',
     '.pnpmfile.cjs',
@@ -394,65 +422,147 @@ const INSTALL_INPUTS = {
     'pnpm-lock.yaml',
     'pnpm-workspace.yaml',
     'package.json5',
-    'package.yaml',
-    'node_modules',
-    'schema.prisma',
-    'prisma'
+    'package.yaml'
   ]),
-  bun: new Set([
-    '.npmrc',
-    'bunfig.toml',
-    'bun.lock',
-    'bun.lockb',
-    'package-lock.json',
-    'yarn.lock',
-    'pnpm-lock.yaml',
-    'node_modules',
-    'schema.prisma',
-    'prisma'
-  ])
+  yarn: new Set(['.npmrc', '.yarnrc', '.yarnrc.yml', '.yarn', '.pnp.cjs', 'yarn.lock']),
+  bun: new Set(['.npmrc', 'bunfig.toml', 'bun.lock', 'bun.lockb', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml'])
 };
+/**
+ * What an install reads that needs nothing else from the bundle: the schema `@prisma/client`'s install script generates
+ * from, and the generated client Stacktape puts in `node_modules`. They change far less often than the source, so they
+ * are copied before the install instead of making it run after every change of the source.
+ */
+const COPIED_INSTALL_INPUTS = new Set(['schema.prisma', 'prisma', 'node_modules']);
 const PNPM_MANIFESTS = new Set(['package.json', 'package.json5', 'package.yaml']);
 /** The environment files Bun loads for an install, which can set its registry and its install scripts' environment. */
 const BUN_ENV_FILE = /^\.env(\..+)?$/;
+
+type Installer = NonNullable<NonNullable<LanguageSpecificBundleOutput['es']>['packageManager']>;
+const installsFromKnownInputs = (installer: Installer): installer is keyof typeof INSTALL_INPUTS =>
+  installer in INSTALL_INPUTS;
 
 /**
  * Whether the bundle has a manifest below its root. Before each lifecycle script, pnpm treats every manifest below the
  * project as a workspace project, and installs again when one is new.
  */
-const hasNestedManifest = async (buildContextPath: string) =>
-  (await readdir(buildContextPath, { recursive: true })).some(
+const hasNestedManifest = async (bundlePath: string) =>
+  (await readdir(bundlePath, { recursive: true })).some(
     (path) => path.includes(sep) && PNPM_MANIFESTS.has(basename(path))
   );
 
 /**
- * How the image's install can run without the bundle's source: from the bundle's generated `package.json`, which the
- * package manager extends into the runtime manifest, or from nothing when there is none. `undefined` when the bundle
- * holds anything else the install reads, such as a user manifest brought in with `includeFiles`; that install keeps
- * running beside the whole bundle.
+ * The entries of the bundle its install reads, so the image can install without the rest of it: the generated
+ * `package.json`, which the package manager extends into the runtime manifest, and `COPIED_INSTALL_INPUTS`. `undefined`
+ * when the bundle holds anything else the install reads, such as a user manifest brought in with `includeFiles`; that
+ * install keeps running beside the whole bundle.
  */
-const getIndependentInstall = async (buildContextPath: string, packageManager: keyof typeof INSTALL_INPUTS) => {
-  const entries = await readdir(buildContextPath);
-  if (entries.some((entry) => INSTALL_INPUTS[packageManager].has(entry))) return undefined;
-  if (packageManager === 'pnpm' && (await hasNestedManifest(buildContextPath))) return undefined;
-  if (packageManager === 'bun' && entries.some((entry) => BUN_ENV_FILE.test(entry))) return undefined;
-  if (!entries.includes('package.json')) return { manifest: false };
+const getInstallInputs = async (bundlePath: string, entries: string[], installer: Installer) => {
+  if (!installsFromKnownInputs(installer)) return undefined;
+  if (entries.some((entry) => INSTALL_INPUTS[installer].has(entry))) return undefined;
+  if (installer === 'pnpm' && (await hasNestedManifest(bundlePath))) return undefined;
+  if (installer === 'bun' && entries.some((entry) => BUN_ENV_FILE.test(entry))) return undefined;
+  const inputs = entries.filter((entry) => COPIED_INSTALL_INPUTS.has(entry));
+  if (!entries.includes('package.json')) return inputs;
   try {
-    const manifest = JSON.parse(await readFile(join(buildContextPath, 'package.json'), 'utf8'));
-    return JSON.stringify(manifest) === JSON.stringify({ type: 'module' }) ? { manifest: true } : undefined;
+    const manifest = JSON.parse(await readFile(join(bundlePath, 'package.json'), 'utf8'));
+    return JSON.stringify(manifest) === JSON.stringify({ type: 'module' }) ? [...inputs, 'package.json'] : undefined;
   } catch {
     return undefined;
   }
 };
 
-const createEsDockerFile = async ({
+/** What the bundler writes at the root of the bundle: the code, its source maps and the manifest that names its format. */
+const CODE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.map']);
+const isBundledCode = (entry: string) => entry === 'package.json' || CODE_EXTENSIONS.has(extname(entry));
+
+/**
+ * Sorts the bundle's top-level entries into the directories an image is built from, each one layer: what the install
+ * reads, the other files (Prisma's engine, included assets), and the code. A change of the source then builds, compresses
+ * and uploads only the code. Before, a project with Prisma installed its dependencies again and uploaded the 17 MB engine
+ * with every change.
+ *
+ * A package's install script can read a file the project includes, such as Puppeteer's `.puppeteerrc.cjs`, which says
+ * where in the project its browser goes. Yarn's installs, the Bun runtime's and those beside a Prisma schema have those
+ * files; npm's, pnpm's and Bun's for Node run without them.
+ *
+ * `keepWhole` leaves the bundle in one piece, for code swap, which replaces all of it.
+ */
+const arrangeImageFiles = async ({
+  bundlePath,
+  runtime,
+  packageManager,
+  explicitlyIncludedFiles,
+  keepWhole
+}: {
+  bundlePath: string;
+  runtime: JsBundleImageRuntime;
+  /** The project's package manager; none when everything is bundled and the image installs nothing. */
+  packageManager: Installer | undefined;
+  /** What `includeFiles` matched: paths below the project, or absolute ones, which land at the root of the bundle. */
+  explicitlyIncludedFiles: string[];
+  keepWhole: boolean;
+}): Promise<{ buildContextPath: string; files: EsImageFiles }> => {
+  const entries = await readdir(bundlePath);
+  const knownInputs =
+    packageManager === undefined
+      ? []
+      : await getInstallInputs(bundlePath, entries, runtime === 'node' ? packageManager : runtime);
+  if (knownInputs === undefined) return { buildContextPath: bundlePath, files: { install: '.', app: [] } };
+  const installsBesideIncludedFiles =
+    packageManager !== undefined &&
+    (packageManager === 'yarn' || runtime !== 'node' || knownInputs.some((entry) => entry !== 'package.json'));
+  if (keepWhole) {
+    if (packageManager === undefined) return { buildContextPath: bundlePath, files: { app: ['.'] } };
+    // Copying the whole bundle over the install would put back the inputs the install extended.
+    return installsBesideIncludedFiles
+      ? { buildContextPath: bundlePath, files: { install: '.', app: [] } }
+      : {
+          buildContextPath: bundlePath,
+          files: { install: knownInputs[0], app: ['.'], installedManifest: true }
+        };
+  }
+  const includedEntries = new Set(
+    explicitlyIncludedFiles.map((path) =>
+      isAbsolute(path) ? basename(path) : normalize(path).split(sep).find(Boolean)
+    )
+  );
+  const installInputs = entries.filter(
+    (entry) => knownInputs.includes(entry) || (installsBesideIncludedFiles && includedEntries.has(entry))
+  );
+  const buildContextPath = join(bundlePath, '.image-layers');
+  await rm(buildContextPath, { recursive: true, force: true });
+  const rest = entries.filter((entry) => !installInputs.includes(entry));
+  const layers = {
+    install: installInputs,
+    assets: rest.filter((entry) => !isBundledCode(entry)),
+    code: rest.filter(isBundledCode)
+  };
+  await Promise.all(
+    Object.entries(layers).map(async ([layer, layerEntries]) => {
+      if (!layerEntries.length) return;
+      await mkdir(join(buildContextPath, layer), { recursive: true });
+      await Promise.all(
+        layerEntries.map((entry) => rename(join(bundlePath, entry), join(buildContextPath, layer, entry)))
+      );
+    })
+  );
+  return {
+    buildContextPath,
+    files: {
+      install: layers.install.length ? 'install/' : undefined,
+      app: [...(layers.assets.length ? ['assets/'] : []), ...(layers.code.length ? ['code/'] : [])]
+    }
+  };
+};
+
+const createEsDockerFile = ({
   languageSpecificBundleOutput,
   requiresGlibcBinaries = false,
   customDockerBuildCommands,
   nodeVersion,
   runtime,
   runtimeTools,
-  buildContextPath
+  files
 }: {
   languageSpecificBundleOutput: LanguageSpecificBundleOutput;
   requiresGlibcBinaries?: boolean | undefined;
@@ -460,25 +570,18 @@ const createEsDockerFile = async ({
   nodeVersion: number;
   runtime: JsBundleImageRuntime;
   runtimeTools: EsImageRuntimeTools;
-  buildContextPath: string;
-}) => {
-  const dependencies = languageSpecificBundleOutput.es?.externalDependencies ?? [];
-  const packageManager = languageSpecificBundleOutput.es?.packageManager ?? 'npm';
-  return buildEsDockerfile({
-    dependencies,
-    packageManager,
+  files: EsImageFiles;
+}) =>
+  buildEsDockerfile({
+    dependencies: languageSpecificBundleOutput.es?.externalDependencies ?? [],
+    packageManager: languageSpecificBundleOutput.es?.packageManager ?? 'npm',
     requiresGlibcBinaries,
     customDockerBuildCommands,
     nodeVersion,
     runtime,
     runtimeTools,
-    // Only an npm, pnpm or Bun install of external dependencies can run without the source; others ignore the bundle.
-    installBeforeSource:
-      (packageManager === 'npm' || packageManager === 'pnpm' || packageManager === 'bun') && dependencies.length > 0
-        ? await getIndependentInstall(buildContextPath, packageManager)
-        : undefined
+    files
   });
-};
 
 const normalizeLanguageSpecificBundleOutput = ({
   es

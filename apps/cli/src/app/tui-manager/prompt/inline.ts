@@ -1,7 +1,6 @@
 import { PassThrough } from 'node:stream';
 import type { TuiSelectOption } from '../types';
-import prompts from 'prompts';
-import promptStyle from 'prompts/lib/util/style';
+import type { PromptObject } from 'prompts';
 import { colorize } from '../format/text';
 import { glyphs } from '../ui/glyphs';
 
@@ -18,23 +17,20 @@ export class UserCancelledError extends Error {
  * `prompts`-package presentation layer.
  */
 export class PromptManager {
-  private static didApplyPromptTheme = false;
-
-  constructor() {
-    this.applyPromptTheme();
-  }
-
-  private applyPromptTheme() {
-    if (PromptManager.didApplyPromptTheme) return;
-    const defaultSymbol = '?';
+  /** Loaded with the first prompt: most commands ask nothing. */
+  private async loadPrompts() {
+    const [{ default: prompts }, { default: promptStyle }] = await Promise.all([
+      import('prompts'),
+      import('prompts/lib/util/style')
+    ]);
     promptStyle.symbol = (done: boolean, aborted: boolean, exited: boolean) => {
       // `prompts` draws its own ✔ on macOS and Linux and √ on Windows; the CLI uses the same marks everywhere.
       if (aborted) return colorize('red', glyphs.error);
       if (exited) return colorize('yellow', glyphs.error);
       if (done) return colorize('green', glyphs.success);
-      return defaultSymbol;
+      return '?';
     };
-    PromptManager.didApplyPromptTheme = true;
+    return prompts;
   }
 
   private printSpacer() {
@@ -47,7 +43,8 @@ export class PromptManager {
    * to deliver bytes to the stream presenter afterwards. A disposable proxy
    * confines readline lifecycle changes while forwarding raw terminal input.
    */
-  private async run(question: prompts.PromptObject): Promise<Record<string, unknown>> {
+  private async run(question: PromptObject): Promise<Record<string, unknown>> {
+    const prompts = await this.loadPrompts();
     const input = new PassThrough();
     Object.defineProperty(input, 'isTTY', { value: Boolean(process.stdin.isTTY) });
     Object.defineProperty(input, 'isRaw', { get: () => process.stdin.isRaw });
