@@ -720,10 +720,13 @@ class DeploymentArtifactManager {
           .sort(({ version: v1 }, { version: v2 }) => v2.localeCompare(v1))
           .find(({ digest: existingArtifactDigest }) => existingArtifactDigest === digest)?.s3Key
       : undefined;
+    const releaseS3Key = buildLambdaS3Key(name, stackManager.nextVersion, digest);
     // Reusing a stored object the template already references would change nothing, so it is copied instead when the
-    // function runs other code (see `shouldRedeployStoredFunctionCode`).
+    // function runs other code (see `shouldRedeployStoredFunctionCode`). A deployment that stopped after its uploads
+    // left the object under this release's key already: it is used from there, as S3 refuses to copy it to itself.
     if (
       storedS3Key &&
+      storedS3Key !== releaseS3Key &&
       shouldRedeployStoredFunctionCode({
         devStack: globalStateManager.command === 'dev',
         inDevSession: !configManager.devSkippedFunctionNames.has(name),
@@ -734,7 +737,7 @@ class DeploymentArtifactManager {
         artifactName: name,
         artifactPath: null,
         digest,
-        s3Key: buildLambdaS3Key(name, stackManager.nextVersion, digest),
+        s3Key: releaseS3Key,
         alreadyUploaded: false,
         copyFromS3Key: storedS3Key
       };
@@ -751,7 +754,7 @@ class DeploymentArtifactManager {
       artifactName: name,
       artifactPath,
       digest,
-      s3Key: skipped && storedS3Key ? storedS3Key : buildLambdaS3Key(name, stackManager.nextVersion, digest),
+      s3Key: skipped && storedS3Key ? storedS3Key : releaseS3Key,
       alreadyUploaded: skipped
     };
   };
