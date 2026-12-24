@@ -27,7 +27,8 @@ const windowsFixture = async (
   if (!powershell) throw new Error('The Windows installer lane requires PowerShell (pwsh or powershell) on PATH.');
   const root = await mkdtemp(join(tmpdir(), 'stacktape-windows-installer-'));
   try {
-    const home = join(root, 'home');
+    // A user folder is named after its owner. tar.exe can't open a path with characters outside the system's code page.
+    const home = join(root, 'Čongrády');
     const bin = join(home, '.stacktape', 'bin');
     const downloads = join(root, 'downloads');
     await mkdir(bin, { recursive: true });
@@ -159,6 +160,21 @@ test(`the installer installs ${nativeArchive} on this machine, rejects tampering
     // The download and the unpacked copy do not stay behind.
     expect(readdirSync(join(home, '.stacktape'))).toEqual(['bin']);
     expect(run().exitCode).toBe(0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+// Where tar.exe unpacks zstd, it is the one that fails here. Elsewhere the installer takes the ZIP from the start.
+test('the installer takes the ZIP when the zstd archive cannot be unpacked', async () => {
+  const { root, home, bin, downloads, run } = await windowsFixture({ content: 'candidate binary bytes' });
+  try {
+    await writeFile(join(downloads, nativeZstdArchive), 'not zstd');
+    await generateReleaseChecksums({ directory: downloads });
+    const installed = run();
+    expect(installed.exitCode, installed.stdout.toString() + installed.stderr.toString()).toBe(0);
+    expect(await readFile(join(bin, 'stacktape.exe'), 'utf8')).toBe('candidate binary bytes');
+    expect(readdirSync(join(home, '.stacktape'))).toEqual(['bin']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

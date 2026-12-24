@@ -15,7 +15,6 @@ const {
   mkdirSync,
   accessSync,
   constants,
-  unlinkSync,
   readFileSync,
   writeFileSync,
   readdirSync,
@@ -416,53 +415,58 @@ async function ensureBinary() {
     }
   };
 
-  const installBinary = async () => {
-    info(`${colors.dim}Installing Stacktape CLI ${version} for ${platformKey}...${colors.reset}`);
-
-    mkdirSync(cacheDir, { recursive: true });
-
-    const downloadUrl = `https://github.com/${GITHUB_REPO}/releases/download/${version}/${archive.fileName}`;
-    const archivePath = join(cacheDir, `.download-${Date.now()}-${archive.fileName}`);
-
+  /** Downloads and checks an archive, then unpacks it. A zstd archive that can't be unpacked is replaced by the other one. */
+  const installArchive = async ({ fileName, extract }) => {
+    const downloadUrl = `https://github.com/${GITHUB_REPO}/releases/download/${version}/${fileName}`;
+    const archivePath = join(cacheDir, `.download-${Date.now()}-${fileName}`);
+    const fallback = PLATFORM_MAP[platformKey];
     try {
       info(`${colors.dim}Downloading from GitHub releases...${colors.reset}`);
       await downloadFile(downloadUrl, archivePath);
       await verifyFileChecksum({
         filePath: archivePath,
-        fileName: archive.fileName,
+        fileName,
         manifestPath: join(__dirname, '..', RELEASE_CHECKSUMS_FILE_NAME)
       });
 
       info(`${colors.dim}Extracting...${colors.reset}`);
-      await archive.extract(archivePath, cacheDir);
-
-      setExecutablePermissions(cacheDir);
-
-      unlinkSync(archivePath);
-
-      if (!existsSync(binaryPath)) {
-        throw new Error(`The archive was incomplete (${binaryPath} is missing). Run the command again.`);
-      }
-
-      if (!isHelperLambdasCacheComplete()) {
-        throw new Error('The archive was incomplete. Run the command again.');
-      }
-
-      writeInstallMarker();
-      // `npx stacktape init` came to run init, so only a bare `stacktape` gets the welcome with its "run: stacktape init".
-      if (process.argv.length <= 2) printLogo();
-
-      return binaryPath;
-    } catch (error) {
       try {
-        if (existsSync(archivePath)) {
-          unlinkSync(archivePath);
-        }
-      } catch {
-        // Ignore archive cleanup errors
+        await extract(archivePath, cacheDir);
+        return;
+      } catch (error) {
+        if (fileName === fallback.fileName) throw error;
+        info(
+          `${colors.dim}Couldn't unpack ${fileName} (${error.message}). Trying ${fallback.fileName} instead.${colors.reset}`
+        );
       }
-      throw error;
+    } finally {
+      rmSync(archivePath, { force: true });
     }
+    await installArchive(fallback);
+  };
+
+  const installBinary = async () => {
+    info(`${colors.dim}Installing Stacktape CLI ${version} for ${platformKey}...${colors.reset}`);
+
+    mkdirSync(cacheDir, { recursive: true });
+
+    await installArchive(archive);
+
+    setExecutablePermissions(cacheDir);
+
+    if (!existsSync(binaryPath)) {
+      throw new Error(`The archive was incomplete (${binaryPath} is missing). Run the command again.`);
+    }
+
+    if (!isHelperLambdasCacheComplete()) {
+      throw new Error('The archive was incomplete. Run the command again.');
+    }
+
+    writeInstallMarker();
+    // `npx stacktape init` came to run init, so only a bare `stacktape` gets the welcome with its "run: stacktape init".
+    if (process.argv.length <= 2) printLogo();
+
+    return binaryPath;
   };
 
   if (isCacheValid()) {

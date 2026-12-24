@@ -186,7 +186,8 @@ done
       existsSync(requests)
         ? (await readFile(requests, 'utf8')).split('\n').filter((name) => name && name !== 'SHA256SUMS')
         : [];
-    return { root, bin, home, commands, payload, downloads, run, downloaded, record: join(root, 'cli-record.txt') };
+    const record = join(root, 'cli-record.txt');
+    return { root, bin, home, commands, payload, downloads, requests, run, downloaded, record };
   } catch (error) {
     await rm(root, { recursive: true, force: true });
     throw error;
@@ -261,9 +262,9 @@ test.skipIf(process.platform === 'win32').each(archives)(
 );
 
 test.skipIf(process.platform === 'win32')(
-  'the installer takes the zstd archive where zstd is installed, and rejects a tampered one',
+  'the installer takes the zstd archive where zstd is installed, rejects a tampered one and can do without it',
   async () => {
-    const { root, bin, commands, payload, downloads, run, downloaded } = await fixture(MACHINES.linux);
+    const { root, bin, commands, payload, downloads, requests, run, downloaded } = await fixture(MACHINES.linux);
     try {
       await writeFile(
         join(commands, 'zstd'),
@@ -286,6 +287,15 @@ exec '${process.execPath}' -e 'process.stdout.write(require("node:zlib").zstdDec
       expect(rejected.exitCode).not.toBe(0);
       expect(rejected.output).toContain('Checksum verification failed for linux.tar.zst. Nothing was installed.');
       expect(await readFile(join(bin, 'stacktape'), 'utf8')).toBe('previous installation');
+
+      // An archive that matches its checksum but can't be unpacked here is replaced by the gzip one.
+      await generateReleaseChecksums({ directory: downloads });
+      await rm(requests);
+      const recovered = run();
+      expect(recovered.exitCode, recovered.output).toBe(0);
+      expect(recovered.output).toContain('Could not unpack linux.tar.zst. Downloading linux.tar.gz instead.');
+      expect(await downloaded()).toEqual(['linux.tar.zst', 'linux.tar.gz']);
+      expect(await readFile(join(bin, 'stacktape'), 'utf8')).toContain('candidate executable');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

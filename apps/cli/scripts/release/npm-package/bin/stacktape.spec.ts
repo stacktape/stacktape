@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
 import * as tar from 'tar';
@@ -188,6 +188,18 @@ test.skipIf(process.platform === 'win32')(
       expect(upgraded.stdout).toContain(`Stacktape version: ${versions[1]}.`);
       expect(JSON.parse(await readFile(join(bin, '.stacktape-install.json'), 'utf8')).version).toBe(versions[1]);
       expect(downloads).toEqual([ZSTD_ARCHIVE_NAME, ARCHIVE_NAME]);
+
+      // A zstd archive that matches its checksum but can't be unpacked here is replaced by the gzip one.
+      await writeFile(join(root, versions[1], ZSTD_ARCHIVE_NAME), 'not zstd');
+      await generateReleaseChecksums({ directory: join(root, versions[1]) });
+      await copyFile(join(root, versions[1], 'SHA256SUMS'), join(packageDir, 'SHA256SUMS'));
+      await rm(join(bin, 'helper-lambdas'), { recursive: true });
+      downloads.length = 0;
+      const recovered = await run();
+      expect(recovered.exitCode, recovered.stderr).toBe(0);
+      expect(recovered.stdout).toContain(`Stacktape version: ${versions[1]}.`);
+      expect(downloads).toEqual([ZSTD_ARCHIVE_NAME, ARCHIVE_NAME]);
+      expect((await readdir(bin)).filter((name) => name.startsWith('.download-'))).toEqual([]);
 
       await server.stop(true);
       const cached = await run();

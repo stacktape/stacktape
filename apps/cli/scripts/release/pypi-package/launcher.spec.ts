@@ -156,6 +156,17 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
       expect(repaired.exitCode, repaired.stderr).toBe(0);
       expect(downloads).toBe(2);
 
+      // A zstd archive that matches its checksum but can't be unpacked here is replaced by the gzip one.
+      await writeFile(join(releaseDir, ZSTD_ARCHIVE_NAME), 'not zstd');
+      await generateReleaseChecksums({ directory: releaseDir });
+      await writeFile(manifestPath, await readFile(join(releaseDir, 'SHA256SUMS')));
+      await rm(join(installDir, 'helper-lambdas'), { recursive: true });
+      const code = '_launcher.CAN_UNPACK_ZSTD = True\n_launcher.main()';
+      const recovered = await launch({ packageRoot, home, releasesUrl, code });
+      expect(recovered.exitCode, recovered.stderr).toBe(0);
+      expect(recovered.stdout).toBe(`Stacktape version: ${version}.\n`);
+      expect(downloads).toBe(4);
+
       // Concurrent runs repairing the same broken directory all start the CLI, and none deletes another's install.
       await rm(join(installDir, 'helper-lambdas'), { recursive: true });
       const concurrent = await Promise.all(Array.from({ length: 6 }, () => run()));
