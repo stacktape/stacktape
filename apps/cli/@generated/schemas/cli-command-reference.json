@@ -1117,7 +1117,7 @@
       },
       {
         "name": "headersPreset",
-        "description": "#### Headers Preset\n---\nConfigures HTTP headers of uploaded files based on a selected preset.\n- `static-website`: Caches all content on the CDN but never in the browser.\n- `gatsby-static-website`: Optimized for static websites built with Gatsby.\n- `single-page-app`: Optimized for Single-Page Applications. `index.html` is never cached, while all other assets are cached indefinitely.\n- `astro-static-website`: Optimized for Astro static sites. `_astro/**` assets are immutable.\n- `sveltekit-static-website`: Optimized for SvelteKit static sites. `_app/**` assets are immutable.\n- `nuxt-static-website`: Optimized for Nuxt static sites. `_nuxt/**` assets are immutable.",
+        "description": "#### Headers Preset\n---\nConfigures HTTP headers of uploaded files based on a selected preset.\n- `static-website`: Caches all content on the CDN. Browsers revalidate everything except framework build folders such as `_astro/**` and `_nuxt/**`.\n- `gatsby-static-website`: Optimized for static websites built with Gatsby.\n- `single-page-app`: Optimized for Single-Page Applications. Browsers revalidate HTML and keep `static/**` and framework build folders for a year. Other files get no cache header.\n- `astro-static-website`: Optimized for Astro static sites. `_astro/**` assets are immutable.\n- `sveltekit-static-website`: Optimized for SvelteKit static sites. `_app/immutable/**` assets are immutable.\n- `nuxt-static-website`: Optimized for Nuxt static sites. `_nuxt/**` assets are immutable, except `_nuxt/builds/**`.",
         "required": false,
         "allowedTypes": [
           "string"
