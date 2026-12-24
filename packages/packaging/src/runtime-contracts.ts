@@ -167,7 +167,10 @@ export type BuildDockerImage = (input: {
   /** The registry cache of every build step, for a builder that starts without its own: imported from and exported to. */
   cacheFromRef?: string | undefined;
   cacheToRef?: string | undefined;
-  /** Used instead of the registry cache where it is enough; see `ImageCache`. */
+  /**
+   * Used instead of the registry cache where it is enough; see `ImageCache`. A build that contains a customer's own
+   * Dockerfile commands names both, and the CLI picks the one whose builder is sure to read them.
+   */
   imageCache?: ImageCache | undefined;
   /**
    * BuildKit secrets by id. The CLI mounts each one from its own environment (`--secret id=NAME,env=NAME`), so a

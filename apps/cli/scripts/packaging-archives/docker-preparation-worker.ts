@@ -195,28 +195,26 @@ const main = async () => {
     resources: request.resources,
     ...(deployment && { deploymentConfig: { previousVersionsToKeep: deployment.previousVersionsToKeep } })
   } as StacktapeConfig;
-  if (deployment) {
-    // Every stack uploads the service helper Lambda; its artifact is a placeholder here.
-    const helperLambda = {
-      digest: 'acceptancehelper',
-      artifactPath: join(dirname(request.resultPath), 'helper-lambda.zip'),
-      handler: 'index.default',
-      size: 1
-    };
-    await writeFile(helperLambda.artifactPath, 'helper Lambdas are not part of this acceptance');
-    globalStateManager.helperLambdaDetails = {
-      batchJobTriggerLambda: helperLambda,
-      stacktapeServiceLambda: helperLambda,
-      cdnOriginRequestLambda: helperLambda,
-      cdnOriginResponseLambda: helperLambda,
-      uptimeProber: helperLambda,
-      stp_stageCheck: helperLambda,
-      stp_example: helperLambda,
-      stp_stagePower: helperLambda,
-      stp_stageWaker: helperLambda,
-      stp_spendStop: helperLambda
-    };
-  }
+  // Every stack uploads the service helper Lambda; its artifact is a placeholder here.
+  const helperLambda = {
+    digest: 'acceptancehelper',
+    artifactPath: join(dirname(request.resultPath), 'helper-lambda.zip'),
+    handler: 'index.default',
+    size: 1
+  };
+  await writeFile(helperLambda.artifactPath, 'helper Lambdas are not part of this acceptance');
+  globalStateManager.helperLambdaDetails = {
+    batchJobTriggerLambda: helperLambda,
+    stacktapeServiceLambda: helperLambda,
+    cdnOriginRequestLambda: helperLambda,
+    cdnOriginResponseLambda: helperLambda,
+    uptimeProber: helperLambda,
+    stp_stageCheck: helperLambda,
+    stp_example: helperLambda,
+    stp_stagePower: helperLambda,
+    stp_stageWaker: helperLambda,
+    stp_spendStop: helperLambda
+  };
   globalStateManager.persistedState = { systemId: 'acceptance-system', cliArgsDefaults: {}, otherDefaults: {} };
   globalStateManager.systemId = 'acceptance-system';
   globalStateManager.awsConfigFileContent = {};

@@ -96,6 +96,8 @@ type DockerState = {
   inspectSeconds?: number;
   /** Whether `docker buildx ls` lists `stacktape-builder`. */
   cacheBuilderExists?: boolean;
+  /** The engine's release; one that reads the current Dockerfile syntax when not given. */
+  engine?: string;
 };
 
 type Docker =
@@ -118,9 +120,14 @@ type Scenario = {
   zipSharedLayers?: boolean;
   /**
    * Deploys the project once per entry, in order, against one image registry (see `docker-preparation-worker.ts`); the
-   * command is `deploy`. An entry's files are written before it runs; its resources default to the scenario's.
+   * command is `deploy`. An entry's files are written before it runs; its resources default to the scenario's. Docker is
+   * uninstalled before an entry with `withoutDocker`.
    */
-  deployments?: { files?: Record<string, string>; resources?: DockerPreparationRequest['resources'] }[];
+  deployments?: {
+    files?: Record<string, string>;
+    resources?: DockerPreparationRequest['resources'];
+    withoutDocker?: boolean;
+  }[];
   /** `deploymentConfig.previousVersionsToKeep` for the deployments. */
   previousVersionsToKeep?: number;
   /** Writes what the scenario needs besides text files: large or sparse data. */
@@ -252,6 +259,7 @@ daemon=${state.daemon}
 platforms=${quote(state.platforms ?? '')}
 inspect_seconds=${state.inspectSeconds ?? 0}
 cache_builder=${state.cacheBuilderExists ? 'yes' : 'no'}
+engine=${quote(state.engine ?? '29.3.0')}
 install=${quote(installDirectory)}
 registry="$state/registry"
 ${RECORD_FUNCTIONS}
@@ -329,7 +337,8 @@ publish() {
 case "$1" in
   info)
     record answered 0 'daemon running' "$@"
-    echo 'Server Version: acceptance stand-in'
+    # The release, the context and the classic image store, as getDockerEngine (utils/docker.ts) asks for them.
+    printf '"%s" "default" [["Backing Filesystem","extfs"]]\n' "$engine"
     exit 0 ;;
   buildx)
     case "$2" in
@@ -512,6 +521,14 @@ const workerService = (architecture: 'x86_64' | 'arm64'): WorkerService => ({
   properties: {
     packaging: { type: 'dockerfile', properties: { buildContextPath: './image', dockerfilePath: 'Dockerfile' } },
     resources: { cpu: 0.25, memory: 512, architecture }
+  }
+});
+
+const bundledService = (options: { customDockerBuildCommands?: string[] }): WorkerService => ({
+  type: 'worker-service',
+  properties: {
+    packaging: { type: 'js-bundle', properties: { entryfilePath: './src/worker.ts', ...options } },
+    resources: { cpu: 0.25, memory: 512, architecture: 'x86_64' }
   }
 });
 
@@ -761,6 +778,7 @@ const runScenario = async (scenario: Scenario, outDirectory: string): Promise<Sc
     for (const [path, contents] of Object.entries(deployment?.files ?? {})) {
       await file(join(project, path), contents);
     }
+    if (deployment?.withoutDocker) await rm(join(dockerDirectory, 'docker'), { force: true });
     const request: DockerPreparationRequest = {
       command: scenario.command,
       ...(scenario.command === 'deploy' && { localAwsEndpoint: ministack.endpoint, stackHash }),
@@ -1329,22 +1347,17 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
       docker: { kind: 'stand-in', state: { daemon: 'running', platforms: HOST_PLATFORMS, cacheBuilderExists: true } },
       resources: {
         web: workerService('x86_64'),
-        bundled: {
-          type: 'worker-service',
-          properties: {
-            packaging: { type: 'js-bundle', properties: { entryfilePath: './src/worker.ts' } },
-            resources: { cpu: 0.25, memory: 512, architecture: 'x86_64' }
-          }
-        }
+        bundled: bundledService({})
       },
       files: { 'src/worker.ts': 'setInterval(() => {}, 60_000);\n', ...IMAGE_FILES },
       deployments: [
         { files: { 'image/hello.txt': 'deployment 1\n' } },
-        { files: { 'image/hello.txt': 'deployment 2\n' } }
+        { files: { 'image/hello.txt': 'deployment 2\n' } },
+        { withoutDocker: true }
       ],
       check: (run) => {
         const deployments = run.deployments ?? [];
-        expect(deployments.length === 2, `${deployments.length} deployments ran.`);
+        expect(deployments.length === 3, `${deployments.length} deployments ran.`);
         const buildsOf = (job: string) =>
           deployments.flatMap(({ dockerOperations }) =>
             dockerOperations
@@ -1357,12 +1370,19 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
             `Deployment ${index + 1} failed: ${deployment.result?.error?.message ?? 'no result'}`
           );
           expect(
-            !deployment.dockerOperations.some(
-              ({ args, reason }) => args.includes('--builder') || reason === 'cache builder'
+            deployment.dockerOperations.every(
+              ({ operation, args, reason }) =>
+                reason !== 'cache builder' &&
+                (operation !== 'buildx build' || valueAfter(args, '--builder') === 'default')
             ),
-            `Deployment ${index + 1} used the separate builder.`
+            `Deployment ${index + 1} did not name Docker's own builder.`
           );
         });
+        const unchanged = deployments.at(-1)?.result?.jobs ?? [];
+        expect(
+          unchanged.length === 2 && unchanged.every(({ skipped }) => skipped),
+          `Without Docker, the unchanged images were not reused: ${JSON.stringify(unchanged)}.`
+        );
         // A CI machine that keeps its images must not build on a base image from its first build.
         expect(
           [...buildsOf('web'), ...buildsOf('bundled')].every((args) => args.includes('--pull')),
@@ -1388,7 +1408,48 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
           bundled.length === 1 && !bundled.some((args) => args.includes('--cache-from')),
           `The bundled image, which runs no command, started from a cache: ${bundled.map((args) => args.join(' ')).join('; ')}.`
         );
-        return `the local builder, starting from ${tagOf(pushed)}`;
+        return `the local builder, starting from ${tagOf(pushed)}; unchanged images reused without Docker`;
+      }
+    },
+    {
+      // The engine's own Dockerfile parser may not know the syntax of a Dockerfile, or of build commands, that the
+      // customer wrote. Stacktape's builder does, and it works with the registry cache.
+      name: "a customer's Docker commands in CI on an engine with an older Dockerfile parser",
+      command: 'deploy',
+      ci: true,
+      docker: {
+        kind: 'stand-in',
+        state: { daemon: 'running', platforms: HOST_PLATFORMS, cacheBuilderExists: true, engine: '28.0.4' }
+      },
+      resources: {
+        dockerfile: workerService('x86_64'),
+        commands: bundledService({ customDockerBuildCommands: ['<<EOF\necho customer > /customer\nEOF'] }),
+        generated: bundledService({})
+      },
+      files: { 'src/worker.ts': 'setInterval(() => {}, 60_000);\n', ...IMAGE_FILES },
+      check: (run) => {
+        expectPackaged(run, [
+          'dockerfile-service-container',
+          'commands-service-container',
+          'generated-service-container'
+        ]);
+        const builders = Object.fromEntries(
+          run.dockerOperations
+            .filter(({ operation }) => operation === 'buildx build')
+            .map(({ args }) => [
+              /dockerfile|commands|generated/.exec(valueAfter(args, '-t') ?? '')?.[0],
+              `${valueAfter(args, '--builder')}, ${valueAfter(args, '--cache-to')?.split(',')[0]}`
+            ])
+        );
+        expect(
+          isDeepStrictEqual(builders, {
+            dockerfile: 'stacktape-builder, type=registry',
+            commands: 'stacktape-builder, type=registry',
+            generated: 'default, type=inline'
+          }),
+          `The builds ran on ${JSON.stringify(builders)}.`
+        );
+        return "the customer's commands on Stacktape's builder, a wholly generated Dockerfile on Docker's own";
       }
     },
     {

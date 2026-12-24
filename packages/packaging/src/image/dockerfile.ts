@@ -109,9 +109,9 @@ export const buildUsingDockerfile = async ({
       buildArgs: buildArgsObject,
       dockerBuildOutputArchitecture,
       // Every step of a single stage is a layer of the image. The steps of an earlier stage are in no image.
-      ...(imageCache && isSingleStage(await readFile(buildFilePath, 'utf8'))
-        ? { imageCache }
-        : { cacheFromRef, cacheToRef })
+      ...(imageCache && isSingleStage(await readFile(buildFilePath, 'utf8')) && { imageCache }),
+      cacheFromRef,
+      cacheToRef
     });
   } finally {
     await rm(buildFileDirectory, { recursive: true, force: true });
