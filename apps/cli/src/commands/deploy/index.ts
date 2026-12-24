@@ -13,7 +13,7 @@ import {
   startReleaseCommandLogs,
   waitForEarlierReleaseCommands
 } from '@domain-services/release-command';
-import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
+import { holdStackLock } from '@domain-services/stack-operation-lock';
 import { operationProgress } from '@application-services/operation-manager';
 import type { PackagingManager } from '@domain-services/packaging-manager';
 import { declareDeployWork } from './work-plan';
@@ -31,7 +31,7 @@ import {
 } from '@application-services/stacktape-trpc-api-manager/operation-recording';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import { createHash } from 'node:crypto';
-import { CliError, type ExpectedError } from '@utils/errors';
+import { CliError, ExpectedError } from '@utils/errors';
 import type { PackageWorkloadOutput } from '@domain-services/packaging-manager/types';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -449,9 +449,11 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
         !interrupted &&
         stack.rollsBackOnFailure &&
         !(typeof err === 'object' && err !== null && 'type' in err && err.type === 'STACK_MONITORING');
-      // Releasing writes to the bucket, so it has to finish before the bucket is emptied.
-      await releaseHeldStackLock();
-      await deploymentArtifacts.deleteArtifactStoreOfFailedFirstDeploy(stackContext.stackName, { endCreation });
+      // Under the stack's lock, which is released only after every cleanup hook.
+      await deploymentArtifacts.deleteArtifactStoreOfFailedFirstDeploy(stackContext.stackName, {
+        endCreation,
+        interrupted
+      });
     });
   }
   // The registry login does not depend on the build, so it runs while the images are built. The upload waits for it
@@ -486,10 +488,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       }
     }),
     // @note this can take a long time, so we do it in parallel with other stack activities
-    cloudformationRegistry.registerLatestCfPrivateTypes(config.requiredCloudformationPrivateTypes),
-    // Started during the initialization, which waits for it only when the stack exists. Credentials that may not read
-    // budgets still stop a first deploy before it creates the stack.
-    budget.init()
+    cloudformationRegistry.registerLatestCfPrivateTypes(config.requiredCloudformationPrivateTypes)
   ]);
 
   // When only code changed, the changed functions and container services are updated directly instead of through
@@ -634,6 +633,14 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     bucketName: deploymentArtifacts.deploymentBucketName,
     operation: 'deploy',
     bucketIsNew: createsStack
+  }).catch(async (error) => {
+    const { deploymentBucketName: bucketName } = deploymentArtifacts;
+    if (!createsStack || (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true))) throw error;
+    throw new ExpectedError(
+      'STACK',
+      `Another first deploy of stack ${stackContext.stackName} failed and deleted the deployment bucket while this deploy was preparing, so this one stopped.`,
+      'Run the deploy again.'
+    );
   });
   // Another first deploy may have created the stack meanwhile. For an existing stack, this is a safety net.
   await deploymentArtifacts.ensureNoReleaseSinceStart({ operation: 'deploy', createsStack });

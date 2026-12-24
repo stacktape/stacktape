@@ -378,6 +378,16 @@ describe('the configuration a rollback stores for the next price comparison', ()
     expect(put).toHaveBeenCalledTimes(1);
   });
 
+  test('rolls back to a release whose function has its tags under a condition', async () => {
+    const Tags = { 'Fn::If': ['IsProduction', [{ Key: 'team', Value: 'payments' }], { Ref: 'AWS::NoValue' }] };
+    template.Resources.ApiFunction = {
+      Type: 'AWS::Lambda::Function',
+      Properties: { Code: { ZipFile: 'exports.handler = () => {}' }, Tags }
+    } as never;
+    const prepared = await manager.prepareRollbackTemplate('v000001', 'v000004');
+    expect(prepared.template.Resources.ApiFunction!.Properties).toMatchObject({ Tags });
+  });
+
   test('when neither the copy nor the cleanup works, the release is marked and the next deploy does not compare (re-check P0-2)', async () => {
     // The reviewer's case: the copy and the removal of a failed attempt's leftover are both denied.
     copy.mockRejectedValueOnce(new Error('AccessDenied'));

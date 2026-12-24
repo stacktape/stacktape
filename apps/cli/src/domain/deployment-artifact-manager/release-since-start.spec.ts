@@ -58,6 +58,11 @@ test('stops an operation after a CloudFormation deployment or rollback created a
   expect(await check()).toBeInstanceOf(ExpectedError);
 });
 
+test('stops an operation whose stack was deleted and created again at the same version', async () => {
+  current.StackId = 'the-new-stack';
+  expect(await check()).toBeInstanceOf(ExpectedError);
+});
+
 test('stops an operation on a stack that is being deleted', async () => {
   current = stack('v000003', 'DELETE_IN_PROGRESS');
   expect(((await check()) as Error).message).toContain('is being deleted');
