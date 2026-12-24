@@ -12,28 +12,6 @@ const NPM_INFORMATIONAL_OPT_OUTS = ['--no-audit', '--no-update-notifier'];
  */
 const NPM_HOST_BUNDLER_OPTIONS = ['--engine-strict=false'];
 
-/**
- * The two halves of what `npm ci` runs after it unpacked the packages, for a tree that is already unpacked: the install
- * scripts of its packages, then those of its workspaces and the project's own. When the project has none,
- * `npm rebuild` also runs those of the workspaces. Without names, `npm rebuild` would run the project's
- * scripts at the same time as those of its packages. On a complete tree `npm install` changes nothing, and `--no-save`
- * keeps it from writing the lockfile.
- */
-export const npmRunPackageScripts = (packages: string[]) => [
-  'npm',
-  'rebuild',
-  ...packages,
-  ...NPM_INFORMATIONAL_OPT_OUTS,
-  ...NPM_HOST_BUNDLER_OPTIONS
-];
-export const NPM_RUN_PROJECT_SCRIPTS = [
-  'npm',
-  'install',
-  '--no-save',
-  ...NPM_INFORMATIONAL_OPT_OUTS,
-  ...NPM_HOST_BUNDLER_OPTIONS
-];
-
 const installScripts: { [_pm in SupportedEsPackageManager]: { ciInstall: string[]; normalInstall: string[] } } = {
   npm: {
     ciInstall: ['npm', 'ci', ...NPM_INFORMATIONAL_OPT_OUTS, ...NPM_HOST_BUNDLER_OPTIONS],
