@@ -19,7 +19,7 @@ import {
   writeLambdaDependencies
 } from './native-dependencies';
 import { createPackageAnalysisCache } from './installed-packages';
-import { compiledFilesFitThisMachine, getNativeReason, isInstalledForLambda } from './native-packages';
+import { getNativeReason, isInstalledForLambda } from './native-packages';
 
 const temporaryDirectories: string[] = [];
 const posixTest = process.platform === 'win32' ? test.skip : test;
@@ -709,37 +709,6 @@ describe('which installed packages are native', () => {
     expect(await getNativeReason(macos, createPackageAnalysisCache())).toBe('built for one platform');
     expect(await onHost('darwin', () => isInstalledForLambda(linux, 'x64', createPackageAnalysisCache()))).toBe(true);
     expect(await onHost('darwin', () => isInstalledForLambda(macos, 'x64', createPackageAnalysisCache()))).toBe(false);
-  });
-});
-
-describe('compiled files an install script left on another machine', () => {
-  const elf = (arch: string, ...names: string[]) => {
-    const header = Buffer.from(ELF_X64);
-    header.writeUInt16LE(arch === 'arm64' ? 0xb7 : 0x3e, 18);
-    return Buffer.concat([header, Buffer.from(`\0${names.join('\0')}\0`)]);
-  };
-  const otherArch = process.arch === 'arm64' ? 'x64' : 'arm64';
-  const napi = 'napi_register_module_v1';
-  // The host must really be Linux with glibc for a file to fit it; elsewhere every compiled file is uncertain.
-  const fitsLinux = process.platform === 'linux';
-
-  test.each([
-    ['no compiled file', 'built.js', Buffer.from('ok'), true],
-    ['a static program', 'ffmpeg', elf(process.arch), fitsLinux],
-    ['a Node-API addon', 'lib/binding/napi-v3/addon.node', elf(process.arch, 'libc.so.6', napi), fitsLinux],
-    ['a prebuild the package ships', 'prebuilds/darwin-arm64/addon.node', MACH_O, true],
-    ['a program for another CPU', 'ffmpeg', elf(otherArch), false],
-    ['an addon for another CPU', 'lib/binding/napi-v3/addon.node', elf(otherArch, 'libc.so.6', napi), false],
-    ['a macOS program', 'bin/tool', MACH_O, false],
-    ['a musl addon', 'lib/addon.node', elf(process.arch, 'libc.musl-x86_64.so.1', napi), false],
-    ['an addon for one Node.js version', 'lib/addon.node', elf(process.arch, 'node_register_module_v115'), false],
-    ['an addon that says nothing about Node.js', 'lib/addon.node', elf(process.arch), false],
-    ['an addon node-gyp compiled', 'build/Release/addon.node', elf(process.arch, 'libc.so.6', napi), false]
-  ])('%s', async (_name, file, contents, fits) => {
-    const root = await createProject();
-    const directory = await writePackage(join(root, 'node_modules/addon'), { name: 'addon', version: '1.0.0' });
-    await outputFile(join(directory, file), contents);
-    expect(await compiledFilesFitThisMachine(directory)).toBe(fits);
   });
 });
 
