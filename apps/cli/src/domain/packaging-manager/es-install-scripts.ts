@@ -12,6 +12,9 @@ const NPM_INFORMATIONAL_OPT_OUTS = ['--no-audit', '--no-update-notifier'];
  */
 const NPM_HOST_BUNDLER_OPTIONS = ['--engine-strict=false'];
 
+/** Runs the install scripts of every installed package and workspace again, as `npm ci` does after it unpacked them. */
+export const NPM_REBUILD_SCRIPT = ['npm', 'rebuild', ...NPM_INFORMATIONAL_OPT_OUTS, ...NPM_HOST_BUNDLER_OPTIONS];
+
 const installScripts: { [_pm in SupportedEsPackageManager]: { ciInstall: string[]; normalInstall: string[] } } = {
   npm: {
     ciInstall: ['npm', 'ci', ...NPM_INFORMATIONAL_OPT_OUTS, ...NPM_HOST_BUNDLER_OPTIONS],
