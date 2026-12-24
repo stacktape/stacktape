@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import dockerIgnore from '@balena/dockerignore';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   applyStacktapePlanPolicy,
   buildUsingRailpack,
@@ -279,6 +279,41 @@ describe('building a Railpack plan', () => {
     }
     expect(builds).toHaveLength(1);
     expect(builds[0]).toMatchObject({ buildArgs: { BUILDKIT_SYNTAX: frontend }, builderImages: [frontend] });
+  });
+
+  test("builds a plan on the release's pinned images, and identifies the artifact by the plan Railpack wrote", async () => {
+    const source = await mkdtemp(join(tmpdir(), 'stacktape-railpack-images-'));
+    const runtime = 'ghcr.io/railwayapp/railpack-runtime:mise-2026.9.15';
+    const plans: RailpackPlan[] = [];
+    const build = (railpackPlanImages?: string[]) =>
+      buildUsingRailpack({
+        name: 'web',
+        cwd: source,
+        existingDigests: [],
+        railpackFrontendImage: 'example.invalid/frontend@sha256:' + 'a'.repeat(64),
+        railpackPlanImages,
+        activity: createNoopActivity(),
+        createPackagingError: createPackagingError as never,
+        runRailpackPrepare: async () => ({
+          plan: preparedPlan({ deploy: { base: { image: runtime }, startCommand: './server' } }),
+          info: { success: true, detectedProviders: ['go'] }
+        }),
+        buildDockerImage: async ({ buildContextPath, dockerfilePath }) => {
+          plans.push(JSON.parse(await readFile(resolve(buildContextPath, dockerfilePath!), 'utf8')) as RailpackPlan);
+          return { size: 1, id: 'sha256:image', created: 0, dockerOutput: '', duration: 0 };
+        }
+      });
+    try {
+      const unpinned = await build();
+      const pinned = await build([`${runtime}@sha256:${'b'.repeat(64)}`]);
+      expect(plans.map(({ deploy }) => deploy?.base)).toEqual([
+        { image: runtime },
+        { image: `${runtime}@sha256:${'b'.repeat(64)}` }
+      ]);
+      expect(pinned.digest).toBe(unpinned.digest);
+    } finally {
+      await rm(source, { recursive: true, force: true });
+    }
   });
 });
 
