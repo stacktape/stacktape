@@ -187,6 +187,14 @@ type HttpResponse = {
   errorMessage?: string;
 };
 
+/** A function that streams answers with the JSON of its status and headers, eight NUL characters and the body. */
+const parseHttpResponse = (answer: string): HttpResponse => {
+  const separator = '\0'.repeat(8);
+  const start = answer.indexOf(separator);
+  if (start === -1) return JSON.parse(answer);
+  return { ...JSON.parse(answer.slice(0, start)), body: answer.slice(start + separator.length) };
+};
+
 const decodeBody = (response: HttpResponse) =>
   response.isBase64Encoded && response.body
     ? Buffer.from(response.body, 'base64').toString('utf8')
@@ -446,7 +454,7 @@ const runAdapter = async ({ adapter, work }: { adapter: Adapter; work: string })
         event,
         timeoutMs: 120_000
       });
-      const response = JSON.parse(invocation.body) as HttpResponse;
+      const response = parseHttpResponse(invocation.body);
       if (invocation.status !== 200 || response.errorMessage !== undefined) {
         throw new Error(`Invocation failed: ${invocation.body}\n${invocation.logs.stdout}\n${invocation.logs.stderr}`);
       }
