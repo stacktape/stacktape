@@ -23,6 +23,7 @@ import * as time from '../../src/utils/time';
 import * as misc from '../../src/utils/misc';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
 import { compareCodeUnits } from '@utils/misc';
+import { resetDomainServiceInitialization } from '../../src/utils/decorators';
 
 const stackName = 'monitor-test';
 const started = new Date('2026-10-10T10:00:00Z');
@@ -1557,5 +1558,64 @@ describe('a container that cannot start, seen before CloudFormation gives up on 
     const { cancelled, message } = await failingService(false);
     expect(cancelled).toBe(0);
     expect(message).toContain('1. api\n     Service api failed to start');
+  });
+});
+
+describe('loading a stack', () => {
+  /** Loads a stack whose resource list arrives only once the lock is taken. Returns the order of the requests. */
+  const loadWithLock = async (stackMayHaveChanged: boolean) => {
+    const order: string[] = [];
+    const lockTaken = Promise.withResolvers<void>();
+    const getDetails = spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(async () => {
+      order.push('details');
+      return stackDetails('UPDATE_COMPLETE');
+    });
+    const getResources = spyOn(awsSdkManager.cloudFormation, 'getResources').mockImplementation(async () => {
+      order.push('list');
+      const listed = order.filter((step) => step === 'list').length;
+      await lockTaken.promise;
+      return [
+        {
+          LogicalResourceId: `Listing${listed}`,
+          ResourceType: 'AWS::SQS::Queue',
+          PhysicalResourceId: 'queue',
+          ResourceStatus: 'CREATE_COMPLETE',
+          LastUpdatedTimestamp: started
+        }
+      ];
+    });
+    resetDomainServiceInitialization();
+    try {
+      await stackManager.init({
+        stackName,
+        commandModifiesStack: false,
+        commandRequiresDeployedStack: true,
+        takeStackLock: async () => {
+          order.push('lock');
+          lockTaken.resolve();
+          return { stackMayHaveChanged, abandon: () => {} };
+        }
+      });
+      return {
+        order,
+        resources: stackManager.existingStackResources.map(({ LogicalResourceId }) => LogicalResourceId)
+      };
+    } finally {
+      resetDomainServiceInitialization();
+      getDetails.mockRestore();
+      getResources.mockRestore();
+    }
+  };
+
+  test('takes the lock without waiting for the resource list', async () => {
+    const { order, resources } = await loadWithLock(false);
+    expect(order).toEqual(['list', 'details', 'lock']);
+    expect(resources).toEqual(['Listing1']);
+  });
+
+  test('lists the resources again when another operation may have changed them before the lock was taken', async () => {
+    const { order, resources } = await loadWithLock(true);
+    expect(order).toEqual(['list', 'details', 'lock', 'details', 'list']);
+    expect(resources).toEqual(['Listing2']);
   });
 });
