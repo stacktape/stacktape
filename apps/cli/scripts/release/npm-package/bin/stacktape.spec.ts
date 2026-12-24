@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
 import * as tar from 'tar';
 import { generateReleaseChecksums } from '../../checksums';
-import { EXPECTED_RELEASE_ARCHIVES } from '../../verify-candidate-assets';
+import { PUBLISHED_RELEASE_ARCHIVES, toZstdArchiveName } from '../../verify-candidate-assets';
 
 const ARCHIVE_NAME =
   process.platform === 'darwin'
@@ -16,6 +16,7 @@ const ARCHIVE_NAME =
     : process.arch === 'arm64'
       ? 'linux-arm.tar.gz'
       : 'linux.tar.gz';
+const ZSTD_ARCHIVE_NAME = toZstdArchiveName(ARCHIVE_NAME);
 const HELPER_LAMBDAS = [
   'stacktapeServiceLambda',
   'cdnOriginRequestLambda',
@@ -85,6 +86,8 @@ https.get = (url, callback) => {
   return original('http://127.0.0.1:${port}' + parsed.pathname, callback);
 };
 globalThis.fetch = () => { throw new Error('Unexpected fetch'); };
+// Node before 22.15 has no zstd.
+if (process.env.NODE_WITHOUT_ZSTD) delete require('node:zlib').createZstdDecompress;
 `;
 
 // Windows native execution is qualified with the real supplied candidate, rather than a shell-script stand-in.
@@ -110,10 +113,9 @@ test.skipIf(process.platform === 'win32')(
         for (const name of HELPER_LAMBDAS) {
           await writeFile(join(payload, 'helper-lambdas', `${name}-fixture.zip`), 'helper fixture');
         }
-        await tar.c({ file: join(root, version, ARCHIVE_NAME), gzip: true, cwd: payload }, [
-          'stacktape',
-          'helper-lambdas'
-        ]);
+        const contents = ['stacktape', 'helper-lambdas'];
+        await tar.c({ file: join(root, version, ARCHIVE_NAME), gzip: true, cwd: payload }, contents);
+        await tar.c({ file: join(root, version, ZSTD_ARCHIVE_NAME), zstd: true, cwd: payload }, contents);
         await writeFile(join(root, version, 'release notes.txt'), 'Adjacent release notes are not archive payloads.');
         await generateReleaseChecksums({ directory: join(root, version) });
       }
@@ -125,7 +127,7 @@ test.skipIf(process.platform === 'win32')(
       await writeFile(join(globalBin, 'release-data.json'), JSON.stringify({ version: '3.9.0' }));
       for (const name of HELPER_LAMBDAS) await writeFile(join(globalBin, 'helper-lambdas', `${name}-1.zip`), 'x');
 
-      let downloads = 0;
+      const downloads: string[] = [];
       server = Bun.serve({
         hostname: '127.0.0.1',
         port: 0,
@@ -133,19 +135,20 @@ test.skipIf(process.platform === 'win32')(
           const match = /^\/stacktape\/stacktape\/releases\/download\/([^/]+)\/([^/]+)$/.exec(
             new URL(request.url).pathname
           );
-          const archive = match && versions.includes(match[1]) ? join(root, match[1], match[2]) : undefined;
-          if (!archive || !existsSync(archive)) return new Response('not found', { status: 404 });
-          downloads++;
+          if (!match || !versions.includes(match[1])) return new Response('not found', { status: 404 });
+          const archive = join(root, match[1], match[2]);
+          if (!existsSync(archive)) return new Response('not found', { status: 404 });
+          downloads.push(match[2]);
           return new Response(await readFile(archive));
         }
       });
       const preload = join(root, 'download-fixture.cjs');
       await writeFile(preload, downloadPreload(portOf(server)));
-      const run = (args?: string[]) => launch({ preload, packageDir, home, args });
+      const run = (args?: string[], env?: Record<string, string>) => launch({ preload, packageDir, home, args, env });
 
       for (const invalid of [
         undefined,
-        `${'0'.repeat(64)}  ${ARCHIVE_NAME}\n`,
+        `${'0'.repeat(64)}  ${ARCHIVE_NAME}\n${'0'.repeat(64)}  ${ZSTD_ARCHIVE_NAME}\n`,
         'malformed checksum\n',
         manifest + manifest
       ]) {
@@ -161,12 +164,12 @@ test.skipIf(process.platform === 'win32')(
       }
       await writeFile(join(packageDir, 'SHA256SUMS'), manifest);
       // Rejected manifests still downloaded their archive; count from the healthy install on.
-      downloads = 0;
+      downloads.length = 0;
       const installed = await run();
       expect(installed.exitCode, installed.stderr).toBe(0);
       expect(installed.stdout).toContain(`Stacktape version: ${versions[0]}.`);
       expect(JSON.parse(await readFile(join(bin, '.stacktape-install.json'), 'utf8')).version).toBe(versions[0]);
-      expect(downloads).toBe(1);
+      expect(downloads).toEqual([ZSTD_ARCHIVE_NAME]);
       // Someone who came to run a command is not told to run `stacktape init`.
       expect(installed.stdout).not.toContain('To get started');
 
@@ -180,17 +183,29 @@ test.skipIf(process.platform === 'win32')(
       // `npm update` changes package.json and SHA256SUMS; the next run must install the new release.
       await writeFile(join(packageDir, 'package.json'), JSON.stringify({ version: versions[1] }));
       await copyFile(join(root, versions[1], 'SHA256SUMS'), join(packageDir, 'SHA256SUMS'));
-      const upgraded = await run();
+      const upgraded = await run(undefined, { NODE_WITHOUT_ZSTD: '1' });
       expect(upgraded.exitCode, upgraded.stderr).toBe(0);
       expect(upgraded.stdout).toContain(`Stacktape version: ${versions[1]}.`);
       expect(JSON.parse(await readFile(join(bin, '.stacktape-install.json'), 'utf8')).version).toBe(versions[1]);
-      expect(downloads).toBe(2);
+      expect(downloads).toEqual([ZSTD_ARCHIVE_NAME, ARCHIVE_NAME]);
+
+      // A zstd archive that matches its checksum but can't be unpacked here is replaced by the gzip one.
+      await writeFile(join(root, versions[1], ZSTD_ARCHIVE_NAME), 'not zstd');
+      await generateReleaseChecksums({ directory: join(root, versions[1]) });
+      await copyFile(join(root, versions[1], 'SHA256SUMS'), join(packageDir, 'SHA256SUMS'));
+      await rm(join(bin, 'helper-lambdas'), { recursive: true });
+      downloads.length = 0;
+      const recovered = await run();
+      expect(recovered.exitCode, recovered.stderr).toBe(0);
+      expect(recovered.stdout).toContain(`Stacktape version: ${versions[1]}.`);
+      expect(downloads).toEqual([ZSTD_ARCHIVE_NAME, ARCHIVE_NAME]);
+      expect((await readdir(bin)).filter((name) => name.startsWith('.download-'))).toEqual([]);
 
       await server.stop(true);
       const cached = await run();
       expect(cached.exitCode, cached.stderr).toBe(0);
       expect(cached.stdout).toBe(`Stacktape version: ${versions[1]}.\n`);
-      expect(downloads).toBe(2);
+      expect(downloads).toHaveLength(2);
       expect((await run(['--fail'])).exitCode).toBe(7);
     } finally {
       await server?.stop(true);
@@ -278,18 +293,26 @@ childProcess.execSync = (command) => {
       { platform: 'win32', arch: 'arm64', ldd: '', archive: 'windows-arm.zip' }
     ];
     for (const host of hosts) {
-      requested.length = 0;
-      const result = await launch({
-        preload,
-        packageDir,
-        home,
-        env: { HOST_PLATFORM: host.platform, HOST_ARCH: host.arch, HOST_LDD: host.ldd }
-      });
-      expect(result.exitCode, result.stderr).not.toBe(0);
-      expect(result.stderr).toContain('HTTP 404');
-      expect(new Set(requested), `${host.platform}-${host.arch} ${host.ldd}`).toEqual(
-        new Set([`/stacktape/stacktape/releases/download/${version}/${host.archive}`])
-      );
+      for (const withoutZstd of ['', '1']) {
+        requested.length = 0;
+        const result = await launch({
+          preload,
+          packageDir,
+          home,
+          env: {
+            HOST_PLATFORM: host.platform,
+            HOST_ARCH: host.arch,
+            HOST_LDD: host.ldd,
+            NODE_WITHOUT_ZSTD: withoutZstd
+          }
+        });
+        expect(result.exitCode, result.stderr).not.toBe(0);
+        expect(result.stderr).toContain('HTTP 404');
+        const archive = withoutZstd ? host.archive : toZstdArchiveName(host.archive);
+        expect(new Set(requested), `${host.platform}-${host.arch} ${host.ldd}`).toEqual(
+          new Set([`/stacktape/stacktape/releases/download/${version}/${archive}`])
+        );
+      }
     }
     // A package folder the user can't write to (installed with sudo): the first run creates ~/.stacktape/bin itself.
     if (process.platform !== 'win32') {
@@ -300,7 +323,9 @@ childProcess.execSync = (command) => {
       await chmod(join(packageDir, 'bin'), 0o755);
     }
     // Every host maps to a published archive, and every published archive has a host.
-    expect(hosts.map(({ archive }) => archive).sort()).toEqual([...EXPECTED_RELEASE_ARCHIVES]);
+    expect(hosts.flatMap(({ archive }) => [archive, toZstdArchiveName(archive)]).sort()).toEqual(
+      PUBLISHED_RELEASE_ARCHIVES
+    );
   } finally {
     await server.stop(true);
     await rm(root, { recursive: true, force: true });

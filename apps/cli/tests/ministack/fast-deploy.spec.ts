@@ -119,6 +119,11 @@ test('code-only deploys update functions directly, record a release and roll bac
     expect(Environment?.Variables?.NODE_OPTIONS ?? '').not.toContain('--enable-source-maps');
 
     await writeProjectFiles(project, { 'handler.ts': handler('second') });
+    // The deploy below does not use CloudFormation, so the preview does not wait for it either.
+    const preview = await runSourceCli({ project, step: 'diff', ministack });
+    expect(preview.exitCode, preview.tail).toBe(0);
+    expect(preview.changeEvidence).toBe('local-template-diff');
+    expect(preview.resourceChanges).toMatchObject([{ resourceName: 'api', action: 'update' }]);
     const fast = await runSourceCli({ project, step: 'update', ministack });
     expect(fast.exitCode, fast.tail).toBe(0);
     // No change plan and an untouched stack: the code went in directly.
@@ -414,7 +419,12 @@ test('a change to a shared package publishes the layer from its S3 object, and C
         const { Configuration } = (await response.clone().json()) as { Configuration?: FunctionConfiguration };
         updateTrace.events.push(Configuration?.LastUpdateStatus ?? 'unknown');
       }
-      if (collectProofReads && response.ok && request.method === 'GET' && /\/functions\/[^/]+$/.test(url.pathname)) {
+      if (
+        collectProofReads &&
+        response.ok &&
+        request.method === 'GET' &&
+        url.pathname.endsWith(`/functions/${updateTrace?.functionName}`)
+      ) {
         const result = (await response.clone().json()) as { Configuration?: { Layers?: { Arn?: string }[] } };
         functionReads.push((result.Configuration?.Layers ?? []).flatMap(({ Arn }) => (Arn ? [Arn] : [])));
       }
@@ -812,10 +822,12 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       logName: 'mixed-shared-entry'
     });
     expect(mixed.exitCode, mixed.tail).toBe(0);
+    // The last read is not a status check: it records which code the function runs once the deployment is done.
     expect(updateTrace.events.filter((event) => event !== 'InProgress')).toEqual([
       'configuration',
       'Successful',
       'code',
+      'Successful',
       'Successful'
     ]);
     updateTrace = undefined;
@@ -862,6 +874,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
 
     // The retry must inspect the mounted layer, even though tags are unknown. Packaging's reads are reused by the
     // transition proof: one function read and one read of that layer version, then one layer attach and one code write.
+    // The read before those two is the one that gets the tags of every function in the stack.
     functionReads.length = 0;
     layerReads.length = 0;
     collectProofReads = true;
@@ -875,9 +888,9 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       logName: 'retry-layer-first-code'
     });
     expect(retriedCode.exitCode, retriedCode.tail).toBe(0);
-    expect(updateTrace.events).toEqual(['configuration', 'code']);
+    expect(updateTrace.events).toEqual(['configuration', 'code', 'Successful']);
     updateTrace = undefined;
-    expect(functionReads).toEqual([interrupted[0]!.layers]);
+    expect(functionReads).toEqual([interrupted[0]!.layers, interrupted[0]!.layers]);
     const mountedArn = interrupted[0]!.layers[0]!;
     expect(layerReads.filter((arn) => arn === mountedArn)).toHaveLength(1);
     expect(layerUpdates - retryLayersBefore).toBe(1);

@@ -104,26 +104,19 @@ export class AwsS3 {
   }
 
   /**
-   * Creates a bucket in `region`, or takes the one this account already owns under the name, and applies the given
-   * settings. Every call applies all of them, so a retry completes a bucket an interrupted call left behind. S3 gives
-   * every new bucket SSE-S3 encryption and blocks public access by default.
+   * Creates a bucket in `region`, or takes the one this account already owns under the name, and applies `policy`. S3
+   * gives every new bucket SSE-S3 encryption and blocks public access by default. The bucket can be used right away;
+   * `configureNewBucket` applies the other settings.
    */
   createBucket = async ({
     bucketName,
     region,
-    corsRules,
-    policy,
-    enableTransferAcceleration,
-    tags
+    policy
   }: {
     bucketName: string;
     region: string;
-    corsRules?: CORSRule[];
     policy?: Record<string, unknown>;
-    enableTransferAcceleration?: boolean;
-    tags?: Tag[];
   }) => {
-    const errorHandler = this.#getErrorHandler(`Failed to create bucket ${bucketName}.`);
     const client = this.#createClient();
     await retryWhile(isRecentBucketOperationConflict, () =>
       client.send(
@@ -137,14 +130,30 @@ export class AwsS3 {
       )
     ).catch((error) => {
       if (error?.name === 'BucketAlreadyOwnedByYou') return;
-      return errorHandler(error);
+      return this.#getErrorHandler(`Failed to create bucket ${bucketName}.`)(error);
     });
-    // S3 refuses concurrent configuration of a new bucket ("OperationAborted"), and its SDK retries that only after
-    // seconds, so the settings are applied one after another. A bucket created moments ago can answer "NoSuchBucket".
-    const configure = <T>(send: () => Promise<T>) =>
-      retryWhile((error) => error?.name === 'NoSuchBucket', send, { delayMs: 500 }).catch(errorHandler);
+    if (policy) {
+      await this.#applySetting(bucketName, () =>
+        client.send(new PutBucketPolicyCommand({ Bucket: bucketName, Policy: JSON.stringify(policy) }))
+      );
+    }
+  };
+
+  /** Applies the given settings to a bucket `createBucket` made. Every call applies all of them, so it can run again. */
+  configureNewBucket = async ({
+    bucketName,
+    corsRules,
+    enableTransferAcceleration,
+    tags
+  }: {
+    bucketName: string;
+    corsRules?: CORSRule[];
+    enableTransferAcceleration?: boolean;
+    tags?: Tag[];
+  }) => {
+    const client = this.#createClient();
     if (enableTransferAcceleration) {
-      await configure(() =>
+      await this.#applySetting(bucketName, () =>
         client.send(
           new PutBucketAccelerateConfigurationCommand({
             Bucket: bucketName,
@@ -153,22 +162,26 @@ export class AwsS3 {
         )
       );
     }
-    if (policy) {
-      await configure(() =>
-        client.send(new PutBucketPolicyCommand({ Bucket: bucketName, Policy: JSON.stringify(policy) }))
-      );
-    }
     if (corsRules) {
-      await configure(() =>
+      await this.#applySetting(bucketName, () =>
         client.send(new PutBucketCorsCommand({ Bucket: bucketName, CORSConfiguration: { CORSRules: corsRules } }))
       );
     }
     if (tags?.length) {
-      await configure(() =>
+      await this.#applySetting(bucketName, () =>
         client.send(new PutBucketTaggingCommand({ Bucket: bucketName, Tagging: { TagSet: tags } }))
       );
     }
   };
+
+  /**
+   * S3 refuses concurrent configuration of a new bucket ("OperationAborted"), and its SDK retries that only after
+   * seconds, so the settings are applied one after another. A bucket created moments ago can answer "NoSuchBucket".
+   */
+  #applySetting = (bucketName: string, send: () => Promise<unknown>) =>
+    retryWhile((error) => error?.name === 'NoSuchBucket', send, { delayMs: 500 }).catch(
+      this.#getErrorHandler(`Failed to configure bucket ${bucketName}.`)
+    );
 
   /** Deletes a bucket with every object version in it. A bucket that does not exist counts as deleted. */
   deleteBucket = async ({ bucketName }: { bucketName: string }) => {

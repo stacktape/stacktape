@@ -489,13 +489,13 @@ export const runScopedAccessCanary = async ({ cleanupOnly = false }: { cleanupOn
     const variantA = await awaitProbe(apiUrl, 'a', sha256(tokens.a));
     // Customers use the default domain, which a custom resource creates in Stacktape's zone.
     assert(state.domains?.length === 1, `Expected one default domain, found ${state.domains?.length ?? 0}.`);
-    const viaDomain = probeMismatches('a', sha256(tokens.a), await requestApi(`https://${state.domains[0]}/probe`));
-    assert(viaDomain.length === 0, `The default domain did not serve the probe: ${viaDomain.join('; ')}.`);
+    // AWS can answer with another certificate for a new domain for a while after the stack is done.
+    const viaDomain = await awaitProbe(`https://${state.domains[0]}`, 'a', sha256(tokens.a));
     const extraBefore = (await requestApi(`${apiUrl}/extra`)).status;
     report.variantA = {
       deployDurationMs: first.durationMs,
       ...variantA,
-      defaultDomain: state.domains[0],
+      defaultDomain: { name: state.domains[0], secondsToMatch: viaDomain.secondsToMatch },
       extraRouteStatus: extraBefore
     };
     await writeReport();

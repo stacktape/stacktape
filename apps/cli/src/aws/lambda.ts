@@ -1,5 +1,5 @@
 import { pRateLimit } from 'p-ratelimit';
-import type { ExecutionStatus, LambdaClient, Runtime } from '@aws-sdk/client-lambda';
+import type { ExecutionStatus, FunctionConfiguration, LambdaClient, Runtime } from '@aws-sdk/client-lambda';
 import {
   DeleteFunctionUrlConfigCommand,
   DeleteLayerVersionCommand,
@@ -14,7 +14,6 @@ import {
   ListDurableExecutionsByFunctionCommand,
   ListFunctionsCommand,
   ListLayerVersionsCommand,
-  ListTagsCommand,
   PublishLayerVersionCommand,
   PublishVersionCommand,
   TagResourceCommand,
@@ -37,10 +36,10 @@ export const OPEN_DURABLE_EXECUTION_STATUSES = ['RUNNING', 'PAUSING', 'PAUSED'] 
 
 export class AwsLambda {
   /**
-   * Status reads of all functions a deployment waits for share one budget, well below Lambda's GetFunction quota of 100
-   * requests per second, so a stack that updates many functions at once is not throttled.
+   * Reads of a deployment's functions share one budget, half of Lambda's GetFunction quota of 100 requests per second,
+   * so a stack with many functions is not throttled.
    */
-  readonly #readFunctionStatus = pRateLimit({ interval: 1000, rate: 25, concurrency: 10 });
+  readonly #readFunctionStatus = pRateLimit({ interval: 1000, rate: 50, concurrency: 10 });
   readonly #createClient: () => LambdaClient;
   readonly #getErrorHandler: ErrorHandlerFactory;
 
@@ -129,6 +128,23 @@ export class AwsLambda {
       this.#createClient().send(new GetFunctionCommand({ FunctionName: lambdaResourceName }))
     ).catch(errorHandler);
     return (Configuration?.Layers ?? []).flatMap(({ Arn }) => (Arn ? [Arn] : []));
+  };
+
+  /**
+   * One GetFunction call. Reading the configuration and the tags separately takes two calls from the 15 requests per
+   * second that all other Lambda management calls of the account share, CloudFormation's included.
+   */
+  getFunctionWithTags = async ({
+    lambdaResourceName
+  }: {
+    lambdaResourceName: string;
+  }): Promise<{ configuration: FunctionConfiguration; tags: Record<string, string> }> => {
+    const errorHandler = this.#getErrorHandler(`Failed to read function ${lambdaResourceName}.`);
+    const { Configuration, Tags, TagsError } = await this.#readFunctionStatus(() =>
+      this.#createClient().send(new GetFunctionCommand({ FunctionName: lambdaResourceName }))
+    ).catch(errorHandler);
+    if (TagsError) errorHandler(new Error(TagsError.Message ?? 'Failed to read the tags.'));
+    return { configuration: Configuration ?? {}, tags: Tags ?? {} };
   };
 
   /** Download locations stay inside the deployment workflow; never include these signed URLs in diagnostics. */
@@ -261,17 +277,6 @@ export class AwsLambda {
     };
   };
 
-  listTags = async ({ lambdaArn }: { lambdaArn: string }) => {
-    const errorHandler = this.#getErrorHandler('Failed to get lambda tags.');
-    return (
-      (
-        await this.#createClient()
-          .send(new ListTagsCommand({ Resource: lambdaArn }))
-          .catch(errorHandler)
-      ).Tags || {}
-    );
-  };
-
   getProvisionedConcurrencyConfig = async ({
     functionName,
     qualifier
@@ -304,9 +309,10 @@ export class AwsLambda {
   };
 
   /**
-   * Waits until the function's last update has finished. A code update usually finishes within a second or two, and
-   * the SDK waiter checks only every five seconds, so this checks after 250 ms and then backs off to once a second. It
-   * reads the state with GetFunction, whose request quota is several times that of GetFunctionConfiguration.
+   * Waits until the function's last update has finished. Lambda needs 1.0 to 1.2 seconds for a code or configuration
+   * update, and about 3 seconds for a 12 MB package, so the first check comes after one second and the next ones follow
+   * closely. The SDK waiter checks only every five seconds. It reads the state with GetFunction, whose request quota is
+   * several times that of GetFunctionConfiguration.
    */
   waitUntilUpdated = async ({
     lambdaResourceName,
@@ -319,8 +325,8 @@ export class AwsLambda {
       `Failure when waiting for update of lambda function ${lambdaResourceName}.`
     );
     const deadline = Date.now() + maxWaitTimeMs;
-    for (let delayMs = 250; ; delayMs = Math.min(delayMs * 1.5, 1000)) {
-      await sleep(delayMs);
+    await sleep(1000);
+    for (let delayMs = 150; ; delayMs = Math.min(delayMs * 1.5, 500)) {
       const { Configuration } = await this.#readFunctionStatus(() =>
         this.#createClient().send(new GetFunctionCommand({ FunctionName: lambdaResourceName }))
       ).catch(errorHandler);
@@ -334,6 +340,7 @@ export class AwsLambda {
       if (Date.now() >= deadline) {
         errorHandler(new Error(`The update did not finish within ${maxWaitTimeMs / 1000} seconds.`));
       }
+      await sleep(delayMs);
     }
   };
 

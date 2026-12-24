@@ -8,8 +8,9 @@
  * started remain.
  *
  * 1. `first-run-agent`: `dev --agent` deploys the dev stack (tagged like a deployed stack) and starts everything; the API
- *    answers and reaches the local database; an edit plus `POST /rebuild/api` changes the answer; the agent's database
- *    endpoint answers; `dev:stop --agentPort` returns only after the agent is gone.
+ *    answers and reaches the local database; an edit plus `POST /rebuild/api` changes the answer, and an edit that
+ *    answers and then exits leaves the running API serving; the agent's database endpoint answers; `dev:stop --agentPort`
+ *    returns only after the agent is gone.
  * 2. `interactive-watch-ctrl-c`: in a terminal (PTY), a warm start reuses the stack without updating it, `--watch`
  *    rebuilds the API after an edit, and Ctrl+C ends the session with status 0.
  * 3. `terminal-sigterm`: `dev:stop --cleanupContainers` keeps a running terminal session's containers, and SIGTERM to the
@@ -430,10 +431,11 @@ const fixtureDevServerPort = async (state: State) => {
   return record?.port;
 };
 
-const setRelease = async (state: State, release: string) => {
+/** Edits the API's release string, and adds `appended` to its source. */
+const setRelease = async (state: State, release: string, appended = '') => {
   const path = join(projectDirectory(state), 'src', 'api.ts');
   const source = await readFile(path, 'utf8');
-  await writeFile(path, source.replace(/const RELEASE = '[^']*';/, `const RELEASE = '${release}';`));
+  await writeFile(path, source.replace(/const RELEASE = '[^']*';/, `const RELEASE = '${release}';`) + appended);
 };
 
 // ─── Leftover detection ─────────────────────────────────────────────────────────────────────────────────────────
@@ -724,6 +726,20 @@ const firstRunAgent = async (context: ScenarioContext) => {
     assert(response.ok, `Rebuild failed: ${JSON.stringify(response)}`);
     await waitForApiRelease(apiUrl!, 'second');
   });
+  await check(
+    'a rebuilt API that answers and then exits fails the rebuild, and the running one serves again',
+    async () => {
+      await setRelease(state, 'exits', '\nsetTimeout(() => process.exit(1), 1_000);\n');
+      const response = await agentRequest(agentPort, '/rebuild/api', { method: 'POST' });
+      const answer = JSON.stringify(response);
+      assert(
+        !response.ok && answer.includes('The previous build still serves requests'),
+        `The rebuild answered ${answer}`
+      );
+      assert(apiUrl, 'AGENT_READY lists no URL for api.');
+      await waitForApiRelease(apiUrl, 'second');
+    }
+  );
   const agentPid = (await agentRequest(agentPort, '/status')).data?.pid;
   await check('`dev:stop --agentPort` returns only after the agent has exited', async () => {
     const stop = await runCli({ options, state, args: ['dev:stop', '--agentPort', String(agentPort), '--agent'] });

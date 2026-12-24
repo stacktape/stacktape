@@ -1,5 +1,9 @@
 import { isWindowsPlatform, type SupportedPlatform } from '@utils/platform';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { constants, zstdCompress } from 'node:zlib';
 import { DIST_PACKAGE_FOLDER_PATH } from 'src/config/project-paths';
 import { getPlatform } from '@utils/bin-executable';
 import { exec } from '@utils/exec';
@@ -98,22 +102,49 @@ export const buildDistFolder = async ({
 };
 
 /**
- * Builds `platform`'s release archive into `distFolderPath`, which it empties first. `bytecodeDepth` overrides the
- * platform's release bytecode, for `release/qualify-bytecode.ts` only.
+ * Writes `<folder>.tar.zst` (`toZstdArchiveName`). Takes about 25 s. The 128 MiB window saves another 3 % over the
+ * level's own 8 MiB, and is the largest one that decoders accept without being asked to.
+ */
+const writeZstdArchive = async (folderPath: string) => {
+  const workDirectory = await mkdtemp(join(tmpdir(), 'stacktape-zstd-archive-'));
+  try {
+    const tarPath = await archiveItem({
+      absoluteSourcePath: folderPath,
+      absoluteDestDirPath: workDirectory,
+      format: 'tgz',
+      store: true,
+      executablePatterns: EXECUTABLE_FILE_PATTERNS
+    });
+    const compressed = await promisify(zstdCompress)(await readFile(tarPath), {
+      params: { [constants.ZSTD_c_compressionLevel]: 19, [constants.ZSTD_c_windowLog]: 27 }
+    });
+    await writeFile(`${folderPath}.tar.zst`, compressed);
+  } finally {
+    await remove(workDirectory);
+  }
+};
+
+/**
+ * Builds `platform`'s release archive into `distFolderPath`, which it empties first, and with `zstd` the zstd archive
+ * beside it. `bytecodeDepth` overrides the platform's release bytecode, for `release/qualify-bytecode.ts` only.
  */
 export const buildDistPackage = async ({
   keepUnarchived,
+  zstd,
   ...options
-}: DistFolderOptions & { keepUnarchived?: boolean }) => {
+}: DistFolderOptions & { keepUnarchived?: boolean; zstd?: boolean }) => {
   const { platform } = options;
   const platformDistFolderPath = await buildDistFolder(options);
 
-  const archivePath = await archiveItem({
-    absoluteSourcePath: platformDistFolderPath,
-    format: isWindowsPlatform(platform) ? 'zip' : 'tgz',
-    executablePatterns: EXECUTABLE_FILE_PATTERNS,
-    parallelZip: isWindowsPlatform(platform)
-  });
+  const [archivePath] = await Promise.all([
+    archiveItem({
+      absoluteSourcePath: platformDistFolderPath,
+      format: isWindowsPlatform(platform) ? 'zip' : 'tgz',
+      executablePatterns: EXECUTABLE_FILE_PATTERNS,
+      parallelZip: isWindowsPlatform(platform)
+    }),
+    zstd && writeZstdArchive(platformDistFolderPath)
+  ]);
 
   if (!keepUnarchived) {
     logInfo('Cleaning up temporary files...');
@@ -136,7 +167,8 @@ if (import.meta.main) {
   const { debug, keepUnarchived } = getCliArgs();
   // The release workflow uploads this directory to PostHog error tracking; it is not part of the archive.
   const errorTrackingSourceMapDirectory = argv.errorTrackingSourceMapDirectory as string | undefined;
-  buildDistPackage({ platform, version, debug, keepUnarchived, errorTrackingSourceMapDirectory }).catch(
+  const zstd = argv.zstd === true;
+  buildDistPackage({ platform, version, debug, keepUnarchived, zstd, errorTrackingSourceMapDirectory }).catch(
     (error: unknown) => {
       console.error(error);
       process.exit(1);

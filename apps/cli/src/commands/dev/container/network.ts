@@ -82,7 +82,14 @@ export const isInIpv4Subnet = (address: string, subnet: string) => {
   return Math.floor(ipv4ToNumber(plain) / size) === Math.floor(ipv4ToNumber(base) / size);
 };
 
-type Forwarder = { close: () => Promise<void> };
+type Forwarder = {
+  /**
+   * Closes the connections to a port that is not the target any more, except those that wait for an answer. A browser
+   * keeps its connection open for the next request, which would otherwise still reach the previous target.
+   */
+  dropPreviousTarget: () => void;
+  close: () => Promise<void>;
+};
 
 /**
  * Listens on `bindAddress:port` and passes each connection it accepts to `targetPort()` on this machine's loopback. A
@@ -106,6 +113,7 @@ const startForwarder = ({
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
   };
+  const connections = new Map<Socket, { target: number; upstream: Socket; awaitsAnswer: boolean }>();
   // Half-open: a client that has sent everything can still read the answer, and each side's end passes through.
   const server: Server = createServer({ allowHalfOpen: true }, (client) => {
     const target = targetPort();
@@ -116,6 +124,11 @@ const startForwarder = ({
     const upstream = connect({ port: target, host: '127.0.0.1', allowHalfOpen: true });
     track(client);
     track(upstream);
+    const connection = { target, upstream, awaitsAnswer: false };
+    connections.set(client, connection);
+    client.once('close', () => connections.delete(client));
+    client.on('data', () => (connection.awaitsAnswer = true));
+    upstream.on('data', () => (connection.awaitsAnswer = false));
     client.pipe(upstream).pipe(client);
     client.on('error', () => upstream.destroy());
     upstream.on('error', () => client.destroy());
@@ -133,6 +146,15 @@ const startForwarder = ({
       server.off('error', reject);
       server.on('error', reportError);
       resolve({
+        dropPreviousTarget: () => {
+          const current = targetPort();
+          for (const [client, { target, upstream, awaitsAnswer }] of connections) {
+            if (target === current || awaitsAnswer) continue;
+            upstream.destroy();
+            // Ended first, so that what was already written still arrives.
+            client.end(() => client.destroy());
+          }
+        },
         close: () =>
           new Promise<void>((done) => {
             server.close(() => done());
@@ -184,6 +206,7 @@ export const startPortSwitch = async ({ port, targetPort }: { port: number; targ
     /** `undefined` refuses connections until a run serves again. */
     setTarget: (servingPort: number | undefined) => {
       target = servingPort;
+      listeners.forEach((listener) => listener.dropPreviousTarget());
     },
     close: () => Promise.all(listeners.map((listener) => listener.close())).then(() => undefined)
   };

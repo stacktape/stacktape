@@ -3,7 +3,12 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { convertJsonSchemaToZod, generateZodSchema, shareRepeatedExpressions } from './generate-zod-schema';
+import {
+  convertJsonSchemaToZod,
+  generateZodSchema,
+  shareRepeatedExpressions,
+  simplifyForValidation
+} from './generate-zod-schema';
 import {
   compareEvaluations,
   evaluateCase,
@@ -178,6 +183,20 @@ describe('shareRepeatedExpressions', () => {
   });
 });
 
+describe('simplifyForValidation', () => {
+  test('drops descriptions and builds strict objects once, whatever the strings contain', () => {
+    const described = `z.object({ "a": z.string().optional().describe("a \\"quoted\\") z.object(").optional(), "b": z.object({ "c)": z.literal("z.object(") }).strict() }).strict()`;
+    expect(simplifyForValidation(described)).toBe(
+      'z.strictObject({ "a": z.string().optional(), "b": z.strictObject({ "c)": z.literal("z.object(") }) })'
+    );
+  });
+
+  test('keeps an object that is not strict', () => {
+    const open = `z.object({ "a": z.object({}).catchall(z.string()) }).optional()`;
+    expect(simplifyForValidation(open)).toBe(open);
+  });
+});
+
 describe('the generated schema with shared expressions', () => {
   test("gives each use of a shared base its own description and wrappers, sharing the base's children", async () => {
     const base = `z.object({ "port": ${NUMBER} }).strict()`;
@@ -241,11 +260,14 @@ describe('the generated schema with shared expressions', () => {
     });
   });
 
-  test('accepts, parses and reports exactly what the unshared schema does', async () => {
+  test('accepts, parses and reports exactly what the converted schema does', async () => {
     const converted = await convertJsonSchemaToZod(JSON_SCHEMA);
-    const shared = shareRepeatedExpressions(converted);
+    const simplified = simplifyForValidation(converted);
+    expect(converted).toMatch(/\.describe\([\s\S]*\.strict\(\)/);
+    expect(simplified).not.toMatch(/\.describe\(|\.strict\(\)|\.optional\(\)\.optional\(\)/);
+    const shared = shareRepeatedExpressions(simplified);
     expect(shared.definitions).toBeGreaterThan(0);
-    const before = await load('unshared', converted);
+    const before = await load('converted', converted);
     const after = await load('shared', shared.code);
     const { validateConfigObject } = await import('./validate-config-string');
     for (const config of [

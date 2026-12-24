@@ -148,6 +148,13 @@ export const planBackgroundDeleteChecks = ({
       if (endpointType === undefined || endpointType === 'Gateway') continue;
       return undefined;
     }
+    if (resourceType === 'AWS::ApiGatewayV2::Api') {
+      // Billed per request and reachable only through a stage, which is waited for. CloudFormation deletes the API only
+      // after every role that names it. An API with a `Target` gets a stage that is not in the template.
+      const deployed = templateResources[logicalId];
+      if (!deployed || deployed.Properties?.Target !== undefined) return undefined;
+      continue;
+    }
     if (isCustomResource(resourceType)) {
       const deployed = templateResources[logicalId];
       if (!deployed || runsUserCodeOnDelete(deployed)) return undefined;
