@@ -1,7 +1,12 @@
 import { keepDatabaseProtectionForCommand } from '@domain-services/template-manager/database-protection';
 import { keepFargateCapacityProvidersForRollback } from '@domain-services/template-manager/fargate-capacity';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
-import { cleanUpUnderStackLock, type StackLockOperation } from '@domain-services/stack-operation-lock';
+import {
+  cleanUpUnderStackLock,
+  OWNERSHIP_WITHOUT_LOCK_MS,
+  type StackLockGuard,
+  type StackLockOperation
+} from '@domain-services/stack-operation-lock';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { STAGE_DELETE_RECONCILED_S3_KEY } from '@domain-services/stacktape-features/stage-records';
 import { DATABASE_RESIZE_RECORD_S3_KEY } from '@domain-services/database-resize/types';
@@ -382,6 +387,9 @@ class DeploymentArtifactManager {
    * confirmed, and the repository goes only once the bucket is gone: a deploy that has the lock has both. They stay when
    * another operation has the lock or `isUnused` answers no, and the next deploy of the stage uses them. Returns false
    * when somebody else had already deleted the bucket, which leaves the repository.
+   *
+   * This process can freeze at any moment for longer than the lock lasts, so every request that deletes by name is sent
+   * only right after the proof that this command still owns what has that name.
    */
   #deleteArtifactStoreIfUnused = async ({
     operation,
@@ -393,8 +401,9 @@ class DeploymentArtifactManager {
     const bucketName = this.deploymentBucketName;
     if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return false;
     let bucketDeleted = false;
+    let ownedAtMs = 0;
     try {
-      await cleanUpUnderStackLock({
+      const outcome = await cleanUpUnderStackLock({
         bucketName,
         operation,
         cleanUp: async (lock) => {
@@ -406,19 +415,34 @@ class DeploymentArtifactManager {
             );
             if (!versions.length) break;
             // After the list: what a deploy that took the lock over uploads is not in it.
-            if (!(await lock.confirm())) return;
-            await awsSdkManager.s3.deleteObjects(bucketName, versions);
+            await lock.confirm();
+            await awsSdkManager.s3.deleteObjects(bucketName, versions, { beforeBatch: lock.confirmIfStale });
           }
+          ownedAtMs = Date.now();
+          await lock.remove();
           // S3 deletes only an empty bucket, so the lock goes last. A deploy that takes the lock in the moment before the
           // bucket is deleted makes S3 refuse.
-          bucketDeleted = (await lock.remove()) && (await awsSdkManager.s3.deleteEmptyBucket({ bucketName }));
+          bucketDeleted = await awsSdkManager.s3.deleteEmptyBucket({ bucketName });
         }
       });
+      if (outcome === 'lost') {
+        tuiManager.warn(
+          `Another operation took over this stage while its deployment bucket was being deleted, so this command stopped there. The bucket ${bucketName} and the image repository ${this.repositoryName} stay.`
+        );
+      }
     } catch (error) {
       if (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true)) throw error;
       return false;
     }
-    if (bucketDeleted) await awsSdkManager.ecr.deleteRepository(this.repositoryName);
+    if (!bucketDeleted) return true;
+    // The lock went with the bucket, so another first deploy can use the repository from now on.
+    if (Date.now() - ownedAtMs > OWNERSHIP_WITHOUT_LOCK_MS) {
+      tuiManager.warn(
+        `The image repository ${this.repositoryName} of this stage was not deleted, because another deploy may already use it. Delete it in Amazon ECR if you don't deploy this stage again.`
+      );
+      return true;
+    }
+    await awsSdkManager.ecr.deleteRepository(this.repositoryName);
     return true;
   };
 
@@ -1566,7 +1590,8 @@ class DeploymentArtifactManager {
     });
   };
 
-  deleteAllArtifacts = async () => {
+  /** Empties the stack's buckets and its image repository before a stack delete. `lock` is the stack's lock. */
+  deleteAllArtifacts = async ({ lock }: { lock?: StackLockGuard } = {}) => {
     const deleteArtifactsActivity = operationProgress.start({
       kind: 'DELETE_ARTIFACTS',
       title: 'Deleting all deployment artifacts'
@@ -1574,22 +1599,37 @@ class DeploymentArtifactManager {
     const nonEmptyBuckets = Object.entries(await this.getBucketsContent()).filter(
       ([_bucketName, objects]) => objects.length
     );
-    let emptyBucketsPromises: Promise<unknown>[] = [];
-    if (nonEmptyBuckets.length) {
-      emptyBucketsPromises = nonEmptyBuckets.map(async ([bucketName, objects]) => {
-        await awsSdkManager.s3.deleteObjects(bucketName, objects as ObjectIdentifier[]);
-        // after first delete, we need to list all versions (including delete markers) and delete them
-        const versionedObjects = await awsSdkManager.s3.listObjectVersions(bucketName);
-        return awsSdkManager.s3.deleteObjects(bucketName, versionedObjects as ObjectIdentifier[]);
-      });
+    const notEmptied = new Set(nonEmptyBuckets.map(([bucketName]) => bucketName));
+    const beforeBatch = lock?.confirmIfStale;
+    try {
+      await Promise.all([
+        this.deleteAllImages({ lock }),
+        this.deleteAllObjects({ keepStackLock: true, lock }),
+        ...nonEmptyBuckets.map(async ([bucketName, objects]) => {
+          await awsSdkManager.s3.deleteObjects(bucketName, objects as ObjectIdentifier[], { beforeBatch });
+          // after first delete, we need to list all versions (including delete markers) and delete them
+          const versionedObjects = await awsSdkManager.s3.listObjectVersions(bucketName);
+          await awsSdkManager.s3.deleteObjects(bucketName, versionedObjects as ObjectIdentifier[], { beforeBatch });
+          notEmptied.delete(bucketName);
+        })
+      ]);
+    } catch (error) {
+      deleteArtifactsActivity.fail(error);
+      if (!lock || lock.isHeld()) throw error;
+      throw new ExpectedError(
+        'STACK',
+        [
+          'Another operation took over this stack while this delete was emptying its buckets, so the delete stopped. This delete did not delete the stack.',
+          ...(notEmptied.size
+            ? [
+                `Some objects may already be deleted from these buckets, and the rest stay: ${[...notEmptied].join(', ')}.`
+              ]
+            : []),
+          `Deployment files and container images of earlier releases may be deleted as well.`
+        ].join('\n'),
+        'Check the result of the other operation. Run the delete again if you still want to delete the stack.'
+      );
     }
-
-    await Promise.all([
-      this.deleteAllImages(),
-      this.deleteAllObjects({ keepStackLock: true }),
-      ...emptyBucketsPromises
-      // this.emptyAllAutoSyncedUserBuckets()
-    ]);
     deleteArtifactsActivity.succeed();
   };
 
@@ -1603,12 +1643,17 @@ class DeploymentArtifactManager {
    * the lock: a delete that is killed before CloudFormation has it must leave a stage that can still be brought back,
    * and is run again. So does the record of database resizes: a delete that CloudFormation refuses must still know
    * the previous instances a resize kept.
+   *
+   * `lock` is the stack's lock, while the delete holds it. It always stays: whoever holds it removes it.
    */
-  deleteAllObjects = async ({ keepStackLock = false }: { keepStackLock?: boolean } = {}) => {
+  deleteAllObjects = async ({
+    keepStackLock = false,
+    lock
+  }: { keepStackLock?: boolean; lock?: StackLockGuard } = {}) => {
     let versions: ObjectIdentifier[];
     try {
       versions = ((await awsSdkManager.s3.listObjectVersions(this.deploymentBucketName)) as ObjectIdentifier[]).filter(
-        ({ Key }) => !keepStackLock || !keptUntilDeleteRequested(Key ?? '')
+        ({ Key }) => !(keepStackLock && keptUntilDeleteRequested(Key ?? '')) && !(lock && Key === STACK_LOCK_S3_KEY)
       );
     } catch (err) {
       if (`${err}`.includes('NoSuchBucket')) return this.previousObjects;
@@ -1617,8 +1662,12 @@ class DeploymentArtifactManager {
     try {
       // Every key must be gone before the bucket can be deleted. S3 reports a key it could not delete inside a
       // successful answer, and without looking there the failure would only show up as "the bucket is not empty".
-      await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions, { checkEachKey: true });
+      await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions, {
+        checkEachKey: true,
+        beforeBatch: lock?.confirmIfStale
+      });
     } catch (err) {
+      if (lock && !lock.isHeld()) throw err;
       throw new ExpectedError(
         'AWS',
         `Failed to empty the deployment bucket ${this.deploymentBucketName}. Error message:\n${err}`
@@ -1627,10 +1676,12 @@ class DeploymentArtifactManager {
     return this.previousObjects;
   };
 
-  deleteAllImages = async () => {
-    await this.deleteImagesFromEcrRepo(
+  deleteAllImages = async ({ lock }: { lock?: StackLockGuard } = {}) => {
+    await awsSdkManager.ecr.deleteImages(
+      this.repositoryName,
       [],
-      this.previousImages.map((image) => image.dockerDigest)
+      this.previousImages.map((image) => image.dockerDigest),
+      { beforeBatch: lock?.confirmIfStale }
     );
     return this.previousImages;
   };

@@ -2,6 +2,7 @@ import type { DBInstance } from '@aws-sdk/client-rds';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { OWNERSHIP_WITHOUT_LOCK_MS } from '@domain-services/stack-operation-lock';
 import { refTarget } from '@domain-services/template-manager/database-protection';
 
 /**
@@ -297,101 +298,130 @@ const isStandaloneInstanceDeletable = (instance: DBInstance | undefined) =>
   !instance.ReadReplicaDBInstanceIdentifiers?.length &&
   !instance.ReadReplicaDBClusterIdentifiers?.length;
 
+/** The request that deletes `item`, or undefined when its current state in AWS does not allow it. */
+const prepareEarlyDelete = async (item: EarlyDelete): Promise<(() => Promise<unknown>) | undefined> => {
+  if (item.kind === 'rds-instance') {
+    const instance = await awsSdkManager.rds.getInstance({ identifier: item.instanceId });
+    if (!isStandaloneInstanceDeletable(instance)) return undefined;
+    return () =>
+      awsSdkManager.rds.deleteInstance({
+        identifier: item.instanceId,
+        skipFinalSnapshot: true,
+        deleteAutomatedBackups: item.deleteAutomatedBackups
+      });
+  }
+  if (item.kind === 'aurora-instance') {
+    const [cluster, instance] = await Promise.all([
+      awsSdkManager.rds.getCluster({ identifier: item.clusterId }),
+      awsSdkManager.rds.getInstance({ identifier: item.instanceId })
+    ]);
+    if (
+      !cluster ||
+      cluster.DeletionProtection ||
+      cluster.Status !== 'available' ||
+      !instance ||
+      instance.DBClusterIdentifier !== item.clusterId ||
+      instance.DBInstanceStatus !== 'available' ||
+      instance.DeletionProtection
+    ) {
+      return undefined;
+    }
+    return () => awsSdkManager.rds.deleteInstance({ identifier: item.instanceId });
+  }
+  if (item.kind === 'function-url') {
+    const { functionName, qualifier } = functionUrlTarget(item.functionArn);
+    if (!(await awsSdkManager.lambda.functionUrlExists({ functionName, qualifier }))) return undefined;
+    return () => awsSdkManager.lambda.deleteFunctionUrl({ functionName, qualifier });
+  }
+  if (item.kind === 'load-balancer') {
+    const { loadBalancerArn } = item;
+    const loadBalancer = await awsSdkManager.loadBalancers.getLoadBalancer({ loadBalancerArn });
+    if (!loadBalancer || loadBalancer.deletionProtection) return undefined;
+    return () => awsSdkManager.loadBalancers.deleteLoadBalancer({ loadBalancerArn });
+  }
+  if (item.kind === 'dynamodb-table') {
+    const { tableName } = item;
+    const table = await awsSdkManager.dynamoDb.getTable({ tableName });
+    if (
+      !table ||
+      table.TableStatus !== 'ACTIVE' ||
+      table.DeletionProtectionEnabled ||
+      table.Replicas?.length ||
+      table.GlobalTableVersion
+    ) {
+      return undefined;
+    }
+    return () => awsSdkManager.dynamoDb.deleteTable({ tableName });
+  }
+  if (item.kind === 'opensearch-domain') {
+    const { domainName } = item;
+    const domain = await awsSdkManager.openSearch.getDomain({ domainName });
+    if (!domain || domain.Deleted || domain.Processing || domain.UpgradeProcessing) return undefined;
+    return () => awsSdkManager.openSearch.deleteDomain({ domainName });
+  }
+  const { replicationGroupId } = item;
+  const group = await awsSdkManager.elastiCache.getReplicationGroup({ replicationGroupId });
+  if (!group || group.Status !== 'available' || group.GlobalReplicationGroupInfo?.GlobalReplicationGroupId) {
+    return undefined;
+  }
+  return () => awsSdkManager.elastiCache.deleteReplicationGroup({ replicationGroupId });
+};
+
+/** A stack's resources, and when their listing began. */
+export type StackResourceListing = {
+  resources: { LogicalResourceId?: string; ResourceStatus?: string }[];
+  readAtMs: number;
+};
+
 /**
  * Checks each planned resource's current state in AWS and starts deleting the ones that still qualify. Resolves to the
  * resources whose deletion this call started. Best effort: a resource it cannot check or delete stays with
  * CloudFormation, which deletes it as before.
+ *
+ * The requests name a resource, not the stack. While the resource is not deleted in `listing`, the list of the stack's
+ * resources by the stack's ID, nobody else can have its name. A process that froze reads the list again first: the
+ * stage can exist again by then, with new data under the same name.
  */
 export const startEarlyDeletes = async ({
   items,
+  listing,
+  listAgain,
   onDebug
 }: {
   items: EarlyDelete[];
+  listing: StackResourceListing;
+  listAgain: () => Promise<StackResourceListing>;
   onDebug: (message: string) => void;
 }) => {
   const started: EarlyDelete[] = [];
+  let current = listing;
+  let listingAgain: Promise<void> | undefined;
+  const belongsToStack = async ({ logicalId }: EarlyDelete) => {
+    while (Date.now() - current.readAtMs > OWNERSHIP_WITHOUT_LOCK_MS) {
+      listingAgain ??= listAgain()
+        .then((read) => {
+          current = read;
+        })
+        .finally(() => {
+          listingAgain = undefined;
+        });
+      await listingAgain;
+    }
+    const resource = current.resources.find(({ LogicalResourceId }) => LogicalResourceId === logicalId);
+    return !!resource && resource.ResourceStatus !== 'DELETE_COMPLETE';
+  };
   await Promise.all(
     items.map(async (item) => {
+      const leave = (reason: string) => onDebug(`Leaving ${describeEarlyDelete(item)} to CloudFormation: ${reason}`);
       try {
-        if (item.kind === 'rds-instance') {
-          const instance = await awsSdkManager.rds.getInstance({ identifier: item.instanceId });
-          if (!isStandaloneInstanceDeletable(instance)) {
-            onDebug(`Leaving ${describeEarlyDelete(item)} to CloudFormation: its current state does not allow it.`);
-            return;
-          }
-          await awsSdkManager.rds.deleteInstance({
-            identifier: item.instanceId,
-            skipFinalSnapshot: true,
-            deleteAutomatedBackups: item.deleteAutomatedBackups
-          });
-        } else if (item.kind === 'aurora-instance') {
-          const [cluster, instance] = await Promise.all([
-            awsSdkManager.rds.getCluster({ identifier: item.clusterId }),
-            awsSdkManager.rds.getInstance({ identifier: item.instanceId })
-          ]);
-          if (
-            !cluster ||
-            cluster.DeletionProtection ||
-            cluster.Status !== 'available' ||
-            !instance ||
-            instance.DBClusterIdentifier !== item.clusterId ||
-            instance.DBInstanceStatus !== 'available' ||
-            instance.DeletionProtection
-          ) {
-            onDebug(`Leaving ${describeEarlyDelete(item)} to CloudFormation: its current state does not allow it.`);
-            return;
-          }
-          await awsSdkManager.rds.deleteInstance({ identifier: item.instanceId });
-        } else if (item.kind === 'function-url') {
-          const { functionName, qualifier } = functionUrlTarget(item.functionArn);
-          if (!(await awsSdkManager.lambda.functionUrlExists({ functionName, qualifier }))) {
-            onDebug(`Leaving ${describeEarlyDelete(item)} to CloudFormation: it no longer exists.`);
-            return;
-          }
-          await awsSdkManager.lambda.deleteFunctionUrl({ functionName, qualifier });
-        } else if (item.kind === 'load-balancer') {
-          const loadBalancer = await awsSdkManager.loadBalancers.getLoadBalancer({
-            loadBalancerArn: item.loadBalancerArn
-          });
-          if (!loadBalancer || loadBalancer.deletionProtection) {
-            onDebug(`Leaving ${describeEarlyDelete(item)} to CloudFormation: its current state does not allow it.`);
-            return;
-          }
-          await awsSdkManager.loadBalancers.deleteLoadBalancer({ loadBalancerArn: item.loadBalancerArn });
-        } else if (item.kind === 'dynamodb-table') {
-          const table = await awsSdkManager.dynamoDb.getTable({ tableName: item.tableName });
-          if (
-            !table ||
-            table.TableStatus !== 'ACTIVE' ||
-            table.DeletionProtectionEnabled ||
-            table.Replicas?.length ||
-            table.GlobalTableVersion
-          ) {
-            onDebug(`Leaving ${describeEarlyDelete(item)} to CloudFormation: its current state does not allow it.`);
-            return;
-          }
-          await awsSdkManager.dynamoDb.deleteTable({ tableName: item.tableName });
-        } else if (item.kind === 'opensearch-domain') {
-          const domain = await awsSdkManager.openSearch.getDomain({ domainName: item.domainName });
-          if (!domain || domain.Deleted || domain.Processing || domain.UpgradeProcessing) {
-            onDebug(`Leaving ${describeEarlyDelete(item)} to CloudFormation: its current state does not allow it.`);
-            return;
-          }
-          await awsSdkManager.openSearch.deleteDomain({ domainName: item.domainName });
-        } else {
-          const group = await awsSdkManager.elastiCache.getReplicationGroup({
-            replicationGroupId: item.replicationGroupId
-          });
-          if (!group || group.Status !== 'available' || group.GlobalReplicationGroupInfo?.GlobalReplicationGroupId) {
-            onDebug(`Leaving ${describeEarlyDelete(item)} to CloudFormation: its current state does not allow it.`);
-            return;
-          }
-          await awsSdkManager.elastiCache.deleteReplicationGroup({ replicationGroupId: item.replicationGroupId });
-        }
+        const startDelete = await prepareEarlyDelete(item);
+        if (!startDelete) return leave('its current state does not allow it.');
+        if (!(await belongsToStack(item))) return leave('the stack no longer has it.');
+        await startDelete();
         started.push(item);
       } catch (err) {
         // Includes a resource that CloudFormation started deleting first, and missing permissions.
-        onDebug(`Leaving ${describeEarlyDelete(item)} to CloudFormation: ${err}`);
+        leave(String(err));
       }
     })
   );

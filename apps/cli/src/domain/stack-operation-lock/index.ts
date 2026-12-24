@@ -8,7 +8,6 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { ExpectedError } from '@utils/errors';
 import {
   acquireStackLock,
-  parseStackLockHolder,
   STACK_LOCK_RENEW_INTERVAL_MS,
   STACK_LOCK_S3_KEY,
   StackLockedError,
@@ -44,7 +43,10 @@ const s3Store = (bucketName: string, bucketIsNew: boolean): StackLockStore => ({
 
 export type StackLockOperation = 'deploy' | 'rollback' | 'delete' | 'database resize';
 
-let heldLock: HeldStackLock | undefined;
+/** The lock of a command. `remove` deletes it with the rest of the bucket, and throws when it is another operation's. */
+export type CommandStackLock = HeldStackLock & { remove: () => Promise<void> };
+
+let heldLock: CommandStackLock | undefined;
 /** Set when a later step, such as a code swap, settles the operation at exit and releases the lock only then. */
 let releasedOnlyAtExit = false;
 
@@ -135,11 +137,26 @@ const acquireForThisCommand = ({
 const awsClockSkewMs = async () => (await getAwsSynchronizedTime()).getTime() - Date.now();
 
 /**
+ * Without the lock, how old a proof may be that something still belongs to this command's stack before it is deleted by
+ * its name. Nothing keeps another deploy from starting then, but it needs longer than this to create anything there.
+ */
+export const OWNERSHIP_WITHOUT_LOCK_MS = 10_000;
+
+/** What code needs that deletes by name under the stack's lock. */
+export type StackLockGuard = Pick<HeldStackLock, 'confirmIfStale' | 'isHeld'>;
+
+/** Deletes the lock object while it is still this holder's, for deleting the bucket. Throws when it is not. */
+const removeStackLock = async (lock: HeldStackLock, bucketName: string) => {
+  const etag = await lock.stopRenewing();
+  const removed = await awsSdkManager.s3.deleteObjectIfUnchanged({ bucketName, s3Key: STACK_LOCK_S3_KEY, etag });
+  lock.detach();
+  if (!removed) throw new StackLockLostError('removal-refused');
+};
+
+/**
  * Runs `cleanUp` under the stack's lock, for deleting what the lock protects: the lock this command holds, or one it
- * takes now. Does nothing when another operation has it, because that operation uses what would be deleted.
- *
- * `cleanUp` deletes only right after `confirm` said that the lock is still this command's: a machine that was paused can
- * come back after its lease ended. `remove` deletes the lock itself, and only while it is this command's.
+ * takes now. Returns `locked` without running it when another operation has the lock, because that operation uses what
+ * would be deleted, and `lost` when another operation took the lock over and `cleanUp` stopped.
  */
 export const cleanUpUnderStackLock = async ({
   bucketName,
@@ -148,9 +165,10 @@ export const cleanUpUnderStackLock = async ({
 }: {
   bucketName: string;
   operation: StackLockOperation;
-  cleanUp: (lock: { confirm: () => Promise<boolean>; remove: () => Promise<boolean> }) => Promise<void>;
-}) => {
-  let lock = heldLock?.isHeld() ? heldLock : undefined;
+  /** `remove` deletes the lock itself. */
+  cleanUp: (lock: Pick<HeldStackLock, 'confirm' | 'confirmIfStale'> & { remove: () => Promise<void> }) => Promise<void>;
+}): Promise<'finished' | 'locked' | 'lost'> => {
+  let lock: HeldStackLock | undefined = heldLock?.isHeld() ? heldLock : undefined;
   if (!lock) {
     const clockSkewMs = await awsClockSkewMs();
     try {
@@ -161,34 +179,28 @@ export const cleanUpUnderStackLock = async ({
         now: () => Date.now() + clockSkewMs
       });
     } catch (error) {
-      if (error instanceof StackLockedError) return;
+      if (error instanceof StackLockedError) return 'locked';
       throw error;
     }
   }
-  const { confirm, detach, isHeld, release, tenureId } = lock;
+  const held: HeldStackLock = lock;
+  let removed = false;
   try {
     await cleanUp({
-      confirm: async () => {
-        try {
-          await confirm();
-          return true;
-        } catch (error) {
-          if (isHeld()) throw error;
-          return false;
-        }
-      },
+      confirm: held.confirm,
+      confirmIfStale: held.confirmIfStale,
       remove: async () => {
-        const stored = await awsSdkManager.s3.getObjectIfExists({ bucketName, s3Key: STACK_LOCK_S3_KEY });
-        if (!stored || parseStackLockHolder(stored.body)?.tenureId !== tenureId) return false;
-        const { etag } = stored;
-        const removed = await awsSdkManager.s3.deleteObjectIfUnchanged({ bucketName, s3Key: STACK_LOCK_S3_KEY, etag });
-        if (removed) detach();
-        return removed;
+        await removeStackLock(held, bucketName);
+        removed = true;
       }
     });
+    return 'finished';
+  } catch (error) {
+    if (removed || held.isHeld()) throw error;
+    return 'lost';
   } finally {
     // The lock the command held before stays until the command ends.
-    if (lock !== heldLock) await release();
+    if (held !== heldLock) await held.release();
   }
 };
 
@@ -214,7 +226,7 @@ export const holdStackLock = async ({
   releaseOnExit?: boolean;
   /** Also shows why the command waits, such as in a spinner. Each reason is printed once either way. */
   onWaiting?: (message: string) => void;
-}): Promise<HeldStackLock> => {
+}): Promise<CommandStackLock> => {
   const current = heldLock;
   if (current?.isHeld()) {
     if (!releaseOnExit) releasedOnlyAtExit = true;
@@ -265,18 +277,21 @@ export const holdStackLock = async ({
     });
   }
   releasedOnlyAtExit = !releaseOnExit;
+  const explained = (check: () => Promise<void>) => async () => {
+    try {
+      await check();
+    } catch (error) {
+      if (!(error instanceof StackLockLostError)) throw error;
+      throw new ExpectedError('STACK', error.message, [
+        'This operation stopped here, so it does not overwrite what the other one did. Check the result of the other operation.'
+      ]);
+    }
+  };
   heldLock = {
     ...lock,
-    confirm: async () => {
-      try {
-        await lock.confirm();
-      } catch (error) {
-        if (!(error instanceof StackLockLostError)) throw error;
-        throw new ExpectedError('STACK', error.message, [
-          'This operation stopped here, so it does not overwrite what the other one did. Check the result of the other operation.'
-        ]);
-      }
-    }
+    confirm: explained(lock.confirm),
+    confirmIfStale: explained(lock.confirmIfStale),
+    remove: explained(() => removeStackLock(lock, bucketName))
   };
   return heldLock;
 };

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import type { ReplicationGroup } from '@aws-sdk/client-elasticache';
 import type { TableDescription } from '@aws-sdk/client-dynamodb';
 import type { DomainStatus } from '@aws-sdk/client-opensearch';
@@ -36,6 +36,21 @@ import * as time from '../../src/utils/time';
 const stackName = 'delete-test';
 const serviceArn = 'arn:aws:ecs:eu-west-1:123456789012:service/delete-test-cluster/web';
 const distributionId = 'E2DISTRIBUTION';
+
+/** The stack's lock as a delete uses it. `confirm` throws to say that another operation took it over. */
+const stackLock =
+  ({ calls = [], confirm = () => {} }: { calls?: string[]; confirm?: () => void } = {}) =>
+  async () => ({
+    confirm: async () => {
+      calls.push('lock:confirm');
+      confirm();
+    },
+    confirmIfStale: async () => {},
+    isHeld: () => true,
+    remove: async () => {
+      calls.push('lock:remove');
+    }
+  });
 
 /** A stack resource as the tests build it: always with its logical ID. */
 type FixtureResource = EnrichedStackResourceInfo & { LogicalResourceId: string };
@@ -849,6 +864,43 @@ describe('early database and cache deletes', () => {
     );
   });
 
+  describe('a process that freezes between reading a table and deleting it', () => {
+    const ordersTable = resource('AWS::DynamoDB::Table', 'orders', 'OrdersTable');
+    /** Deletes the stack; CloudFormation lists the table with `statusAfterFreeze` once the process runs again. */
+    const deleteWithFreeze = async (statusAfterFreeze: string) => {
+      let tableDeletes: string[] = [];
+      await withDeleteFixture([ordersTable], async ({ calls }) => {
+        let status = 'DELETE_IN_PROGRESS';
+        const spies = [
+          spyOn(awsSdkManager.cloudFormation, 'getResources').mockImplementation(
+            async () => [{ ...ordersTable, ResourceStatus: status }] as never
+          ),
+          spyOn(awsSdkManager.dynamoDb, 'getTable').mockImplementation(async () => {
+            setSystemTime(Date.now() + 60_000);
+            status = statusAfterFreeze;
+            return { TableStatus: 'ACTIVE' };
+          })
+        ];
+        try {
+          await stackManager.deleteStack();
+        } finally {
+          setSystemTime();
+          spies.forEach((spy) => spy.mockRestore());
+        }
+        tableDeletes = calls.filter((call) => call.startsWith('dynamodb:'));
+      });
+      return tableDeletes;
+    };
+
+    test('leaves the table of a stage that was created again', async () => {
+      expect(await deleteWithFreeze('DELETE_COMPLETE')).toEqual([]);
+    });
+
+    test('still deletes the table while the stack has it', async () => {
+      expect(await deleteWithFreeze('DELETE_IN_PROGRESS')).toEqual(['dynamodb:delete orders']);
+    });
+  });
+
   test('a delete CloudFormation cancels before deleting any resource deletes no database', async () => {
     await withDeleteFixture(
       [db, redis],
@@ -1635,6 +1687,7 @@ describe('deletion protection', () => {
       config: { config: {}, hooks: [] } as never,
       deploymentArtifacts: {
         artifactStoreIsStackResource: !deleteArtifactStore,
+        deploymentBucketName: 'deployment-bucket',
         deleteAllArtifacts: async () => calls.push('artifacts:delete'),
         deleteAllObjects: async () => calls.push('objects:delete'),
         deleteArtifactStore: deleteArtifactStore ?? (async () => calls.push('artifact-store:delete'))
@@ -1780,14 +1833,7 @@ describe('deletion protection', () => {
     await runDelete({
       resources: [],
       calls,
-      holdLock: async () => ({
-        confirm: async () => {
-          calls.push('lock:confirm');
-        },
-        detach: () => {
-          calls.push('lock:detach');
-        }
-      })
+      holdLock: stackLock({ calls })
     });
     const order = [
       'lock:confirm',
@@ -1796,8 +1842,8 @@ describe('deletion protection', () => {
       'artifacts:delete',
       'lock:confirm',
       'stack:delete (may finish in background)',
-      'lock:detach',
-      'objects:delete'
+      'objects:delete',
+      'lock:remove'
     ];
     expect(calls.filter((call) => order.includes(call))).toEqual(order);
   });
@@ -1808,20 +1854,18 @@ describe('deletion protection', () => {
     const { error } = await runDelete({
       resources: [],
       calls,
-      holdLock: async () => ({
-        confirm: async () => {
+      holdLock: stackLock({
+        calls,
+        confirm: () => {
           confirmations += 1;
           if (confirmations === 3) throw new Error('another operation took over');
-        },
-        detach: () => {
-          calls.push('lock:detach');
         }
       })
     });
     expect(error?.message).toContain('another operation took over');
     expect(calls).toContain('artifacts:delete');
     expect(calls.some((call) => call.startsWith('stack:delete'))).toBe(false);
-    expect(calls).not.toContain('lock:detach');
+    expect(calls).not.toContain('lock:remove');
   });
 
   test('a delete whose stack was replaced while it asked or waited changes nothing', async () => {
@@ -1839,12 +1883,11 @@ describe('deletion protection', () => {
     let confirmations = 0;
     const { calls, error } = await runDelete({
       resources: [],
-      holdLock: async () => ({
-        confirm: async () => {
+      holdLock: stackLock({
+        confirm: () => {
           confirmations += 1;
           if (confirmations === 2) throw new Error('another operation took over');
-        },
-        detach: () => {}
+        }
       })
     });
     expect(error?.message).toContain('another operation took over');
@@ -1958,10 +2001,7 @@ describe('deletion protection', () => {
       const { error } = await runDelete({
         resources: [],
         calls,
-        holdLock: async () => ({
-          confirm: async () => {},
-          detach: () => {}
-        }),
+        holdLock: stackLock(),
         reconcileStage: async () => {
           calls.push('stage:reconcile');
         },
@@ -1981,9 +2021,9 @@ describe('deletion protection', () => {
       const { error } = await runDelete({
         resources: [],
         calls,
-        holdLock: async () => {
+        holdLock: () => {
           calls.push('lock:hold');
-          return { confirm: async () => {}, detach: () => {} };
+          return stackLock()();
         },
         reconcileStage: async () => {
           calls.push('stage:reconcile');
@@ -2021,11 +2061,10 @@ describe('deletion protection', () => {
     const { error } = await runDelete({
       resources: [],
       calls,
-      holdLock: async () => ({
-        confirm: async () => {
+      holdLock: stackLock({
+        confirm: () => {
           throw new Error('another operation took over');
-        },
-        detach: () => {}
+        }
       })
     });
     expect(error?.message).toContain('another operation took over');

@@ -1548,20 +1548,26 @@ class StackManager {
     // Both read once the delete has started, like the template: a deploy before the DeleteStack request may have replaced a
     // resource and kept the old one (UpdateReplacePolicy Retain) under the physical ID loaded before the prompt.
     let template: CloudFormationTemplate;
-    let resources: Awaited<ReturnType<typeof awsSdkManager.cloudFormation.getResources>>;
+    const list = async () => {
+      const readAtMs = Date.now();
+      return { resources: await awsSdkManager.cloudFormation.getResources(stackId), readAtMs };
+    };
+    let listing: Awaited<ReturnType<typeof list>>;
     try {
-      [template, resources] = await Promise.all([
-        getDeletedTemplate(),
-        awsSdkManager.cloudFormation.getResources(stackId)
-      ]);
+      [template, listing] = await Promise.all([getDeletedTemplate(), list()]);
     } catch (err) {
       tuiManager.debug(`Leaving all resources to CloudFormation: could not read the deployed stack: ${err}`);
       return;
     }
-    const items = planEarlyDeletes({ resources, template });
+    const items = planEarlyDeletes({ resources: listing.resources, template });
     // Ctrl+C while the delete was starting: the cleanup has already reported what was started.
     if (!items.length || applicationManager.isInterrupted) return;
-    const started = await startEarlyDeletes({ items, onDebug: (message) => tuiManager.debug(message) });
+    const started = await startEarlyDeletes({
+      items,
+      listing,
+      listAgain: list,
+      onDebug: (message) => tuiManager.debug(message)
+    });
     earlyDeleted.push(...started);
     if (started.length) {
       tuiManager.info(

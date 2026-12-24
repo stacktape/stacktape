@@ -4,6 +4,7 @@ import {
   STACK_LOCK_LEASE_MS,
   STACK_LOCK_RUNTIME_GUARD_MS,
   STACK_LOCK_RUNTIME_MAX_TENURE_MS,
+  STACK_LOCK_STALE_MS,
   STACK_LOCK_WAIT_POLL_MS,
   StackLockedError,
   StackLockLostError,
@@ -67,6 +68,26 @@ describe('stack operation lock', () => {
     await acquireStackLock(options(store, 'killed', () => 0));
     await acquireStackLock(options(store, 'next', () => STACK_LOCK_LEASE_MS + 1));
     expect(JSON.parse(current()!.body).invocationId).toBe('next');
+  });
+
+  test('confirms again only when the last renewal is long ago', async () => {
+    const { store, current } = memoryStore();
+    let nowMs = 0;
+    const lock = await acquireStackLock(options(store, 'a', () => nowMs));
+    const taken = current()!.etag;
+    nowMs = STACK_LOCK_STALE_MS;
+    await lock.confirmIfStale();
+    expect(current()!.etag).toBe(taken);
+    nowMs += 1;
+    await Promise.all([lock.confirmIfStale(), lock.confirmIfStale()]);
+    const renewed = current()!.etag;
+    // Requests that go out together share one renewal.
+    expect(renewed).toBe('etag-2');
+    nowMs += STACK_LOCK_LEASE_MS + 1;
+    await acquireStackLock(options(store, 'b', () => nowMs));
+    await expect(lock.confirmIfStale()).rejects.toBeInstanceOf(StackLockLostError);
+    // Also once the takeover is known and no time has passed since.
+    await expect(lock.confirmIfStale()).rejects.toBeInstanceOf(StackLockLostError);
   });
 
   test('names the stopped operation it took over from', async () => {

@@ -1,18 +1,19 @@
 import { Readable } from 'node:stream';
-import { DeleteRepositoryCommand, ECRClient } from '@aws-sdk/client-ecr';
+import { ECRClient } from '@aws-sdk/client-ecr';
 import {
   DeleteBucketCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
   ListObjectVersionsCommand,
   PutObjectCommand,
   S3Client,
   S3ServiceException
 } from '@aws-sdk/client-s3';
-import { afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
-import type { StackDetails } from '@domain-services/cloudformation-stack-manager/types';
+import { afterEach, beforeAll, beforeEach, describe, expect, mock, setSystemTime, spyOn, test } from 'bun:test';
+import type { EnrichedStackResourceInfo, StackDetails } from '@domain-services/cloudformation-stack-manager/types';
 import {
   acquireStackLock,
   STACK_LOCK_LEASE_MS,
@@ -50,11 +51,14 @@ beforeAll(async () => {
 
 /** The bucket's objects, or `undefined` once the bucket is deleted. */
 let objects: Map<string, { body: string; etag: string; writtenAtMs: number }> | undefined;
+/** The objects of a bucket that the stack has for the user. */
+let userObjects: Map<string, string>;
 let repositoryExists: boolean;
 let stack: StackDetails | null;
 let revision = 0;
 let requests: number;
-let beforeRequest: (request: number) => Promise<void>;
+let beforeRequest: ((request: number) => Promise<void>) | undefined;
+let afterRequest: (request: number) => Promise<void>;
 const spies: { mockRestore: () => void }[] = [];
 
 const s3Error = (name: string, httpStatusCode: number) =>
@@ -79,8 +83,16 @@ const deleteIfUnchanged = (key: string, ifMatch: string | undefined) => {
   objects?.delete(key);
 };
 
+const answerUserBucket = (command: unknown) => {
+  if (command instanceof DeleteObjectsCommand) {
+    for (const { Key } of command.input.Delete?.Objects ?? []) userObjects.delete(Key!);
+    return {};
+  }
+  const stored = [...userObjects.keys()].map((Key) => ({ Key, VersionId: 'null' }));
+  return command instanceof ListObjectsV2Command ? { Contents: stored } : { Versions: stored };
+};
+
 const answerS3 = async (command: unknown): Promise<unknown> => {
-  await beforeRequest(++requests);
   if (command instanceof HeadBucketCommand) {
     if (!objects) throw s3Error('NotFound', 404);
     return {};
@@ -120,11 +132,24 @@ const answerS3 = async (command: unknown): Promise<unknown> => {
   throw new Error('Unexpected S3 request.');
 };
 
-const answerEcr = async (command: unknown): Promise<unknown> => {
-  await beforeRequest(++requests);
-  if (command instanceof DeleteRepositoryCommand) repositoryExists = false;
+/** The cleanup asks ECR only to delete the repository, or the images in it. */
+const answerEcr = async (): Promise<unknown> => {
+  repositoryExists = false;
   return {};
 };
+
+const numbered =
+  <Command>(answer: (command: Command) => Promise<unknown>) =>
+  async (command: Command) => {
+    const request = ++requests;
+    // Without a hook, a request takes effect when it is sent, also when others are on their way.
+    if (beforeRequest) await beforeRequest(request);
+    try {
+      return await answer(command);
+    } finally {
+      await afterRequest(request);
+    }
+  };
 
 /** The other first deploy takes the lock, if it is free, as its upload would. */
 const otherDeploy = async (): Promise<HeldStackLock | undefined> => {
@@ -164,7 +189,9 @@ beforeEach(() => {
   repositoryExists = true;
   stack = null;
   requests = 0;
-  beforeRequest = async () => {};
+  beforeRequest = undefined;
+  afterRequest = async () => {};
+  userObjects = new Map();
   applicationManager.cleanUpHooks.length = 0;
   applicationManager.finalCleanUpHooks.length = 0;
   awsSdkManager.init({ credentials: { accessKeyId: 'test', secretAccessKey: 'test' }, region: 'eu-west-1' });
@@ -173,20 +200,30 @@ beforeEach(() => {
   manager.repositoryName = 'repository';
   spies.push(
     // The clients' own overloads leave no single signature to mock.
-    spyOn(S3Client.prototype as { send: (command: unknown) => Promise<unknown> }, 'send').mockImplementation(answerS3),
+    spyOn(
+      S3Client.prototype as { send: (command: { input: { Bucket?: string } }) => Promise<unknown> },
+      'send'
+    ).mockImplementation(
+      numbered(async (command: { input: { Bucket?: string } }) =>
+        command.input.Bucket === 'user-bucket' ? answerUserBucket(command) : answerS3(command)
+      )
+    ),
     spyOn(ECRClient.prototype as { send: (command: unknown) => Promise<unknown> }, 'send').mockImplementation(
-      answerEcr
+      numbered(answerEcr)
     ),
     spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(async () => stack),
     spyOn(tuiManager, 'warn').mockImplementation(() => {})
   );
 });
 afterEach(() => {
+  setSystemTime();
   lockModule.abandonHeldStackLock();
   spies.splice(0).forEach((spy) => spy.mockRestore());
   applicationManager.isInterrupted = false;
   stackManager.stackCreationRequested = false;
   stackManager.existingStackDetails = undefined;
+  stackManager.existingStackResources = [];
+  manager.previousImages = [];
   delete process.env.STP_STACK_LOCK_HOLDERS;
 });
 
@@ -305,12 +342,11 @@ describe('another deploy that gets the lock at any moment of the cleanup keeps i
     repositoryExists = true;
     lockModule.abandonHeldStackLock();
     applicationManager.finalCleanUpHooks.length = 0;
-    beforeRequest = async () => {};
+    beforeRequest = undefined;
     await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
     requests = 0;
   };
-  /** Runs the cleanup once per request it makes, with the other deploy trying before that request. */
-  const tryEveryMoment = async ({ paused }: { paused: boolean }) => {
+  test('while this one runs', async () => {
     await seed();
     await cleanUp();
     const cleanUpRequests = requests;
@@ -321,9 +357,6 @@ describe('another deploy that gets the lock at any moment of the cleanup keeps i
       let other: HeldStackLock | undefined;
       beforeRequest = async (request) => {
         if (request !== moment) return;
-        // This machine slept until its lease ended.
-        const lock = objects?.get(STACK_LOCK_S3_KEY);
-        if (paused && lock) lock.writtenAtMs -= STACK_LOCK_LEASE_MS + 1000;
         other = await otherDeploy();
         if (other) put('api/v000001-bbbb.zip', 'code of the other deploy');
       };
@@ -334,17 +367,117 @@ describe('another deploy that gets the lock at any moment of the cleanup keeps i
       expect(objects!.has('api/v000001-bbbb.zip'), `the upload after a lock taken before request ${moment}`).toBe(true);
       expect(repositoryExists, `the repository after a lock taken before request ${moment}`).toBe(true);
     }
-    return { took, cleanUpRequests };
+    // S3 deletes a bucket only when it is empty, so the lock object has to go just before it.
+    expect(took).toHaveLength(1);
+  });
+});
+
+describe('a process that freezes for longer than the lock lasts deletes nothing of the deploy that took over', () => {
+  const otherCode = 'code of the other deploy';
+
+  /**
+   * Runs `operation` once per request it makes. After the answer to that request the process freezes, and the other
+   * operation takes over the stage: it creates what is missing and stores its files under the same names.
+   */
+  const freezeAtEveryMoment = async (seed: () => Promise<void>, operation: () => Promise<unknown>) => {
+    const start = async () => {
+      setSystemTime();
+      lockModule.abandonHeldStackLock();
+      applicationManager.finalCleanUpHooks.length = 0;
+      beforeRequest = undefined;
+      afterRequest = async () => {};
+      objects = new Map();
+      repositoryExists = true;
+      await seed();
+      requests = 0;
+    };
+    await start();
+    await operation();
+    const total = requests;
+    expect(total).toBeGreaterThan(4);
+    for (let moment = 1; moment <= total; moment++) {
+      await start();
+      let tookOver = false;
+      afterRequest = async (request) => {
+        if (request !== moment) return;
+        // Requests that were checked just now go out first: nothing guards the moment between a check and its request.
+        await new Promise((resolve) => setImmediate(resolve));
+        setSystemTime(Date.now() + STACK_LOCK_LEASE_MS + 1000);
+        objects ??= new Map();
+        repositoryExists = true;
+        tookOver = !!(await otherDeploy());
+        put('api/v000001-aaaa.zip', otherCode);
+        userObjects.set('report.pdf', otherCode);
+      };
+      await operation().catch(() => {});
+      expect(tookOver, `the takeover after request ${moment}`).toBe(true);
+      expect(lockHolder(), `the lock after a freeze after request ${moment}`).toBe('other-deploy');
+      expect(objects?.get('api/v000001-aaaa.zip')?.body, `the code after a freeze after request ${moment}`).toBe(
+        otherCode
+      );
+      expect(userObjects.get('report.pdf'), `the user's file after a freeze after request ${moment}`).toBe(otherCode);
+      expect(repositoryExists, `the repository after a freeze after request ${moment}`).toBe(true);
+    }
   };
 
-  test('while this one runs', async () => {
-    // S3 deletes a bucket only when it is empty, so the lock object has to go just before it.
-    expect((await tryEveryMoment({ paused: false })).took).toHaveLength(1);
+  test('in the cleanup after a failed first deploy', async () => {
+    await freezeAtEveryMoment(async () => {
+      put('api/v000001-aaaa.zip', 'code');
+      await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+    }, cleanUp);
   });
 
-  test('when this one was paused past its lease', async () => {
-    const { took, cleanUpRequests } = await tryEveryMoment({ paused: true });
-    // Every moment but the last, when bucket and lock are gone.
-    expect(took).toHaveLength(cleanUpRequests - 1);
+  test('in a stack delete, and says what it left', async () => {
+    const { executeDeleteOperation } = await import('../../commands/delete');
+    const stackDelete = async () => {
+      const deletedStack = { StackId: 'deleted', StackStatus: 'UPDATE_COMPLETE' } as StackDetails;
+      let warning = '';
+      await executeDeleteOperation({
+        awsAccountId: '123456789012',
+        config: { config: null, hooks: [] } as never,
+        deployedTemplate: undefined,
+        deploymentArtifacts: manager,
+        edgeFunctions: { functionExists: async () => false },
+        finishInBackground: true,
+        holdLock: () => lockModule.holdStackLock({ bucketName: 'bucket', operation: 'delete' }),
+        lifecycle: { registerHooks: async () => {}, processHooks: async () => {} } as never,
+        notification: { sendDeploymentNotification: async () => {} } as never,
+        progress: { setPhase: () => {} } as never,
+        region: 'eu-west-1',
+        stack: {
+          deleteStack: async ({ beforeDelete, beforeDeleteRequest, onDeleteRequested }) => {
+            await beforeDelete();
+            await beforeDeleteRequest();
+            await onDeleteRequested();
+            return undefined;
+          },
+          ensureStackNotReplaced: async () => {},
+          existingStackDetails: deletedStack,
+          existingStackResources: stackManager.existingStackResources
+        },
+        stackName: 'shop-dev',
+        tui: {
+          warn: (message: string) => {
+            warning = message;
+          },
+          info: () => {},
+          setPendingCompletion: () => {}
+        } as never
+      }).catch((error: Error) => messages.push(error.message));
+      if (warning) messages.push(warning);
+    };
+    const messages: string[] = [];
+    operationProgress.setSilentMode(true);
+    await freezeAtEveryMoment(async () => {
+      put('api/v000001-aaaa.zip', 'code');
+      userObjects = new Map([['report.pdf', 'old']]);
+      manager.previousImages = [{ name: 'api', version: 'v000001', digest: '', tag: 'api', dockerDigest: 'sha256:a' }];
+      stackManager.existingStackResources = [
+        { ResourceType: 'AWS::S3::Bucket', LogicalResourceId: 'Files', PhysicalResourceId: 'user-bucket' }
+      ] as EnrichedStackResourceInfo[];
+    }, stackDelete);
+    const all = messages.join('\n');
+    expect(all).toContain('the rest stay: user-bucket');
+    expect(all).toContain('what is still in the deployment bucket bucket');
   });
 });

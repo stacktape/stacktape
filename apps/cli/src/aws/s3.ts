@@ -659,11 +659,13 @@ export class AwsS3 {
    * `checkEachKey`: fail when S3 could not delete one of the keys. A batch delete answers with success also when some
    * keys failed, and lists those in its answer. Emptying a bucket before it is deleted needs every key gone; removing
    * old artifacts after a deploy does not, and keeps ignoring a key that could not be removed.
+   *
+   * `beforeBatch` runs right before each request, and stops it by throwing.
    */
   deleteObjects = async (
     bucketName: string,
     objectKeys: ObjectIdentifier[],
-    { checkEachKey = false }: { checkEachKey?: boolean } = {}
+    { checkEachKey = false, beforeBatch }: { checkEachKey?: boolean; beforeBatch?: () => Promise<void> } = {}
   ) => {
     const errorHandler = this.#getErrorHandler(`Failed to batch delete objects from bucket ${bucketName}.`);
     const validObjectKeys: ObjectIdentifier[] = objectKeys
@@ -671,16 +673,17 @@ export class AwsS3 {
       .map(({ Key, VersionId }) => (VersionId ? { Key, VersionId } : { Key }));
     if (validObjectKeys.length) {
       const results = await Promise.all(
-        chunkArray(validObjectKeys, 1000).map((chunk) =>
-          this.#createClient()
+        chunkArray(validObjectKeys, 1000).map(async (chunk) => {
+          await beforeBatch?.();
+          return this.#createClient()
             .send(
               new DeleteObjectsCommand({
                 Bucket: bucketName,
                 Delete: { Objects: chunk }
               })
             )
-            .catch(errorHandler)
-        )
+            .catch(errorHandler);
+        })
       );
       const failed = results.flatMap((result) => result?.Errors ?? []);
       if (checkEachKey && failed.length) {

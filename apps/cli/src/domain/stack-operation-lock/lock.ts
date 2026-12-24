@@ -35,6 +35,11 @@ export const STACK_LOCK_S3_KEY = 'stack-operation-lock.json';
 export const STACK_LOCK_LEASE_MS = 120_000;
 export const STACK_LOCK_RENEW_INTERVAL_MS = 30_000;
 /**
+ * `confirmIfStale` renews the lock again when the last renewal is longer ago. More than the renewal interval, so an
+ * operation that runs normally makes no extra request, and far less than the lease, so nobody can have taken over.
+ */
+export const STACK_LOCK_STALE_MS = 60_000;
+/**
  * How much of its lease code in the stack leaves unused, and how long everybody waits after such a lease ended before
  * taking it over. A call that changes a resource is started only while more than this is left of the lease, and its
  * client gives up after less than this. So whatever was sent under a lease has landed, or never will, by the time the
@@ -169,12 +174,20 @@ export type HeldStackLock = {
    * changes the stack, after anything that can take long: a paused process doesn't notice by itself.
    */
   confirm: () => Promise<void>;
+  /**
+   * `confirm`, but without a request while the last renewal is recent. Call it right before every request that deletes
+   * something by its name: a process that was frozen (a suspended laptop, a stopped container) sends it only when the
+   * lock is still its own.
+   */
+  confirmIfStale: () => Promise<void>;
   release: () => Promise<void>;
   /**
    * Stops renewing without touching the lock. An operation that stopped halfway uses it to make the next operation take
    * the lock over after its lease, and a stack delete uses it just before it removes the lock.
    */
   detach: () => void;
+  /** Stops renewing, still holding the lock until its lease ends. Returns the lock's ETag, for deleting the lock. */
+  stopRenewing: () => Promise<string>;
   /**
    * Renews the lock once more, marks it as kept and stops renewing. For a holder that continues in a later invocation
    * with `resumeTenureId`, within the lease time. Throws `StackLockLostError` when the lock is no longer this holder's.
@@ -332,6 +345,8 @@ export const acquireStackLock = async ({
     return { ...replaced, ...(holder && !ownActiveLock ? { tookOverFrom: holder } : {}) };
   };
 
+  /** When the last write that proved the lock is this holder's began. */
+  let confirmedAtMs = now();
   const taken = await take();
   let { etag } = taken;
   let held = true;
@@ -347,27 +362,42 @@ export const acquireStackLock = async ({
   const renewNow = async () => {
     if (!held) return;
     if (pastTenureLimit()) return lose('held-too-long');
-    const result = await replaceOwn(bodyAt(now()), etag);
+    const beganAtMs = now();
+    const result = await replaceOwn(bodyAt(beganAtMs), etag);
     // Not held anymore means that this operation stopped using the lock while the renewal ran.
-    if (result !== 'conflict') etag = result.etag;
-    else lose('renewal-refused');
+    if (result === 'conflict') return lose('renewal-refused');
+    ({ etag } = result);
+    confirmedAtMs = beganAtMs;
   };
   const stopRenewing = setRenewTimer(() => {
     // A network blip: the next renewal tries again, and the lease covers several attempts.
     renewal = renewal.then(() => renewNow().catch(() => {}));
   });
 
+  const confirm = async () => {
+    // Queued behind every other renewal: two writes with the same ETag would fail one of them, which reads as a takeover.
+    const confirmation = renewal.then(renewNow);
+    renewal = confirmation.catch(() => {});
+    await confirmation;
+    if (!held) throw new StackLockLostError(lostBecause);
+  };
+  let confirmingStale: Promise<void> | undefined;
+  const isStale = () => !held || now() - confirmedAtMs > STACK_LOCK_STALE_MS;
+
   return {
     tenureId,
     fence,
     ...(taken.tookOverFrom ? { tookOverFrom: taken.tookOverFrom } : {}),
     isHeld: () => held,
-    confirm: async () => {
-      // Queued behind every other renewal: two writes with the same ETag would fail one of them, which reads as a takeover.
-      const confirmation = renewal.then(renewNow);
-      renewal = confirmation.catch(() => {});
-      await confirmation;
-      if (!held) throw new StackLockLostError(lostBecause);
+    confirm,
+    confirmIfStale: async () => {
+      // Again when the process froze during the confirmation. Requests sent in parallel share one.
+      while (isStale()) {
+        confirmingStale ??= confirm().finally(() => {
+          confirmingStale = undefined;
+        });
+        await confirmingStale;
+      }
     },
     // Shared, so a caller that empties the bucket right after releasing never races another caller's release write.
     release: () =>
@@ -382,6 +412,11 @@ export const acquireStackLock = async ({
     detach: () => {
       stopRenewing();
       held = false;
+    },
+    stopRenewing: async () => {
+      stopRenewing();
+      await renewal;
+      return etag;
     },
     keep: async () => {
       stopRenewing();
