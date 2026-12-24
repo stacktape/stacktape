@@ -356,7 +356,8 @@ export const initializeStackOperationLifecycle = async ({
   beforeConfigInit,
   skipRawConfigForTarget = false,
   stackLockOperation,
-  deferStartHooks = false
+  deferStartHooks = false,
+  packagesWorkloads = true
 }: {
   commandModifiesStack?: boolean;
   commandRequiresDeployedStack?: boolean;
@@ -374,6 +375,8 @@ export const initializeStackOperationLifecycle = async ({
   stackLockOperation?: StackLockOperation;
   /** The command runs its `before` hooks itself, after it has asked for every confirmation it needs. */
   deferStartHooks?: boolean;
+  /** The command builds the workloads, so it needs the project's dependencies; otherwise it only builds the template. */
+  packagesWorkloads?: boolean;
 }) => {
   const getHeaderAction = () => {
     const command = globalStateManager.command;
@@ -509,7 +512,8 @@ export const initializeStackOperationLifecycle = async ({
         reuseVpc: configManager.reuseVpcConfig,
         resourcesRequiringPrivateSubnet: configManager.allResourcesRequiringPrivateSubnets
       }),
-      budgetManager.init({ parent: loadMetadataFromAwsActivity }),
+      // Only the summary of a deployment shows what the stack spends.
+      commandModifiesStack ? budgetManager.init({ parent: loadMetadataFromAwsActivity }) : undefined,
       domainManager.init({
         domains: configManager.allUsedDomainsInConfig,
         fromParameterStore: true,
@@ -562,7 +566,10 @@ export const initializeStackOperationLifecycle = async ({
   }
 
   await commandLifecycle.registerHooks(configManager.hooks);
-  if (!isRemoteRunnerDeployInvocation() && configManager.hostNodeDependenciesRequired) {
+  const nodeDependenciesRequired = packagesWorkloads
+    ? configManager.hostNodeDependenciesRequired
+    : configManager.synthesisLoadsNodeDependencies;
+  if (!isRemoteRunnerDeployInvocation() && nodeDependenciesRequired) {
     await dependencyInstaller.install({
       rootProjectDirPath: globalStateManager.workingDir,
       phase: 'INITIALIZE'
@@ -579,7 +586,8 @@ export const initializeSynthOperation = async () => ({
     commandRequiresDeployedStack: false,
     loadGlobalConfig: false,
     requiresControlPlane: false,
-    requiresSubscription: false
+    requiresSubscription: false,
+    packagesWorkloads: false
   })),
   calculatedStackOverview: calculatedStackOverviewManager,
   finalizeTemplate,
@@ -587,13 +595,14 @@ export const initializeSynthOperation = async () => ({
   tui: tuiManager
 });
 
-export const initializeValidateOperation = async () => ({
+export const initializeValidateOperation = async ({ packagesWorkloads }: { packagesWorkloads: boolean }) => ({
   ...(await initializeStackOperationLifecycle({
     commandModifiesStack: false,
     commandRequiresDeployedStack: false,
     loadGlobalConfig: false,
     requiresControlPlane: false,
-    requiresSubscription: false
+    requiresSubscription: false,
+    packagesWorkloads
   })),
   calculatedStackOverview: calculatedStackOverviewManager,
   config: configManager,
