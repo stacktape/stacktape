@@ -6,6 +6,7 @@ import {
   locateConfigFile,
   projectSettingsForCommand,
   projectSettingsFromSource,
+  readPlainSettings,
   readCommandProjectSettings,
   readProjectSettingsFile
 } from './project-settings';
@@ -69,6 +70,38 @@ describe('reading project settings from TypeScript and JavaScript without runnin
     ['a file without defineConfig', 'export default { resources: {} };', {}]
   ])('%s', async (_name, source, expected) => {
     expect(await read(source)).toEqual(expected);
+  });
+
+  const documented = (call: string, before = "import { defineConfig, LambdaFunction } from 'stacktape';\n\n") =>
+    `${before}export default defineConfig(${call}\n  const name = \`api-\${stage}\`;\n  return { resources: {} };\n});\n`;
+
+  test.each([
+    documented("{ projectName: 'shop', region: 'eu-west-1' }, ({ stage, isProd }) => {"),
+    documented('{ projectName: "shop", region: "eu-west-1" }, ({ stage }) => {'),
+    documented("{\n  projectName: 'shop',\n  region: 'eu-west-1',\n}, () => {").replaceAll('\n', '\r\n'),
+    "import { defineConfig } from 'stacktape';\nexport default defineConfig(\n  { projectName: 'shop', region: 'eu-west-1' },\n  () => ({\n    resources: {}\n  })\n);\n"
+  ])('reads the documented form without the TypeScript parser: %j', async (source) => {
+    expect(readPlainSettings(source)).toEqual({ projectName: 'shop', region: 'eu-west-1' });
+    expect(await read(source)).toEqual({ projectName: 'shop', region: 'eu-west-1' });
+  });
+
+  test.each([
+    ['a commented-out call', documented("{ projectName: 'shop' }, () => {", '// export default defineConfig({}, 1)\n')],
+    ['a comment that names it', documented("{ projectName: 'shop' }, () => {", '/* defineConfig */ // defineConfig\n')],
+    ['a comment in the settings', documented("{ projectName: 'shop' /* prod */ }, () => {")],
+    ['an escape', documented(String.raw`{ projectName: 'sh\u006fp' }, () => {`)],
+    ['a computed value', documented("{ projectName: 'shop' + suffix }, () => {")],
+    ['an unknown setting', documented("{ projectName: 'shop', stage: 'dev' }, () => {")],
+    ['a duplicate', documented("{ region: 'eu-west-1', region: 'us-east-1' }, () => {")],
+    ['settings only', "export default defineConfig({ projectName: 'shop' });\n"],
+    ['a third argument', `${documented("{ projectName: 'shop' }, () => {").trimEnd().slice(0, -2)}, {});\n`],
+    [
+      'a third argument on several lines',
+      "export default defineConfig({ region: 'eu-west-1' }, () => ({\n  resources: {}\n}), {\n});\n"
+    ],
+    ['another default export', `${documented("{ projectName: 'shop' }, () => {", 'export { x as default };\n')}`]
+  ])('leaves %s to the TypeScript parser', (_name, source) => {
+    expect(readPlainSettings(source)).toBeUndefined();
   });
 
   test('reads a CommonJS stacktape.js config', async () => {
