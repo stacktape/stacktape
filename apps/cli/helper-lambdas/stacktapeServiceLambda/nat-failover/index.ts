@@ -446,9 +446,6 @@ const reportToConsole = async (event: FailoverReport) => {
   }
 };
 
-export const isNatFailoverEvent = (event: unknown): event is NatFailoverRuleInput =>
-  typeof event === 'object' && event !== null && 'natFailover' in event && typeof event.natFailover === 'object';
-
 export default async (event: NatFailoverRuleInput) => {
   try {
     return await runNatFailover(event.natFailover, createAwsDependencies());
