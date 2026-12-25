@@ -254,6 +254,13 @@ const shouldUseRemoteDockerCache = () => {
 
 type UserCodeLambda = (typeof configManager.allUserCodeLambdas)[number];
 
+/** How many layers the configuration attaches to a function. */
+const getConfiguredLayerCount = (name: string): number => {
+  const resource = configManager.allUserCodeLambdas.find((lambda) => lambda.name === name);
+  // Edge functions carry no layers, but the union type admits them.
+  return (resource as { layers?: unknown[] } | undefined)?.layers?.length ?? 0;
+};
+
 type PackageAllWorkloadsOptions = {
   commandCanUseCache: boolean;
   /** If provided, only package workloads whose names are in this list */
@@ -771,14 +778,7 @@ export class PackagingManager {
      * the user to remove layers Stacktape chose for them. Packing into fewer layers instead leaves more
      * code in each package, which is the lesser cost.
      */
-    const mostUserLayersOnOneLambda = Math.max(
-      0,
-      ...nodeLambdas.map(({ name }) => {
-        const resource = configManager.allUserCodeLambdas.find((lambda) => lambda.name === name);
-        // Edge functions carry no layers and never reach a split build, but the union type admits them.
-        return (resource as { layers?: unknown[] } | undefined)?.layers?.length ?? 0;
-      })
-    );
+    const mostUserLayersOnOneLambda = Math.max(0, ...nodeLambdas.map(({ name }) => getConfiguredLayerCount(name)));
 
     const endSplitBuild = startTiming('split:build', { functions: entrypoints.length });
     // Every function in a split build has the same architecture.
@@ -791,7 +791,8 @@ export class PackagingManager {
       ...(tsConfigPath ? { tsConfigPath } : {}),
       minify: languageSpecificConfig?.minify ?? true,
       minifyIdentifiers: languageSpecificConfig?.minifyIdentifiers ?? false,
-      bundleAwsSdk: languageSpecificConfig?.bundleAwsSdk,
+      // A layer of the user's can bring SDK code or patch the runtime's.
+      bundleAwsSdk: languageSpecificConfig?.bundleAwsSdk ?? (mostUserLayersOnOneLambda > 0 ? false : undefined),
       sourceMaps: languageSpecificConfig?.disableSourceMaps ? 'disabled' : 'external',
       sourceMapBannerType: 'pre-compiled',
       excludeDependencies: sharedPackagingProperties.excludeDependencies || [],
@@ -1974,7 +1975,11 @@ export class PackagingManager {
         nodeTarget: String(nodeVersion),
         entryfilePath,
         ...(tracingRuntimeFilePath && { tracingRuntimeFilePath }),
-        ...(useEsm && { outputModuleFormat: 'esm' as const })
+        ...(useEsm && { outputModuleFormat: 'esm' as const }),
+        // A layer of the user's can bring SDK code or patch the runtime's.
+        ...(target === 'lambda' &&
+          properties.bundleAwsSdk === undefined &&
+          getConfiguredLayerCount(workloadName) > 0 && { bundleAwsSdk: false })
       };
       const additionalDigestInput = getAdditionalDigestInput(bundleProps);
       if (target === 'lambda') {

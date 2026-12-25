@@ -53,12 +53,11 @@ import {
 import {
   classifyBeforeResolution,
   classifyResolvedModule,
-  createAwsSdkRule,
   getClassifiedSpecifier,
   getModuleName,
-  isNodeBuiltinImport,
-  type AwsSdkRule
+  isNodeBuiltinImport
 } from '../es/import-classification';
+import { isBundledAwsSdkSafe, mayBundleAwsSdk } from '../es/aws-sdk-copies';
 import { getBunMinifyConfig } from '../es/minify';
 import { editJavaScript, getSourceMappingUrlEdit, writeJavaScript } from '../es/source-map-edits';
 import type { EmittedJavaScript } from '../es/artifact-identity';
@@ -242,7 +241,10 @@ type AnalyzePluginOptions = {
   monorepoRoot: string | null;
   excludeDependencies: string[];
   dependenciesToExcludeFromBundle: string[];
-  awsSdkRule: AwsSdkRule;
+  /** Whether the build bundles the AWS SDK, or leaves it to a Lambda runtime that has it. */
+  bundleAwsSdk: boolean;
+  isLambda: boolean | undefined;
+  nodeTarget: number | string | undefined;
   shouldIgnoreAllDeps: boolean;
   aliases: Record<string, string>;
   tracker: DependencyTracker;
@@ -270,10 +272,8 @@ const executeBunBuild = async ({
   packageAnalysisCache,
   createPackagingError,
   chunkNaming
-}: Omit<AnalyzePluginOptions, 'tracker' | 'awsSdkRule'> & {
+}: Omit<AnalyzePluginOptions, 'tracker' | 'bundleAwsSdk'> & {
   bundleAwsSdk: boolean | undefined;
-  isLambda: boolean | undefined;
-  nodeTarget: number | string | undefined;
   entrypoints: BuildSplitBundleOptions['entrypoints'];
   sharedOutdir: string;
   tsConfigPath?: string | undefined;
@@ -301,26 +301,22 @@ const executeBunBuild = async ({
   const buildRoot = monorepoRoot || cwd;
   const entryPaths = entrypoints.map((ep) => ep.entryfilePath);
   const anchorEntry = getOwnCodeAnchorEntry(buildRoot);
-  const createAnalysis = (sdkChoice: boolean | undefined) => {
+  const createAnalysis = (bundlesAwsSdk: boolean) => {
     const tracker = createDependencyTracker();
-    const awsSdkRule = createAwsSdkRule({
-      bundleAwsSdk: sdkChoice,
-      packagesOutsideBundle: [...dependenciesToExcludeFromBundle, ...excludeDependencies],
-      isLambda,
-      nodeTarget
-    });
     const analyzeImport = createImportAnalyzer({
       cwd,
       monorepoRoot,
       excludeDependencies,
       dependenciesToExcludeFromBundle,
-      awsSdkRule,
+      bundleAwsSdk: bundlesAwsSdk,
+      isLambda,
+      nodeTarget,
       shouldIgnoreAllDeps,
       aliases,
       tracker,
       packageAnalysisCache
     });
-    return { tracker, awsSdkRule, analyzeImport };
+    return { tracker, analyzeImport };
   };
   const runBunBuild = async ({
     outdir,
@@ -370,18 +366,27 @@ const executeBunBuild = async ({
     return { result, metafile: result.success ? (result.metafile as BuildMetafile) : undefined, outdir };
   };
 
-  let analysis = createAnalysis(bundleAwsSdk);
+  const isSdkSafe = (metafile: BuildMetafile) => isBundledAwsSdkSafe({ metafile, projectRoot: buildRoot });
+  let isSdkBundledByDefault = mayBundleAwsSdk({
+    bundleAwsSdk,
+    isLambda,
+    nodeTarget,
+    packagesOutsideBundle: [...excludeDependencies, ...dependenciesToExcludeFromBundle]
+  });
+  let analysis = createAnalysis(isSdkBundledByDefault || bundleAwsSdk === true);
   let build: Awaited<ReturnType<typeof runBunBuild>>;
   const bunBuildStartedAt = performance.now();
   try {
     // Keep the first build unless separating application code from installed packages needs another pass.
     build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analysis.analyzeImport) });
-    if (analysis.awsSdkRule.isSplit()) {
-      // The functions share chunks, so they also share the choice.
+    if (isSdkBundledByDefault && !(build.metafile && (await isSdkSafe(build.metafile)))) {
+      // The functions share chunks, so they also share the choice. An SDK that is installed only in part can fail the
+      // first build; the runtime's copy still works then.
+      isSdkBundledByDefault = false;
       analysis = createAnalysis(false);
       build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analysis.analyzeImport) });
     }
-    const { tracker, awsSdkRule, analyzeImport } = analysis;
+    const { tracker, analyzeImport } = analysis;
     const plan = entrypoints.length > 1 ? build.metafile : undefined;
     if (plan) {
       const anchor = await createOwnCodeAnchorSource({
@@ -407,9 +412,10 @@ const executeBunBuild = async ({
         // Reject unsafe execution order or additional package code that tree shaking would have removed.
         if (
           candidate &&
-          !awsSdkRule.isSplit() &&
           !hasMixedChunk(candidate) &&
-          getPackageBytes(candidate) <= getPackageBytes(plan) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024
+          getPackageBytes(candidate) <= getPackageBytes(plan) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024 &&
+          // It can contain modules the first build skipped.
+          (!isSdkBundledByDefault || (await isSdkSafe(candidate)))
         ) {
           build = anchored;
         }
@@ -509,7 +515,9 @@ const createImportAnalyzer = ({
   monorepoRoot,
   excludeDependencies,
   dependenciesToExcludeFromBundle,
-  awsSdkRule,
+  bundleAwsSdk,
+  isLambda,
+  nodeTarget,
   shouldIgnoreAllDeps,
   aliases,
   tracker,
@@ -533,9 +541,10 @@ const createImportAnalyzer = ({
 
     const preResolution = classifyBeforeResolution({
       aliases,
-      awsSdkRule,
-      isInstalled: () => moduleResolver.findModulePath(moduleName, args.importer) !== null,
+      bundleAwsSdk,
+      isLambda,
       moduleName,
+      nodeTarget,
       specifier
     });
     if (preResolution.outcome === 'runtime-provided') return leaveOut(specifier);

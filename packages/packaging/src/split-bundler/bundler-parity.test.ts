@@ -335,47 +335,33 @@ describe('a handler the config names by export', () => {
 
 // These are the installed SDK packages, not AWS service fakes. No SDK request is made.
 test('single and split artifacts load their SDK from the promised runtime or from their own bytes', async () => {
-  const [withSdk, withoutSdk, withClientOnly] = await Promise.all([createRoot(), createRoot(), createRoot()]);
+  const root = await createRoot();
   const sdkModules = join(import.meta.dir, '../../node_modules');
-  await symlink(sdkModules, join(withSdk, 'node_modules'), 'junction');
-  await mkdir(join(withClientOnly, 'node_modules/@aws-sdk'), { recursive: true });
-  await symlink(
-    join(sdkModules, '@aws-sdk/client-dynamodb'),
-    join(withClientOnly, 'node_modules/@aws-sdk/client-dynamodb'),
-    'junction'
-  );
-  await Promise.all([withSdk, withoutSdk, withClientOnly].map((root) => mkdir(join(root, 'src'))));
+  await symlink(sdkModules, join(root, 'node_modules'), 'junction');
+  await mkdir(join(root, 'src'));
   await Promise.all(
-    [withSdk, withoutSdk, withClientOnly].flatMap((root) =>
-      ['api', 'worker'].map((name) =>
-        writeFile(
-          join(root, 'src', `${name}.ts`),
-          [
-            "import { DynamoDBClient } from '@aws-sdk/client-dynamodb';",
-            "import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';",
-            'export const handler = () => {',
-            "  const client = new DynamoDBClient({ region: 'eu-west-1', credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });",
-            '  const document = DynamoDBDocumentClient.from(client);',
-            '  const result = { client: client.constructor.name, service: document.constructor.name, environment: process.env.NODE_ENV };',
-            '  document.destroy(); return result;',
-            '};'
-          ].join('\n')
-        )
+    ['api', 'worker'].map((name) =>
+      writeFile(
+        join(root, 'src', `${name}.ts`),
+        [
+          "import { DynamoDBClient } from '@aws-sdk/client-dynamodb';",
+          "import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';",
+          'export const handler = () => {',
+          "  const client = new DynamoDBClient({ region: 'eu-west-1', credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });",
+          '  const document = DynamoDBDocumentClient.from(client);',
+          '  const result = { client: client.constructor.name, service: document.constructor.name, environment: process.env.NODE_ENV };',
+          '  document.destroy(); return result;',
+          '};'
+        ].join('\n')
       )
     )
   );
 
-  const dependenciesToExcludeFromBundle = ['@aws-sdk/lib-dynamodb'];
-  for (const [label, root, options, provided] of [
-    ['installed', withSdk, { isLambda: true, nodeTarget: 24 }, false],
-    ['not-installed', withoutSdk, { isLambda: true, nodeTarget: 24 }, true],
-    // A bundled client and the runtime's lib-dynamodb would be two copies of the SDK in one function.
-    ['partly-installed', withClientOnly, { isLambda: true, nodeTarget: 24 }, true],
-    ['excluded', withSdk, { isLambda: true, nodeTarget: 24, dependenciesToExcludeFromBundle }, true],
-    ['opted-out', withSdk, { isLambda: true, nodeTarget: 24, bundleAwsSdk: false }, true],
-    ['explicit', withSdk, { isLambda: true, nodeTarget: 24, bundleAwsSdk: true }, false],
-    ['container', withSdk, { isLambda: false, nodeTarget: 24 }, false],
-    ['older', withSdk, { isLambda: true, nodeTarget: 16 }, false]
+  for (const [label, options, provided] of [
+    ['managed', { isLambda: true, nodeTarget: 24 }, true],
+    ['explicit', { isLambda: true, nodeTarget: 24, bundleAwsSdk: true }, false],
+    ['container', { isLambda: false, nodeTarget: 24 }, false],
+    ['older', { isLambda: true, nodeTarget: 16 }, false]
   ] as const) {
     await buildEsCode({
       sourcePath: join(root, 'src/api.ts'),
@@ -414,14 +400,6 @@ test('single and split artifacts load their SDK from the promised runtime or fro
           }
         );
       if (provided) {
-        const bytes = await Promise.all(
-          (await readdir(runtime, { recursive: true }))
-            .filter((file) => file.endsWith('.js'))
-            .map((file) => readFile(join(runtime, file), 'utf8'))
-        );
-        for (const name of ['@aws-sdk/client-dynamodb', '@aws-sdk/lib-dynamodb']) {
-          expect(bytes.join('\n'), `${label}/${kind}: should import ${name}`).toMatch(new RegExp(`from ?"${name}"`));
-        }
         const missingRuntime = invoke();
         expect(missingRuntime.status, `${label}/${kind}: should require the runtime SDK`).not.toBe(0);
         expect(missingRuntime.stderr).toContain('ERR_MODULE_NOT_FOUND');

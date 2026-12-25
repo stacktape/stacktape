@@ -201,7 +201,10 @@ export type BuildSplitBundleOptions = {
   chunkNaming?: 'input-set' | 'content' | undefined;
   excludeDependencies?: string[] | undefined;
   dependenciesToExcludeFromBundle?: string[] | undefined;
-  /** Overrides whether a Lambda bundles the AWS SDK (`createAwsSdkRule`). */
+  /**
+   * Bundle the AWS SDK from `node_modules`, or leave it to the Lambda runtime. Without a value the build bundles it only
+   * when that is safe for all of its functions (`es/aws-sdk-copies`).
+   */
   bundleAwsSdk?: boolean | undefined;
   /**
    * Whether the entrypoints are Lambda functions. Only a Lambda runtime provides modules the build

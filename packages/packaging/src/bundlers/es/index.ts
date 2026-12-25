@@ -31,7 +31,6 @@ import { normalizeBundleIdentity, readEmittedJavaScript, resolveBunOutputPath } 
 import {
   classifyBeforeResolution,
   classifyResolvedModule,
-  createAwsSdkRule,
   getClassifiedSpecifier,
   getModuleName as getModuleNameFromPath,
   isNodeBuiltinImport
@@ -56,6 +55,8 @@ import {
   resolveWithRequireCondition
 } from '../../es/bundler-helpers';
 import type { JsBundleOptions, ResolvedPackageDependency } from '../../runtime-contracts';
+import type { BuildMetafile } from '../../split-bundler/types';
+import { isBundledAwsSdkSafe, mayBundleAwsSdk } from '../../es/aws-sdk-copies';
 import { getFirstExistingPath, getHashFromMultipleFiles, getMatchingFilesByGlob } from '../../fs/files';
 import { copyExplicitlyIncludedFiles, removeExplicitlyExcludedFiles } from '../../artifact/file-selection';
 import {
@@ -152,7 +153,10 @@ export const buildEsCode = async ({
   allowFailedImports?: boolean | undefined;
   /** Shorten local identifiers too; `es/minify` explains why this is off unless asked. */
   minifyIdentifiers?: boolean | undefined;
-  /** Overrides whether a Lambda bundles the AWS SDK (`createAwsSdkRule`). */
+  /**
+   * Bundle the AWS SDK from `node_modules`, or leave it to the Lambda runtime. Without a value the build bundles it only
+   * when that is safe (`es/aws-sdk-copies`).
+   */
   bundleAwsSdk?: boolean | undefined;
   nodeTarget?: string | undefined;
   /** Bun.build's target: `bun` when the image runs on Bun, otherwise `node` (Deno consumes the Node output). */
@@ -246,13 +250,14 @@ export const buildEsCode = async ({
     return undefined;
   };
 
-  const runBuild = async (sdkChoice = bundleAwsSdk) => {
-    const awsSdkRule = createAwsSdkRule({
-      bundleAwsSdk: sdkChoice,
-      packagesOutsideBundle: [...dependenciesToExcludeFromBundle, ...(excludeDependencies ?? [])],
-      isLambda,
-      nodeTarget
-    });
+  const runBuild = async ({
+    bundleAwsSdk: bundlesAwsSdk,
+    isKept
+  }: {
+    bundleAwsSdk: boolean;
+    /** Judges the build before anything is written from it; the build fails when it is not kept. */
+    isKept?: ((metafile: BuildMetafile) => Promise<boolean>) | undefined;
+  }) => {
     const externalDependencies: ResolvedPackageDependency[] = [];
     const externalModules: { name: string; note: string }[] = [];
     const allModules: string[] = [];
@@ -283,9 +288,10 @@ export const buildEsCode = async ({
 
             const preResolution = classifyBeforeResolution({
               aliases,
-              awsSdkRule,
-              isInstalled: () => findModulePath(moduleName, args.importer) !== null,
+              bundleAwsSdk: bundlesAwsSdk,
+              isLambda,
               moduleName,
+              nodeTarget,
               specifier
             });
             if (preResolution.outcome === 'builtin') {
@@ -568,8 +574,6 @@ export const buildEsCode = async ({
       });
     }
 
-    if (awsSdkRule.isSplit()) return runBuild(false);
-
     if (!buildResult.success) {
       const errors = formatBuildLogs(buildResult.logs, { cwd });
       throw createPackagingError({
@@ -577,6 +581,9 @@ export const buildEsCode = async ({
         message: `Build failed: ${errors}`
       });
     }
+
+    const metafile = buildResult.metafile as BuildMetafile;
+    if (isKept && !(await isKept(metafile))) throw new Error('The build bundles an AWS SDK it cannot vouch for.');
 
     const output = buildResult.outputs[0];
     if (!output) {
@@ -618,8 +625,7 @@ export const buildEsCode = async ({
     }
 
     // Extract source files from metafile (more accurate than onLoad tracking)
-    const buildMetafile = buildResult.metafile as { inputs: Record<string, unknown>; outputs: Record<string, unknown> };
-    const sourceFiles = Object.keys(buildMetafile?.inputs || {})
+    const sourceFiles = Object.keys(metafile.inputs)
       .filter((inputPath) => !inputPath.includes('node_modules'))
       .filter(filterDuplicates)
       .map((inputPath) => ({ path: inputPath }));
@@ -632,7 +638,24 @@ export const buildEsCode = async ({
     };
   };
 
-  return runBuild().catch(async (error) => {
+  if (
+    mayBundleAwsSdk({
+      bundleAwsSdk,
+      isLambda,
+      nodeTarget,
+      packagesOutsideBundle: [...externals, ...excludeDependencies, ...dependenciesToExcludeFromBundle]
+    })
+  ) {
+    const projectRoot = monorepoRoot || cwd;
+    // An SDK that is installed only in part can fail this build. The runtime's copy still works then.
+    const build = await runBuild({
+      bundleAwsSdk: true,
+      isKept: (metafile) => isBundledAwsSdkSafe({ metafile, projectRoot })
+    }).catch(() => undefined);
+    if (build) return build;
+  }
+
+  return runBuild({ bundleAwsSdk: bundleAwsSdk ?? false }).catch(async (error) => {
     // The entry file relative to the project (not to the CLI's working directory), like the diagnostics below it.
     const projectPath = sourcePath && displayPath(resolve(cwd, sourcePath), cwd);
     const printableSrcPath = projectPath
