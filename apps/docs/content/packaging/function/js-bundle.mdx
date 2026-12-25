@@ -247,6 +247,7 @@ By default, either the version in your `node_modules` or the one built into Lamb
 - the function or a package it uses loads other packages in a way the build can't follow, such as `import(name)` or `createRequire`.
 - an installed package stays outside the bundle, such as `sharp` or the Prisma client, or you list any package in `dependenciesToExcludeFromBundle` or `excludeDependencies`.
 - the function has its own `layers`.
+- it has Stacktape's [tracing](/observability/tracing) on.
 - it uses `@opentelemetry/instrumentation-aws-sdk`, which can't record a bundled SDK.
 
 Functions that share a build make this choice together: if one of them needs Lambda's copy, all of them use it.
