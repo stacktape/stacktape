@@ -158,8 +158,11 @@ export interface JsBundleSharedProps {
    * If the function imports one of these packages that your project doesn't have installed, or you exclude one from
    * the bundle, all of them come from the runtime, because the Node.js 18+ Lambda runtimes ship the AWS SDK v3.
    *
+   * AWS doesn't update a bundled SDK: update the packages in your project and deploy again.
+   *
    * - `false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you. Set
-   *   this if you add your own OpenTelemetry instrumentation for AWS calls, which cannot record a bundled SDK.
+   *   this if you use OpenTelemetry's own AWS SDK plugin (`@opentelemetry/instrumentation-aws-sdk`). With a bundled
+   *   SDK, it stops recording AWS calls without any error.
    * - `true`: always bundle the SDK. Packaging fails if a package isn't installed.
    *
    * Container workloads have no runtime-provided SDK and always bundle it.

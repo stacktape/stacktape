@@ -232,6 +232,8 @@ Stacktape automatically detects native packages and installs them for Lambda's p
 
 The version in your `node_modules`. `js-bundle` bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages your project has installed, because a bundled SDK starts faster than Lambda's built-in copy.
 
+AWS doesn't update a bundled SDK. To get its fixes and security updates, update the packages in your project and deploy again.
+
 Your function uses Lambda's built-in SDK v3 (Node.js 18+), which can lag behind npm, for all of these packages when:
 
 - it imports one that isn't installed in your project. Functions that share a build make this choice together.
@@ -240,7 +242,7 @@ Your function uses Lambda's built-in SDK v3 (Node.js 18+), which can lag behind 
 
 ### Why does my own OpenTelemetry setup no longer record AWS calls?
 
-`@opentelemetry/instrumentation-aws-sdk` can only record an SDK that is loaded from `node_modules`, not one inside the bundle. Set `bundleAwsSdk: false` on that function. Stacktape's own [tracing](/observability/tracing) records AWS calls either way.
+`@opentelemetry/instrumentation-aws-sdk` can't record an SDK that is inside the bundle. The AWS calls still work, but they are missing from your traces, and no error or warning tells you. If you use this plugin, set `bundleAwsSdk: false` on the function. Stacktape's own [tracing](/observability/tracing) records AWS calls either way.
 
 ### How do I debug a function packaged with `js-bundle`?
 
