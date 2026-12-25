@@ -105,9 +105,7 @@ import {
 } from './shared-layers';
 import type { KeptFunctionCode } from './kept-function-code';
 import type { KeptImage } from './kept-image';
-import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { templateManager } from '@domain-services/template-manager';
-import { keepIdentityOfDeployedNextjsWebs } from '@domain-services/template-manager/deployed-cdn-identity';
 import { keepOriginalUriInSharedCachePolicy } from '@domain-services/template-manager/shared-cache-policy';
 import { keepServiceLambdaCodeForRollback } from '@domain-services/template-manager/service-lambda-created-resources';
 import { getStacktapeServiceLambdaPermissionsBoundaryStatements } from '@domain-services/config-manager/utils/lambdas';
@@ -2267,13 +2265,6 @@ class DeploymentArtifactManager {
       keepFargateCapacityProvidersForRollback({ rollbackTemplate: template, deployedTemplate });
     }
     keepOriginalUriInSharedCachePolicy({ template, deployedTemplate: templateManager.oldTemplate });
-    keepIdentityOfDeployedNextjsWebs({
-      template,
-      deployedTemplate: templateManager.oldTemplate,
-      siteNames: Object.entries(deployedStackOverviewManager.stackInfoMap?.resources ?? {})
-        .filter(([, { resourceType }]) => resourceType === 'nextjs-web')
-        .map(([name]) => name)
-    });
     // An older release can be one deployed before its database was protected. Rolling back keeps the protection.
     keepDatabaseProtectionForCommand({ template, deployedTemplate: templateManager.oldTemplate });
     // An older release can also predate the limits of Stacktape's access to the account: it gets the current boundary.

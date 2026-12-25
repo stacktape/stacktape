@@ -36759,6 +36759,8 @@ export default defineConfig(() => {
 > **Warning:** `useEdgeLambda` is deprecated. Lambda@Edge can't handle uploads or server responses over 1 MB: it cuts off a larger upload without an error, and a larger response fails with a `502`. Leave the option out to run SSR in your region, which has much higher limits.
 
 
+After you change `useEdgeLambda` on a deployed site, JavaScript, CSS and other static files can fail with `403` for about five minutes, so switch at a quiet time.
+
 Stacktape rejects `streamingEnabled: true` combined with `useEdgeLambda: true`.
 
 - `useEdgeLambda: true` (deprecated): runs SSR on Lambda@Edge for lower global latency, at the cost of slower deploys and no `streamingEnabled`, `warmServerInstances`, `serverLambda.joinDefaultVpc`, `serverLambda.reservedConcurrency`, or `nodejs26.x`.

@@ -5,9 +5,7 @@ import { tuiManager } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
 import { templateManager } from '@domain-services/template-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
-import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { outputNames } from '@stacktape/naming/stack-output-names';
 import { deploymentArtifactManager as manager } from './index';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { getCfTemplateS3Key, getStpTemplateS3Key, PRICE_BASELINE_UNKNOWN_METADATA_KEY } from './artifact-names';
@@ -485,97 +483,4 @@ test('a rollback keeps the original-path header that the shared cache policy of 
     put.mockRestore();
     remove.mockRestore();
   }
-});
-
-describe('a rollback and the identities CDNs read their buckets with', () => {
-  const REGIONAL = 'WebServerFunctionCdnCloudFrontOriginAccessIdentity';
-  const EDGE = 'WebBucketCdnCloudFrontOriginAccessIdentity';
-  const identity = (Comment: unknown) => ({
-    Type: 'AWS::CloudFront::CloudFrontOriginAccessIdentity' as const,
-    Properties: { CloudFrontOriginAccessIdentityConfig: { Comment } }
-  });
-  const readBy = (id: string) => ({
-    Type: 'AWS::CloudFront::Distribution' as const,
-    Properties: { DistributionConfig: { Origins: [{ 'Fn::Join': ['', ['origin-access-identity/', { Ref: id }]] }] } }
-  });
-  /** A release with a Next.js web and what a customer added: references in every form, and texts that are none. */
-  const release = (
-    siteIdentity: string,
-    comment: string,
-    customerBucket: string,
-    customerIdentity: string
-  ): CloudFormationTemplate => ({
-    Resources: {
-      [siteIdentity]: identity(comment),
-      WebCdnDistribution0: readBy(siteIdentity),
-      WebBucketBucketPolicy: {
-        Type: 'AWS::S3::BucketPolicy',
-        DependsOn: ['WebBucketBucket', siteIdentity],
-        Properties: { Principal: { 'Fn::GetAtt': [siteIdentity, 'S3CanonicalUserId'] } }
-      },
-      Reader: {
-        Type: 'AWS::SSM::Parameter',
-        DependsOn: siteIdentity,
-        Properties: {
-          Value: {
-            'Fn::Sub': [
-              `\${${siteIdentity}} \${${siteIdentity}.Id} \${!${EDGE}} ${EDGE} \${User}`,
-              { User: { 'Fn::GetAtt': `${siteIdentity}.S3CanonicalUserId` } }
-            ]
-          }
-        }
-      },
-      [customerBucket]: { Type: 'AWS::S3::Bucket' },
-      [customerIdentity]: identity({ Ref: customerBucket }),
-      AssetsCdn: readBy(customerIdentity),
-      Note: {
-        Type: 'AWS::SSM::Parameter',
-        Properties: { Value: `/assets/images ${EDGE}`, Data: { Ref: EDGE, Text: EDGE }, List: [EDGE] }
-      }
-    },
-    Outputs: { Identity: { Value: { Ref: siteIdentity } }, StackInfoMap: { Value: `{"${EDGE}":{}}` } }
-  });
-
-  const rollBack = async (source: CloudFormationTemplate, deployed: CloudFormationTemplate, webType: string) => {
-    const put = spyOn(awsSdkManager.s3, 'putObject').mockResolvedValue({} as never);
-    const remove = spyOn(awsSdkManager.s3, 'deleteObject').mockResolvedValue({} as never);
-    const before = { template: templateManager.oldTemplate, stackInfo: deployedStackOverviewManager.stackInfoMap };
-    try {
-      template = structuredClone(source);
-      templateManager.oldTemplate = deployed;
-      deployedStackOverviewManager.stackInfoMap = { resources: { web: { resourceType: webType } } } as never;
-      const { Resources, Outputs } = (await manager.prepareRollbackTemplate('v000001', 'v000004')).template;
-      return JSON.stringify({ Resources, Outputs: { ...Outputs, [outputNames.deploymentVersion()]: undefined } });
-    } finally {
-      templateManager.oldTemplate = before.template;
-      deployedStackOverviewManager.stackInfoMap = before.stackInfo;
-      put.mockRestore();
-      remove.mockRestore();
-    }
-  };
-
-  test('the CDN of a Next.js web keeps its identity, and nothing else changes', async () => {
-    const source = release(EDGE, 'older', 'LegacyBucket', 'LegacyIdentity');
-    const deployed = release(REGIONAL, 'deployed', 'StaticBucket', 'assets');
-    expect(await rollBack(source, deployed, 'nextjs-web')).toBe(
-      JSON.stringify(release(REGIONAL, 'older', 'LegacyBucket', 'LegacyIdentity'))
-    );
-  });
-
-  test.each([
-    ['the bucket and the identity', 'LegacyBucket'],
-    ['only the identity', 'StaticBucket']
-  ])("a customer's own CDN that changes %s is restored as it was", async (_, legacyBucket) => {
-    const older = release(EDGE, 'site', legacyBucket, 'LegacyIdentity');
-    const newer = release(EDGE, 'site', 'StaticBucket', 'assets');
-    expect(await rollBack(older, newer, 'nextjs-web')).toBe(JSON.stringify(older));
-    expect(await rollBack(newer, older, 'nextjs-web')).toBe(JSON.stringify(newer));
-  });
-
-  test('identities with these names in a stack without a Next.js web are left alone', async () => {
-    const source = release(EDGE, 'older', 'StaticBucket', 'assets');
-    expect(await rollBack(source, release(REGIONAL, 'deployed', 'StaticBucket', 'assets'), 'bucket')).toBe(
-      JSON.stringify(source)
-    );
-  });
 });
