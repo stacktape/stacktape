@@ -70,7 +70,8 @@ export const commandLogs = async () => {
   await stackManager.init({
     stackName: stackContext.stackName,
     commandModifiesStack: false,
-    commandRequiresDeployedStack: true
+    commandRequiresDeployedStack: true,
+    loadsResourceDetails: false
   });
 
   const { raw, filter, container, query, limit = 100, follow } = args;
@@ -144,6 +145,15 @@ export const commandLogs = async () => {
     return null;
   }
 
+  // A terminal follows by default. Piped or redirected output, CI and agents get the events once, so
+  // `stacktape logs ... | grep` ends, unless `--follow` asks to keep going.
+  const shouldFollow = follow ?? (tuiManager.mode === 'tty' && !raw);
+
+  // Listed beside the log group's class to save a request. Only the one-shot read of a standard log group at the end
+  // uses the streams, so only there a refused listing fails the command.
+  const listedLogStreams = Promise.allSettled([
+    shouldFollow ? [] : awsSdkManager.observability.listLogStreams({ logGroupName })
+  ]);
   const logGroup = await awsSdkManager.observability.getLogGroup({ logGroupName });
   if (logGroup?.logGroupClass === 'INFREQUENT_ACCESS') {
     if (filter) {
@@ -175,9 +185,6 @@ export const commandLogs = async () => {
     return null;
   }
 
-  // A terminal follows by default. Piped or redirected output, CI and agents get the events once, so
-  // `stacktape logs ... | grep` ends, unless `--follow` asks to keep going.
-  const shouldFollow = follow ?? (tuiManager.mode === 'tty' && !raw);
   if (shouldFollow && raw) {
     throw new CliError({
       category: 'CLI',
@@ -247,8 +254,9 @@ export const commandLogs = async () => {
   }
 
   // Standard one-shot log fetching
-  const logStreams = await awsSdkManager.observability.listLogStreams({ logGroupName });
-
+  const [listing] = await listedLogStreams;
+  if (listing.status === 'rejected') throw listing.reason;
+  const logStreams = listing.value;
   if (!logStreams.length) {
     if (isAgentMode()) {
       tuiManager.info(JSON.stringify({ logGroup: logGroupName, events: [] }, null, 2));

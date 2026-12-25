@@ -68,13 +68,17 @@ export const isImageOnlyTaskDefinitionChange = (
  * A function can be updated directly when only its code changed. Its code digest tag follows the code, and its shared
  * layers tag follows the layers' content, which `isContentOnlyLayerChange` judges on the layer resource itself.
  */
-export const isCodeOnlyFunctionChange = (change: ResourceDifference) =>
-  differsOnlyIn(change, ({ Code: _code, Tags = [], ...properties }) => ({
+export const isCodeOnlyFunctionChange = (change: ResourceDifference) => {
+  const { before, after } = propertiesOf(change);
+  // A list given as a CloudFormation function, such as `Fn::If`, does not say which code the function has.
+  if ([before.Tags, after.Tags].some((tags) => tags !== undefined && !Array.isArray(tags))) return false;
+  return differsOnlyIn(change, ({ Code: _code, Tags = [], ...properties }) => ({
     ...properties,
     Tags: (Tags as { Key: string }[]).filter(
       ({ Key }) => Key !== tagNames.codeDigest() && Key !== tagNames.artifactDigest() && Key !== tagNames.sharedLayers()
     )
   }));
+};
 
 /**
  * A durable workflow's version publisher whose only change is the code it publishes (and the description that names

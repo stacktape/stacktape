@@ -7,11 +7,13 @@ type TemplateResource = CloudFormationTemplate['Resources'][string];
 
 /**
  * Replaces `Fn::GetAtt: [<resource>, Arn]` in the `Resource` of the IAM statements of a role or an IAM policy with what
- * `arnOf` gives for that resource, also inside other functions (`Fn::Join`). Returns the resources it replaced.
+ * `arnOf` gives for that resource, with `insideFunctions` also inside other functions (`Fn::Join`). Returns the
+ * resources it replaced: the role or policy no longer waits for them, so what uses it may have to.
  */
 export const replaceArnsInPolicyStatements = (
   resource: TemplateResource,
-  arnOf: (logicalName: string) => object | undefined
+  arnOf: (logicalName: string) => object | undefined,
+  { insideFunctions }: { insideFunctions: boolean }
 ): Set<string> => {
   const replaced = new Set<string>();
   const replaceIn = (value: unknown): unknown => {
@@ -27,6 +29,7 @@ export const replaceArnsInPolicyStatements = (
       replaced.add(logicalName);
       return arn;
     }
+    if (!insideFunctions) return value;
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceIn(item)]));
   };
   const replaceInDocument = (document: unknown) => {
@@ -88,12 +91,16 @@ export const createNewRolesBesideTheirResources = ({
     if (role.Type !== 'AWS::IAM::Role' || !stacktapeLogicalNames.has(roleLogicalName)) continue;
     const deployedRole = deployedTemplate?.Resources?.[roleLogicalName];
     const deployedText = deployedRole && JSON.stringify(deployedRole);
-    const replaced = replaceArnsInPolicyStatements(role, (logicalName) => {
-      const target = template.Resources[logicalName];
-      const arn = target && getArnFromName(target);
-      // The quotes count: the deployed role may name another resource whose name starts with this one.
-      return arn && (!deployedText || deployedText.includes(JSON.stringify(arn))) ? sub(arn) : undefined;
-    });
+    const replaced = replaceArnsInPolicyStatements(
+      role,
+      (logicalName) => {
+        const target = template.Resources[logicalName];
+        const arn = target && getArnFromName(target);
+        // The quotes count: the deployed role may name another resource whose name starts with this one.
+        return arn && (!deployedText || deployedText.includes(JSON.stringify(arn))) ? sub(arn) : undefined;
+      },
+      { insideFunctions: true }
+    );
     if (!replaced.size) continue;
     for (const [logicalName, resource] of Object.entries(template.Resources)) {
       if (logicalName === roleLogicalName) continue;

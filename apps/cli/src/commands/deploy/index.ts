@@ -13,7 +13,7 @@ import {
   startReleaseCommandLogs,
   waitForEarlierReleaseCommands
 } from '@domain-services/release-command';
-import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
+import { holdStackLock, type StackLockGuard } from '@domain-services/stack-operation-lock';
 import { operationProgress } from '@application-services/operation-manager';
 import type { PackagingManager } from '@domain-services/packaging-manager';
 import { declareDeployWork } from './work-plan';
@@ -31,7 +31,7 @@ import {
 } from '@application-services/stacktape-trpc-api-manager/operation-recording';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import { createHash } from 'node:crypto';
-import { CliError, type ExpectedError } from '@utils/errors';
+import { CliError, ExpectedError } from '@utils/errors';
 import type { PackageWorkloadOutput } from '@domain-services/packaging-manager/types';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -121,11 +121,13 @@ import { addBoundaryToDeployedRoles } from '../_utils/deploy-limits';
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
 
 type FullDeployOperation = {
+  /** The stack's lock. */
+  lock: StackLockGuard;
   deploymentArtifacts: {
     cloudformationTemplateUrl: string;
     deleteAllObsoleteArtifacts: (input: { deployedTemplate: CloudFormationTemplate }) => Promise<unknown>;
     deleteArtifactsFixedDeploy: (input: { deployedTemplate: CloudFormationTemplate }) => Promise<unknown>;
-    deleteArtifactsRollbackedDeploy: () => Promise<unknown>;
+    deleteArtifactsRollbackedDeploy: (input: { lock: StackLockGuard }) => Promise<unknown>;
     uploadPreviewTemplate: (input: {
       body: string;
     }) => Promise<{ templateUrl: string; deleteTemplate: () => Promise<unknown> }>;
@@ -449,9 +451,11 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
         !interrupted &&
         stack.rollsBackOnFailure &&
         !(typeof err === 'object' && err !== null && 'type' in err && err.type === 'STACK_MONITORING');
-      // Releasing writes to the bucket, so it has to finish before the bucket is emptied.
-      await releaseHeldStackLock();
-      await deploymentArtifacts.deleteArtifactStoreOfFailedFirstDeploy(stackContext.stackName, { endCreation });
+      // Under the stack's lock, which is released only after every cleanup hook.
+      await deploymentArtifacts.deleteArtifactStoreOfFailedFirstDeploy(stackContext.stackName, {
+        endCreation,
+        interrupted
+      });
     });
   }
   // The registry login does not depend on the build, so it runs while the images are built. The upload waits for it
@@ -627,7 +631,19 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   // A deploy of an existing stack took the lock when it started, before it read the stack, and this shares it. A new
   // stack's bucket exists only now, so its lock is taken here, before the upload: a stack delete empties the bucket
   // under this lock, and nothing may appear in it meanwhile.
-  const lock = await holdStackLock({ bucketName: deploymentArtifacts.deploymentBucketName, operation: 'deploy' });
+  const lock = await holdStackLock({
+    bucketName: deploymentArtifacts.deploymentBucketName,
+    operation: 'deploy',
+    bucketIsNew: createsStack
+  }).catch(async (error) => {
+    const { deploymentBucketName: bucketName } = deploymentArtifacts;
+    if (!createsStack || (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true))) throw error;
+    throw new ExpectedError(
+      'STACK',
+      `Another first deploy of stack ${stackContext.stackName} failed and deleted the deployment bucket while this deploy was preparing, so this one stopped.`,
+      'Run the deploy again.'
+    );
+  });
   // Another first deploy may have created the stack meanwhile. For an existing stack, this is a safety net.
   await deploymentArtifacts.ensureNoReleaseSinceStart({ operation: 'deploy', createsStack });
   const sharedLayerPublication = fastDeployPlan ? createSharedLayerPublication(fastDeployPlan) : undefined;
@@ -740,7 +756,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
         confirmLock: lock.confirm
       });
     } else {
-      await performFullDeploy({ deploymentArtifacts, stack, tui });
+      await performFullDeploy({ deploymentArtifacts, lock, stack, tui });
     }
   } catch (error) {
     stackOperationFailed = true;
@@ -1006,7 +1022,7 @@ export const prepareArtifactsForStackDeployment = async ({
   return { packagedWorkloads, cfTemplateDiff };
 };
 
-export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: FullDeployOperation) => {
+export const performFullDeploy = async ({ deploymentArtifacts, lock, stack, tui }: FullDeployOperation) => {
   try {
     await addBoundaryToDeployedRoles({ deploymentArtifacts, stack, tui });
     // Continuing a failed first deploy cannot replace resources, so the ones to replace are deleted first and the full
@@ -1053,7 +1069,7 @@ export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: Ful
       (err as ExpectedError).type !== 'STACK_MONITORING' &&
       !(err as ExpectedError).metadata?.stackOperationStillRunning
     ) {
-      await deploymentArtifacts.deleteArtifactsRollbackedDeploy();
+      await deploymentArtifacts.deleteArtifactsRollbackedDeploy({ lock });
       // The release from before this deploy is deployed again: its functions are the ones in effect.
       await settleStageAfterUpdate({ rolledBack: true });
     }

@@ -342,6 +342,7 @@ export const takesVersionFromVersionControl = async (sourceDirectoryPath: string
   return manifests.some((contents) => VERSION_FROM_VCS.test(contents));
 };
 
+/** The planner's own diagnostics, with build variable values removed in case a provider echoed one. */
 /** The plan with each image reference in `references` replaced by its pinned form, wherever a step or the deploy names it. */
 export const pinPlanImages = (plan: RailpackPlan, references: Record<string, string>): RailpackPlan => {
   const pin = (value: unknown): unknown => {
@@ -357,7 +358,6 @@ export const pinPlanImages = (plan: RailpackPlan, references: Record<string, str
   return pin(plan) as RailpackPlan;
 };
 
-/** The planner's own diagnostics, with build variable values removed in case a provider echoed one. */
 const describeRailpackFailure = (info: RailpackInfo | undefined, secretValues: string[]) =>
   (info?.logs ?? [])
     .filter((log) => log.Level === 'error' || log.Level === 'warn')
@@ -373,7 +373,6 @@ export const buildUsingRailpack = async ({
   cacheFromRef,
   cacheToRef,
   railpackFrontendImage,
-  railpackPlanImages = [],
   buildDockerImage,
   runRailpackPrepare,
   pinLocalBaseImage,
@@ -423,17 +422,13 @@ export const buildUsingRailpack = async ({
   cacheToRef?: string | undefined;
   /** The Railpack BuildKit frontend image of the pinned Railpack release, pinned by digest. */
   railpackFrontendImage: string;
-  /**
-   * The images the release's plans name by tag, pinned as `<name>:<tag>@<digest>`. The frontend asks the registry what
-   * each tag points to, about 0.6 s in every build, and does not ask for a digest. The artifact digest keeps identifying
-   * the unpinned plan.
-   */
-  railpackPlanImages?: string[] | undefined;
   buildDockerImage: BuildDockerImage;
   runRailpackPrepare: RunRailpackPrepare;
   /**
-   * Pins the official images a Python plan starts from to their local digests, for the same reason as
-   * `railpackPlanImages`. Unused with a registry cache, whose builder does not read the local image store.
+   * Pins the images a Python plan starts from to their local digests. Railpack's frontend asks the registry for every
+   * image a plan names by tag, about 0.3 s per build, even when the image is local. The digest keeps identifying the
+   * unpinned plan, so a refreshed base image does not change it. Unused with a registry cache, whose builder does not
+   * read the local image store.
    */
   pinLocalBaseImage?: PinLocalBaseImage | undefined;
   createPackagingError: CreatePackagingError;
@@ -549,22 +544,24 @@ export const buildUsingRailpack = async ({
     baseImage
   });
   const buildImageStep = activity.child({ kind: 'BUILD_IMAGE', title: 'Building docker image with Railpack' });
-  const pythonPins =
+  const buildPlan = extension?.plan ?? plan;
+  const pinnedPlan =
     python && pinLocalBaseImage && !cacheFromRef && !cacheToRef
-      ? await Promise.all(
-          python.baseImages.map(
-            async (reference) =>
-              [reference, await pinLocalBaseImage({ reference, platform: dockerBuildOutputArchitecture })] as const
+      ? pinPlanImages(
+          buildPlan,
+          Object.fromEntries(
+            await Promise.all(
+              python.baseImages.map(
+                async (reference) =>
+                  [reference, await pinLocalBaseImage({ reference, platform: dockerBuildOutputArchitecture })] as const
+              )
+            )
           )
         )
-      : [];
-  const pinnedImages = Object.fromEntries([
-    ...railpackPlanImages.map((image) => [image.slice(0, image.indexOf('@')), image] as const),
-    ...pythonPins
-  ]);
+      : buildPlan;
   const buildBase = (selectedPlan: RailpackPlan) =>
     buildGeneratedDockerImage({
-      dockerfileContents: JSON.stringify(pinPlanImages(selectedPlan, pinnedImages)),
+      dockerfileContents: JSON.stringify(selectedPlan),
       buildFileDirectoryPath: tmpdir(),
       buildDockerImage,
       imageTag: extension ? baseImage : localImageName,
@@ -579,7 +576,7 @@ export const buildUsingRailpack = async ({
     });
   let base;
   try {
-    base = await buildBase(extension?.plan ?? plan);
+    base = await buildBase(pinnedPlan);
   } catch (error) {
     if (!extension) throw error;
     // A syntactically hashed file may omit transitive requirements. Strict installation is authoritative.

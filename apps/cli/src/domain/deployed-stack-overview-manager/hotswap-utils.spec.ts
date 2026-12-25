@@ -109,6 +109,15 @@ describe('functions', () => {
     expect(isCodeOnlyFunctionChange(change(fn('api/v1-a.zip', 'a'), after))).toBe(fast);
   });
 
+  test('tags chosen by a CloudFormation condition go through CloudFormation', () => {
+    const chosen = (s3Key: string) => ({
+      ...fn(s3Key, 'a'),
+      Tags: { 'Fn::If': ['IsProduction', [{ Key: 'tier', Value: 'prod' }], { Ref: 'AWS::NoValue' }] }
+    });
+    expect(isCodeOnlyFunctionChange(change(chosen('api/v1-a.zip'), chosen('api/v2-b.zip')))).toBe(false);
+    expect(isCodeOnlyFunctionChange(change(fn('api/v1-a.zip', 'a'), chosen('api/v2-b.zip')))).toBe(false);
+  });
+
   test('new code and a new deletion policy', () => {
     expect(
       isCodeOnlyFunctionChange(

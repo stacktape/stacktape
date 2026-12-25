@@ -95,7 +95,7 @@ const run = ({
   const converted = createNewQueuesAndRulesThroughServiceLambda({
     template,
     deployedTypes,
-    stacktapeLogicalNames: new Set(Object.keys(template.Resources).filter((id) => id !== 'UserQueue')),
+    stacktapeLogicalNames: new Set(Object.keys(template.Resources).filter((id) => !id.startsWith('User'))),
     stackName,
     serviceLambdaLogicalName: 'StacktapeServiceLambdaCustomResourceFunction',
     serviceLambdaRoleLogicalName: 'StacktapeServiceLambdaRole',
@@ -161,6 +161,28 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
     expect(valueAt(resources, 'WorkerEvent0EventSourceMapping.Properties.EventSourceArn')).toEqual({
       'Fn::GetAtt': ['JobsQueue', 'Arn']
     });
+  });
+
+  test('a role the user wrote keeps waiting for the queue, because what uses the role may not', () => {
+    const template = buildTemplate();
+    template.Resources.UserRole = structuredClone(template.Resources.WorkerRole);
+    const { resources } = run({ template });
+    expect(resources.UserRole).toEqual(buildTemplate().Resources.WorkerRole);
+  });
+
+  test('a role that names a queue inside another function keeps waiting for the queue', () => {
+    const template = buildTemplate();
+    const nested = {
+      'Fn::Sub': ['${Queue}', { Queue: { 'Fn::GetAtt': ['JobsQueue', 'Arn'] } }]
+    };
+    template.Resources.WorkerRole.Properties = {
+      Policies: [{ PolicyName: 'jobs', PolicyDocument: { Statement: [{ Effect: 'Allow', Resource: [nested] }] } }]
+    };
+    const { resources } = run({ template });
+    // Nothing else would order the role's consumers after the queue.
+    expect(valueAt(resources, 'WorkerRole.Properties.Policies.0.PolicyDocument.Statement.0.Resource')).toEqual([
+      nested
+    ]);
   });
 
   test('the service Lambda may manage only queues and rules named after the stack, through a separate policy', () => {

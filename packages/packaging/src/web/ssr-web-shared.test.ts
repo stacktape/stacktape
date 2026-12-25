@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,7 +12,7 @@ import {
   SSR_ORIGIN_VERIFY_HEADER,
   SSR_ORIGINAL_URI_HEADER
 } from './constants';
-import { createServerWrapper, getPassthroughWrapperSource } from './ssr-web-shared';
+import { createServerWrapper, getPassthroughWrapperSource, getServerWrapperSource } from './ssr-web-shared';
 
 const roots: string[] = [];
 
@@ -214,6 +215,65 @@ const importWithEnvironment = async (path: string, environment: Record<string, s
 const withHeaders = (event: ReturnType<typeof httpApiEvent>, headers: Record<string, string>) => ({
   ...event,
   headers: { ...event.headers, ...headers }
+});
+
+// Lambda gives a function a full CPU while it initialises, and only the function's share of one during a request.
+describe('SSR application loading', () => {
+  const handlerFileName = 'app.mjs';
+  test.each([
+    ['passthrough', getServerWrapperSource({ handlerFileName, wrapperType: 'passthrough' })],
+    ['streaming passthrough', getPassthroughWrapperSource({ handlerFileName, streaming: true })],
+    ['node-http', getServerWrapperSource({ handlerFileName, wrapperType: 'node-http' })],
+    ['web-fetch', getServerWrapperSource({ handlerFileName, wrapperType: 'web-fetch' })]
+  ])(
+    'the %s wrapper loads the application before the first request, which reports a failed load',
+    async (_, source) => {
+      const root = await createRoot();
+      const files = {
+        ...echoApplications['web-fetch'].files,
+        'index-wrap.mjs': source,
+        [handlerFileName]: `import { writeFileSync } from "node:fs";
+        writeFileSync(new URL("./loaded", import.meta.url), "");
+        throw new Error("DATABASE_URL is not set");`
+      };
+      await Promise.all(
+        Object.entries(files).map(async ([path, contents]) => {
+          await mkdir(dirname(join(root, path)), { recursive: true });
+          await writeFile(join(root, path), contents);
+        })
+      );
+      const { handler } = await importWithEnvironment(join(root, 'index-wrap.mjs'), {});
+      expect(existsSync(join(root, 'loaded'))).toBe(true);
+      await expect(handler(httpApiEvent('GET', '/'), new PassThrough())).rejects.toThrow('DATABASE_URL is not set');
+    }
+  );
+
+  test('a failure that happens only once is reported by the first accepted request, and the next one succeeds', async () => {
+    const root = await createRoot();
+    await writeFile(
+      join(root, 'index-wrap.mjs'),
+      getServerWrapperSource({ handlerFileName: 'server.mjs', wrapperType: 'node-http' })
+    );
+    await writeFile(
+      join(root, 'server.mjs'),
+      `import { Server } from "node:http";
+      const listen = Server.prototype.listen;
+      Server.prototype.listen = function () {
+        Server.prototype.listen = listen;
+        queueMicrotask(() => this.emit("error", new Error("listen EMFILE")));
+        return this;
+      };
+      ${echoApplications['node-http'].files['server.mjs']}`
+    );
+    const { handler } = await importWithEnvironment(join(root, 'index-wrap.mjs'), {
+      [SSR_ORIGIN_SECRET_ENV]: 'expected-secret'
+    });
+    const accepted = () => withHeaders(httpApiEvent('GET', '/'), { [SSR_ORIGIN_VERIFY_HEADER]: 'expected-secret' });
+
+    expect((await handler(httpApiEvent('GET', '/'))).statusCode).toBe(403);
+    await expect(handler(accepted())).rejects.toThrow('listen EMFILE');
+    expect((await handler(accepted())).statusCode).toBe(200);
+  });
 });
 
 describe('SSR origin verification', () => {

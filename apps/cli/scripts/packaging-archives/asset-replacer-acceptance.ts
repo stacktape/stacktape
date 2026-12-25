@@ -872,8 +872,8 @@ const main = async () => {
   await writeFile(join(outDirectory, 'helper-stderr.log'), logs.map(({ stderr }) => stderr).join('\n'));
 
   await check('helper: production packaging builds all helper artifacts and the verifier accepts them', async () => {
-    assert.equal(verified, 5);
-    return `service helper ${service.digest}, ${serviceZip.length} bytes, ${helperArtifact.origin}`;
+    // `verifyHelperLambdaArtifacts` above throws unless the build has exactly the helpers in its list.
+    return `${verified} artifacts, service helper ${service.digest}, ${serviceZip.length} bytes, ${helperArtifact.origin}`;
   });
 
   await check("runtime: the helper runs on Node.js 22 with the runtime's own AWS SDK", async () => {

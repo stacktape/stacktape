@@ -606,8 +606,9 @@ class DependencyInstaller {
       packageManager === 'pnpm' ? isCompletedPnpmInstall : packageManager === 'npm' ? isCompletedNpmInstall : null;
     if (
       useCiInstall &&
+      lockFileInfo.lockfilePath &&
       isCompletedInstall &&
-      (await isCompletedInstall({ installDir, lockfilePath: lockFileInfo.lockfilePath! }))
+      (await isCompletedInstall({ installDir, lockfilePath: lockFileInfo.lockfilePath }))
     ) {
       this.pendingInstalls[installKey] = Promise.resolve();
       endTiming({ decision: `${packageManager}-install-verified`, packageManager, ciDetected: ci.isCI });

@@ -147,14 +147,31 @@ export type RunDocker = (
   }
 ) => Promise<ProcessResult>;
 
+/**
+ * A build cache kept in the image itself, for a builder that starts without its own. It reuses only the layers of the
+ * image's last stage, so it suits an image whose other stages do not have to run while those layers are unchanged. It
+ * costs almost nothing: the registry cache of every step needs its own upload and, on Docker's classic image store, a
+ * separate builder.
+ */
+export type ImageCache = {
+  /** The job's last image in the registry, whose layers the build reuses. */
+  previousImage: string | undefined;
+};
+
 export type BuildDockerImage = (input: {
   buildContextPath: string;
   dockerfilePath?: string | undefined;
   imageTag: string;
   buildArgs?: Record<string, string> | undefined;
   dockerBuildOutputArchitecture?: DockerBuildOutputArchitecture | undefined;
+  /** The registry cache of every build step, for a builder that starts without its own: imported from and exported to. */
   cacheFromRef?: string | undefined;
   cacheToRef?: string | undefined;
+  /**
+   * Used instead of the registry cache where it is enough; see `ImageCache`. A build that contains a customer's own
+   * Dockerfile commands names both, and the CLI picks the one whose builder is sure to read them.
+   */
+  imageCache?: ImageCache | undefined;
   /**
    * BuildKit secrets by id. The CLI mounts each one from its own environment (`--secret id=NAME,env=NAME`), so a
    * value never appears on the Docker command line and is never written into an image layer.

@@ -1,5 +1,7 @@
 import { codeSwapPrepareServices } from '@domain-services/code-swap/runtime';
+import { sharedLayerNumberOf } from '@domain-services/deployment-artifact-manager/shared-layers';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import type { RollingUpdateFinish } from 'src/aws/ecs';
 import type { Activity } from '@application-services/operation-manager';
 import { tuiManager } from '@application-services/tui-manager';
@@ -111,6 +113,28 @@ export const planFastDeploy = async ({
     return { reason: 'native dependency layer changed' };
   }
   return { plan: { functions, services, layers } };
+};
+
+/**
+ * Whether the template changes code that `planFastDeploy` leaves to CloudFormation: a blue/green service, the native
+ * dependency layer, or a shared layer of a function outside the fast path. For `diff`, which plans no deployment.
+ */
+export const changesCodeOnlyCloudFormationDeploys = ({
+  config,
+  changedLogicalNames
+}: {
+  config: Pick<DeployOperation['config'], 'allContainerWorkloads'> &
+    Parameters<typeof findLambdaOutsideFastPathUsingLayers>[0]['config'];
+  changedLogicalNames: string[];
+}): boolean => {
+  const layerNumbers = changedLogicalNames.flatMap((name) => sharedLayerNumberOf(name) ?? []);
+  return (
+    layerNumbers.includes(0) ||
+    config.allContainerWorkloads.some(
+      ({ name, deployment }) => deployment && changedLogicalNames.includes(cfLogicalNames.ecsTaskDefinition(name))
+    ) ||
+    findLambdaOutsideFastPathUsingLayers({ config, layerNumbers }) !== undefined
+  );
 };
 
 /** One hint per deploy for HTTP API web services whose application health was not checked. */

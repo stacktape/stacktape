@@ -109,12 +109,10 @@ const check = (time = '2026-11-30T10:05:00Z'): DurableWorkflowRunCheckInput => (
   durableWorkflowRunCheck: { functionName: 'shop-production-onboarding', workflowName: 'onboarding', time }
 });
 
+/** The function's own entry point, which finds this check by its event. */
 const loadHandler = async () => {
-  const { default: handler, isDurableWorkflowRunCheckEvent } = await import('./index');
-  return (event: DurableWorkflowRunCheckInput) => {
-    expect(isDurableWorkflowRunCheckEvent(event)).toBe(true);
-    return handler(event);
-  };
+  const { default: handler } = await import('../index');
+  return (event: DurableWorkflowRunCheckInput) => handler(event, undefined, undefined);
 };
 const datapoints = () =>
   written.flatMap((input) =>

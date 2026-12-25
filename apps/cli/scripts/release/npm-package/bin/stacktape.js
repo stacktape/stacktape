@@ -13,11 +13,13 @@ const {
   existsSync,
   chmodSync,
   mkdirSync,
+  mkdtempSync,
   accessSync,
   constants,
   readFileSync,
   writeFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync
 } = require('node:fs');
@@ -62,6 +64,8 @@ const INSTALL_MARKER_FILE_NAME = '.stacktape-install.json';
 const INSTALL_LOCK_DIR_SUFFIX = '.stacktape-install.lock';
 const LOCK_WAIT_TIMEOUT_MS = 120000;
 const STALE_LOCK_TIMEOUT_MS = 300000;
+const DOWNLOAD_IDLE_TIMEOUT_MS = 60000;
+const MAX_REDIRECTS = 10;
 
 // ANSI color codes
 const colors = {
@@ -144,43 +148,40 @@ function detectPlatform() {
   return platformKey;
 }
 
+/** Requests `url`. A connection that sends nothing for a minute fails, before and during the response. */
+const requestUrl = (url) =>
+  new Promise((resolve, reject) => {
+    const request = httpsGet(url, { timeout: DOWNLOAD_IDLE_TIMEOUT_MS }, resolve);
+    request.on('timeout', () => request.destroy(new Error('The download from GitHub stopped. Run the command again.')));
+    request.on('error', reject);
+  });
+
 async function downloadFile(url, destPath, retries = 3) {
   for (let i = 0; i < retries; i++) {
     try {
-      await new Promise((resolve, reject) => {
-        const fileStream = createWriteStream(destPath);
+      let response = await requestUrl(url);
+      for (let redirects = 0; response.statusCode === 301 || response.statusCode === 302; redirects++) {
+        response.resume();
+        if (redirects === MAX_REDIRECTS) {
+          throw new Error('The download from GitHub was redirected too many times. Run the command again.');
+        }
+        response = await requestUrl(response.headers.location);
+      }
+      if (response.statusCode !== 200) {
+        response.resume();
+        throw new Error(`The download from GitHub returned HTTP ${response.statusCode}. Run the command again.`);
+      }
 
-        const handleResponse = (response) => {
-          if (response.statusCode === 301 || response.statusCode === 302) {
-            httpsGet(response.headers.location, handleResponse).on('error', reject);
-            return;
-          }
-
-          if (response.statusCode !== 200) {
-            reject(new Error(`The download from GitHub returned HTTP ${response.statusCode}. Run the command again.`));
-            return;
-          }
-
-          const totalBytes = Number.parseInt(response.headers['content-length'], 10) || 0;
-          let downloadedBytes = 0;
-
-          response.on('data', (chunk) => {
-            downloadedBytes += chunk.length;
-            printProgress(downloadedBytes, totalBytes);
-          });
-
-          response.pipe(fileStream);
-          fileStream.on('finish', () => {
-            fileStream.close();
-            if (isTTY && !isMcpServer) process.stdout.write('\n');
-            resolve();
-          });
-        };
-
-        httpsGet(url, handleResponse).on('error', reject);
+      const totalBytes = Number.parseInt(response.headers['content-length'], 10) || 0;
+      let downloadedBytes = 0;
+      response.on('data', (chunk) => {
+        downloadedBytes += chunk.length;
+        printProgress(downloadedBytes, totalBytes);
       });
-
-      return; // Success
+      // Fails when the connection closes before the end of the response.
+      await pipeline(response, createWriteStream(destPath));
+      if (isTTY && !isMcpServer) process.stdout.write('\n');
+      return;
     } catch (error) {
       if (i === retries - 1) {
         throw error;
@@ -216,13 +217,18 @@ async function calculateFileSha256(filePath) {
   return hash.digest('hex');
 }
 
-async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
-  // The manifest ships through npm and independently binds the GitHub archive bytes to this package version.
+/** The manifest ships through npm and independently binds the GitHub archive bytes to this package version. */
+function readChecksumManifest(manifestPath) {
   if (!existsSync(manifestPath)) {
     throw new Error(`The Stacktape package is missing ${RELEASE_CHECKSUMS_FILE_NAME}, so nothing was installed.`);
   }
-  const checksums = parseChecksumManifest(readFileSync(manifestPath, 'utf8'));
-  const expected = checksums.get(fileName);
+  return parseChecksumManifest(readFileSync(manifestPath, 'utf8'));
+}
+
+class ChecksumMismatchError extends Error {}
+
+async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
+  const expected = readChecksumManifest(manifestPath).get(fileName);
   if (!expected) {
     throw new Error(`${RELEASE_CHECKSUMS_FILE_NAME} has no checksum for ${fileName}, so nothing was installed.`);
   }
@@ -230,7 +236,9 @@ async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
   const expectedBytes = Buffer.from(expected, 'hex');
   const actualBytes = Buffer.from(actual, 'hex');
   if (expectedBytes.length !== actualBytes.length || !timingSafeEqual(expectedBytes, actualBytes)) {
-    throw new Error(`${fileName} didn't match its checksum, so nothing was installed. Run the command again.`);
+    throw new ChecksumMismatchError(
+      `${fileName} didn't match its checksum, so nothing was installed. Run the command again.`
+    );
   }
 }
 
@@ -278,7 +286,7 @@ function setExecutablePermissions(binDir) {
 
 async function ensureBinary() {
   const platformKey = detectPlatform();
-  const archive = getArchive(platformKey);
+  const manifestPath = join(__dirname, '..', RELEASE_CHECKSUMS_FILE_NAME);
   const version = PACKAGE_VERSION;
 
   const binaryName = platform() === 'win32' ? 'stacktape.exe' : 'stacktape';
@@ -301,8 +309,8 @@ async function ensureBinary() {
 
   const lockDirPath = `${cacheDir}${INSTALL_LOCK_DIR_SUFFIX}`;
 
-  const isHelperLambdasCacheComplete = () => {
-    const helperLambdasDir = join(cacheDir, 'helper-lambdas');
+  const hasAllHelperLambdas = (directory) => {
+    const helperLambdasDir = join(directory, 'helper-lambdas');
     if (!existsSync(helperLambdasDir)) {
       return false;
     }
@@ -322,7 +330,7 @@ async function ensureBinary() {
       return false;
     }
 
-    if (!isHelperLambdasCacheComplete()) {
+    if (!hasAllHelperLambdas(cacheDir)) {
       return false;
     }
 
@@ -356,21 +364,24 @@ async function ensureBinary() {
     );
   };
 
+  const removeQuietly = (path) => {
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch {
+      // A file that is still in use stays. No later step uses it.
+    }
+  };
+
   const cleanupExtractedCache = () => {
     if (!existsSync(cacheDir)) {
       return;
     }
 
-    try {
-      const entries = readdirSync(cacheDir);
-      for (const entry of entries) {
-        if (preserveLauncherScript && entry === 'stacktape.js') {
-          continue;
-        }
-        rmSync(join(cacheDir, entry), { recursive: true, force: true });
+    for (const entry of readdirSync(cacheDir)) {
+      if (preserveLauncherScript && entry === 'stacktape.js') {
+        continue;
       }
-    } catch {
-      // Ignore cleanup errors and try reinstall anyway
+      removeQuietly(join(cacheDir, entry));
     }
   };
 
@@ -407,59 +418,53 @@ async function ensureBinary() {
     }
   };
 
-  const releaseInstallLock = () => {
-    try {
-      rmSync(lockDirPath, { recursive: true, force: true });
-    } catch {
-      // Ignore release lock errors
-    }
-  };
+  const releaseInstallLock = () => removeQuietly(lockDirPath);
 
-  /** Downloads and checks an archive, then unpacks it. A zstd archive that can't be unpacked is replaced by the other one. */
+  /** Downloads, checks and unpacks an archive in a new directory, and puts its files in place once it is complete. */
   const installArchive = async ({ fileName, extract }) => {
     const downloadUrl = `https://github.com/${GITHUB_REPO}/releases/download/${version}/${fileName}`;
-    const archivePath = join(cacheDir, `.download-${Date.now()}-${fileName}`);
-    const fallback = PLATFORM_MAP[platformKey];
+    const workDir = mkdtempSync(join(cacheDir, '.install-'));
+    const stagingDir = join(workDir, 'files');
+    const archivePath = join(workDir, fileName);
+    mkdirSync(stagingDir);
     try {
       info(`${colors.dim}Downloading from GitHub releases...${colors.reset}`);
       await downloadFile(downloadUrl, archivePath);
-      await verifyFileChecksum({
-        filePath: archivePath,
-        fileName,
-        manifestPath: join(__dirname, '..', RELEASE_CHECKSUMS_FILE_NAME)
-      });
+      await verifyFileChecksum({ filePath: archivePath, fileName, manifestPath });
 
       info(`${colors.dim}Extracting...${colors.reset}`);
-      try {
-        await extract(archivePath, cacheDir);
-        return;
-      } catch (error) {
-        if (fileName === fallback.fileName) throw error;
-        info(
-          `${colors.dim}Couldn't unpack ${fileName} (${error.message}). Trying ${fallback.fileName} instead.${colors.reset}`
-        );
+      await extract(archivePath, stagingDir);
+      if (!existsSync(join(stagingDir, binaryName)) || !hasAllHelperLambdas(stagingDir)) {
+        throw new Error('The archive was incomplete. Run the command again.');
       }
+      setExecutablePermissions(stagingDir);
+      for (const entry of readdirSync(stagingDir)) renameSync(join(stagingDir, entry), join(cacheDir, entry));
     } finally {
-      rmSync(archivePath, { force: true });
+      removeQuietly(workDir);
     }
-    await installArchive(fallback);
   };
 
   const installBinary = async () => {
     info(`${colors.dim}Installing Stacktape CLI ${version} for ${platformKey}...${colors.reset}`);
 
+    const checksums = readChecksumManifest(manifestPath);
     mkdirSync(cacheDir, { recursive: true });
 
-    await installArchive(archive);
-
-    setExecutablePermissions(cacheDir);
-
-    if (!existsSync(binaryPath)) {
-      throw new Error(`The archive was incomplete (${binaryPath} is missing). Run the command again.`);
-    }
-
-    if (!isHelperLambdasCacheComplete()) {
-      throw new Error('The archive was incomplete. Run the command again.');
+    const archive = getArchive(platformKey);
+    const fallback = PLATFORM_MAP[platformKey];
+    if (archive !== fallback && checksums.has(archive.fileName)) {
+      try {
+        await installArchive(archive);
+      } catch (error) {
+        if (error instanceof ChecksumMismatchError) throw error;
+        info(
+          `${colors.dim}Couldn't use ${archive.fileName} (${error.message}). Trying ${fallback.fileName} instead.${colors.reset}`
+        );
+        cleanupExtractedCache();
+        await installArchive(fallback);
+      }
+    } else {
+      await installArchive(fallback);
     }
 
     writeInstallMarker();
@@ -488,6 +493,7 @@ async function ensureBinary() {
       } catch (error) {
         lastError = error;
         cleanupExtractedCache();
+        if (error instanceof ChecksumMismatchError) break;
         if (attempt < 2) {
           info(`\n${colors.dim}Retrying install (${attempt + 1}/2)...${colors.reset}`);
         }

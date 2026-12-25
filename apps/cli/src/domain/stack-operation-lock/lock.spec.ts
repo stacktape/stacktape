@@ -4,6 +4,7 @@ import {
   STACK_LOCK_LEASE_MS,
   STACK_LOCK_RUNTIME_GUARD_MS,
   STACK_LOCK_RUNTIME_MAX_TENURE_MS,
+  STACK_LOCK_STALE_MS,
   STACK_LOCK_WAIT_POLL_MS,
   StackLockedError,
   StackLockLostError,
@@ -67,6 +68,56 @@ describe('stack operation lock', () => {
     await acquireStackLock(options(store, 'killed', () => 0));
     await acquireStackLock(options(store, 'next', () => STACK_LOCK_LEASE_MS + 1));
     expect(JSON.parse(current()!.body).invocationId).toBe('next');
+  });
+
+  test('confirms again only when the last renewal is long ago', async () => {
+    const { store, current } = memoryStore();
+    let nowMs = 0;
+    const lock = await acquireStackLock(options(store, 'a', () => nowMs));
+    const taken = current()!.etag;
+    nowMs = STACK_LOCK_STALE_MS;
+    await lock.confirmIfStale();
+    expect(current()!.etag).toBe(taken);
+    nowMs += 1;
+    await Promise.all([lock.confirmIfStale(), lock.confirmIfStale()]);
+    const renewed = current()!.etag;
+    // Requests that go out together share one renewal.
+    expect(renewed).toBe('etag-2');
+    nowMs += STACK_LOCK_LEASE_MS + 1;
+    await acquireStackLock(options(store, 'b', () => nowMs));
+    await expect(lock.confirmIfStale()).rejects.toBeInstanceOf(StackLockLostError);
+    // Also once the takeover is known and no time has passed since.
+    await expect(lock.confirmIfStale()).rejects.toBeInstanceOf(StackLockLostError);
+  });
+
+  test('stops when one confirmation took too long to prove that the lock is still its own', async () => {
+    const { store } = memoryStore();
+    let nowMs = 0;
+    let slowWrites = 0;
+    const slowStore: StackLockStore = {
+      ...store,
+      replace: async (body, etag) => {
+        slowWrites += 1;
+        nowMs += STACK_LOCK_STALE_MS + 1;
+        return store.replace(body, etag);
+      }
+    };
+    const lock = await acquireStackLock(options(slowStore, 'a', () => nowMs));
+    nowMs = STACK_LOCK_STALE_MS + 1;
+    await expect(lock.confirmIfStale()).rejects.toBeInstanceOf(StackLockLostError);
+    expect(slowWrites).toBe(1);
+    expect(lock.isHeld()).toBe(false);
+  });
+
+  test('confirms again after the clock was set back', async () => {
+    const { store, current } = memoryStore();
+    let nowMs = 0;
+    const lock = await acquireStackLock(options(store, 'a', () => nowMs));
+    nowMs += STACK_LOCK_LEASE_MS + 1;
+    await acquireStackLock(options(store, 'b', () => nowMs));
+    nowMs = -15_000;
+    await expect(lock.confirmIfStale()).rejects.toBeInstanceOf(StackLockLostError);
+    expect(JSON.parse(current()!.body).invocationId).toBe('b');
   });
 
   test('names the stopped operation it took over from', async () => {
@@ -290,7 +341,7 @@ describe('stack operation lock', () => {
 });
 
 describe('waiting for the stack lock', () => {
-  test('takes the lock as soon as the operation holding it releases it, and says it waited', async () => {
+  test('takes the lock as soon as the operation holding it releases it', async () => {
     const { store } = memoryStore();
     let time = 0;
     const running = await acquireStackLock(options(store, 'running', () => time));
@@ -306,10 +357,9 @@ describe('waiting for the stack lock', () => {
         if (sleeps.length === 2) await running.release();
       }
     });
-    expect(taken.waited).toBe(true);
+    expect(taken.isHeld()).toBe(true);
     expect(waits).toEqual(['running', 'running']);
     expect(sleeps).toEqual([STACK_LOCK_WAIT_POLL_MS, STACK_LOCK_WAIT_POLL_MS]);
-    expect(taken.lock.previousReleaseAtMs).toBe(2 * STACK_LOCK_WAIT_POLL_MS);
   });
 
   test('takes over a killed operation once its lease ends, without waiting longer than needed', async () => {
@@ -327,7 +377,7 @@ describe('waiting for the stack lock', () => {
       }
     });
     expect(sleeps).toEqual([1200]);
-    expect(taken.lock.tookOverFrom?.invocationId).toBe('killed');
+    expect(taken.tookOverFrom?.invocationId).toBe('killed');
     expect(JSON.parse(current()!.body)).toMatchObject({ invocationId: 'next', startedAtMs: STACK_LOCK_LEASE_MS });
   });
 
@@ -339,8 +389,7 @@ describe('waiting for the stack lock', () => {
         throw new Error('should not wait');
       }
     });
-    expect(taken.waited).toBe(false);
-    expect(taken.lock.previousReleaseAtMs).toBeUndefined();
+    expect(taken.isHeld()).toBe(true);
     const failure = new Error('Access Denied');
     await expect(
       waitForStackLock({

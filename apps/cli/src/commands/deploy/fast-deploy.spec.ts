@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import type { RollingUpdateFinish } from 'src/aws/ecs';
 import { type Activity, createDetachedActivity } from '@application-services/operation-manager/progress';
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import type { FastDeployPlan } from './fast-deploy';
 
 const hints: string[] = [];
@@ -32,7 +33,8 @@ mock.module('../_utils/fn-deployment', () => ({
   getLambdaFunctionHotswapInformation: ({ lambdaProps }: { lambdaProps: { name: string } }) =>
     hotswapInformation(lambdaProps),
   getSharedLayerHotswapInformation: () => [],
-  findLambdaOutsideFastPathUsingLayers: () => undefined,
+  findLambdaOutsideFastPathUsingLayers: ({ layerNumbers }: { layerNumbers: number[] }) =>
+    layerNumbers.includes(2) ? 'edge' : undefined,
   resolveSharedLayerVersions: async (layers: { layerNumber: number }[]) => {
     steps.push({ step: `layers:${layers.map(({ layerNumber }) => layerNumber).join(',')}` });
     if (failLayerPublication) throw new Error('the layer object is gone');
@@ -64,8 +66,9 @@ mock.module('../_utils/fn-deployment', () => ({
 }));
 let performFastDeploy: typeof import('./fast-deploy').performFastDeploy;
 let planFastDeploy: typeof import('./fast-deploy').planFastDeploy;
+let changesCodeOnlyCloudFormationDeploys: typeof import('./fast-deploy').changesCodeOnlyCloudFormationDeploys;
 beforeAll(async () => {
-  ({ performFastDeploy, planFastDeploy } = await import('./fast-deploy'));
+  ({ performFastDeploy, planFastDeploy, changesCodeOnlyCloudFormationDeploys } = await import('./fast-deploy'));
 });
 
 const lambda = (name: string, changedLayerNumbers: number[] = [], layerNumbers = changedLayerNumbers) =>
@@ -378,5 +381,25 @@ describe('planning a fast deployment of a durable workflow', () => {
     expect(await plan([{ name: 'flow', durable: true }])).toEqual({ reason: 'flow has no alias yet' });
     // A plain function behind an alias may shift traffic gradually or keep provisioned capacity: CloudFormation handles it.
     expect(await plan([{ name: 'api', aliasName: 'stp-live' }])).toEqual({ reason: 'api is invoked through an alias' });
+  });
+});
+
+describe('code that only CloudFormation deploys, for a diff to ask it about', () => {
+  const config = {
+    allContainerWorkloads: [
+      { ...webService('api'), deployment: { strategy: 'AllAtOnce' as const } },
+      webService('admin')
+    ],
+    allLambdasEligibleForHotswap: [],
+    allLambdasToUpload: []
+  };
+  test.each<[string, string, boolean]>([
+    ['a blue/green service', cfLogicalNames.ecsTaskDefinition('api'), true],
+    ['the native dependency layer', cfLogicalNames.sharedChunkLayer(0), true],
+    ['a shared layer of a function outside the fast path', cfLogicalNames.sharedChunkLayer(2), true],
+    ['another shared layer', cfLogicalNames.sharedChunkLayer(1), false],
+    ['a service that updates in place', cfLogicalNames.ecsTaskDefinition('admin'), false]
+  ])('%s', (_, changed, expected) => {
+    expect(changesCodeOnlyCloudFormationDeploys({ config, changedLogicalNames: [changed] })).toBe(expected);
   });
 });

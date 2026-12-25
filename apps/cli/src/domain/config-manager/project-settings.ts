@@ -269,8 +269,17 @@ const PLAIN_SETTINGS_CALL = new RegExp(
   String.raw`^export default defineConfig\(\s*\{((?:${PLAIN_SETTING}\s*,)*(?:${PLAIN_SETTING})?)\s*\}\s*,\s*\([^()\r\n]*\)\s*=>\s*\(?\{\r?$`,
   'm'
 );
-/** The function's closing brace on its own line, then the end of the call and of the file. */
-const PLAIN_SETTINGS_CALL_END = /\n([ \t]*)\}\)?\s*\);?\s*$/;
+/** The function's closing brace, then the end of the call and of the file. */
+const PLAIN_SETTINGS_CALL_END = /\}\s*\)?\s*\);?\s*$/;
+
+/**
+ * The code without its strings, line comments and simple template literals, or undefined when it has anything else that
+ * could hide a brace: a block comment, a regular expression, an escape or a nested template literal.
+ */
+const withoutPlainText = (code: string) => {
+  const rest = code.replace(/'[^'\\\r\n]*'|"[^"\\\r\n]*"|`(?:[^`\\$]|\$\{[\w.]+\})*`|\/\/.*/g, '');
+  return /['"`/\\]/.test(rest) ? undefined : rest;
+};
 
 /**
  * The settings of a config in the form `init` and the docs write, or undefined for any other. Loading the TypeScript
@@ -280,11 +289,21 @@ export const readPlainSettings = (source: string): ProjectSettings | undefined =
   const call = PLAIN_SETTINGS_CALL.exec(source);
   const end = PLAIN_SETTINGS_CALL_END.exec(source);
   if (!call || !end) return undefined;
-  // One closing brace at that indentation: with another, the function ends earlier and a third argument follows.
-  const functionBody = source.slice(call.index + call[0].length);
-  if (functionBody.match(new RegExp(`^${end[1]}\\}`, 'gm'))?.length !== 1) return undefined;
-  // The import and this call only, and no other default export: a comment or a second call needs the parser.
-  if (source.split('defineConfig').length > 3) return undefined;
+  // The call must be code. Inside a comment or a template literal, what comes before it does not end on its own.
+  const before = withoutPlainText(source.slice(0, call.index));
+  const functionBody = withoutPlainText(source.slice(call.index + call[0].length, end.index));
+  if (before === undefined || functionBody === undefined) return undefined;
+  // The last brace must close the function. If an earlier one does, a third argument follows.
+  let depth = 1;
+  for (const [brace] of functionBody.matchAll(/[{}]/g)) {
+    depth += brace === '{' ? 1 : -1;
+    if (depth === 0) return undefined;
+  }
+  if (depth !== 1) return undefined;
+  // The import and this call only, and no other default export. An import with `as` can rename the function, also with a
+  // quoted name or a comment in between, so any `as` before the call goes to the parser.
+  if (/\bas\b/.test(source.slice(0, call.index))) return undefined;
+  if (/defineConfig/.test(before.replace(/^import\s*\{[^}]*\}/gm, '') + functionBody)) return undefined;
   if (source.match(/\bexport\s+default\b|\bas\s+default\b|\bmodule\.exports\b/g)?.length !== 1) return undefined;
   const settings: Partial<Record<ProjectSettingName, string>> = {};
   for (const name of SETTING_NAMES) {

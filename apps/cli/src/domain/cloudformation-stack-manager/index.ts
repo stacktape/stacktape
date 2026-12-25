@@ -21,7 +21,6 @@ import type {
 } from '@aws-sdk/client-cloudformation';
 import type { MonitoredStackEvent } from 'src/aws/cloudformation-stacks';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
-import type { Tag } from '@aws-sdk/client-ecs';
 import { operationProgress, operationSession, selectStackProgress } from '@application-services/operation-manager';
 import { maskChangeSetSecrets } from './mask-change-set-secrets';
 import { applicationManager } from '@application-services/application-manager';
@@ -70,7 +69,7 @@ import type { PendingDelete } from './background-delete';
 import { planBackgroundDeleteChecks } from './background-delete';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
-import { ExpectedError } from '@utils/errors';
+import { CliError, ExpectedError } from '@utils/errors';
 import { requireAwsField } from 'src/aws/response';
 import { recordFailedStackResources } from '@utils/telemetry-context';
 import { getAwsSynchronizedTime, startAwsClockSync } from '@utils/time';
@@ -205,6 +204,12 @@ const formatResourceList = (resources: string[], maxItems: number) => {
   const overflow = resources.length - visible.length;
   return `${visible.join(', ')}${overflow > 0 ? ` +${overflow}` : ''}`;
 };
+
+/** Whether two reads show the same stack with no operation between them. */
+const isSameStackState = (before: StackDetails, now: StackDetails | null) =>
+  before.StackId === now?.StackId &&
+  before.StackStatus === now?.StackStatus &&
+  before.LastUpdatedTime?.getTime() === now?.LastUpdatedTime?.getTime();
 
 type DeleteStackOptions = {
   beforeDelete?: () => Promise<unknown>;
@@ -397,6 +402,8 @@ class StackManager {
    * them, but they are no longer the stack's resources.
    */
   #resourcesRemovedByUpdate: Set<string> | undefined;
+  /** The stack a delete was requested for, while it is the loaded one. */
+  #deleteRequestedFor: StackDetails | undefined;
   #nextVersionAfterRefetch: string | null = null;
 
   /** The activity of the stack operation being monitored, for output that belongs to it, such as release commands. */
@@ -413,6 +420,7 @@ class StackManager {
     commandModifiesStack,
     commandRequiresDeployedStack,
     parent,
+    loadsResourceDetails = true,
     whileLoadingResourceDetails,
     takeStackLock
   }: {
@@ -421,6 +429,8 @@ class StackManager {
     commandRequiresDeployedStack: boolean;
     /** The activity this one belongs to, such as loading the stack's metadata. */
     parent?: Activity;
+    /** False for a command that needs only the names of the resources, not their function tags or ECS services. */
+    loadsResourceDetails?: boolean;
     /**
      * Work that needs the stack's details and resource list but not the resources' details, such as function tags.
      * It runs while those load.
@@ -428,12 +438,9 @@ class StackManager {
     whileLoadingResourceDetails?: () => Promise<unknown>;
     /**
      * Takes the stack's lock once the stack exists and CloudFormation is done with it, before anything else about it is
-     * read. Says whether another operation may have changed the stack since it was read, and lets go of the lock when
-     * the stack turns out to be going away.
+     * read. `abandon` lets go of the lock when the stack turns out to be going away.
      */
-    takeStackLock?: (
-      onWaiting: (message: string) => void
-    ) => Promise<{ stackMayHaveChanged: boolean; abandon: () => void } | undefined>;
+    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => void }>;
   }) => {
     await operationProgress.run(
       { kind: 'FETCH_STACK_DATA', title: 'Fetching stack data', ...(parent && { instance: 'Stack data' }) },
@@ -443,6 +450,7 @@ class StackManager {
           stackName,
           commandModifiesStack,
           commandRequiresDeployedStack,
+          loadsResourceDetails,
           whileLoadingResourceDetails,
           takeStackLock
         }),
@@ -455,6 +463,7 @@ class StackManager {
     stackName,
     commandModifiesStack,
     commandRequiresDeployedStack,
+    loadsResourceDetails,
     whileLoadingResourceDetails,
     takeStackLock
   }: {
@@ -462,10 +471,9 @@ class StackManager {
     stackName: string;
     commandModifiesStack: boolean;
     commandRequiresDeployedStack: boolean;
+    loadsResourceDetails: boolean;
     whileLoadingResourceDetails?: () => Promise<unknown>;
-    takeStackLock?: (
-      onWaiting: (message: string) => void
-    ) => Promise<{ stackMayHaveChanged: boolean; abandon: () => void } | undefined>;
+    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => void }>;
   }) => {
     this.#stackName = stackName;
     this.#stackMutationTarget = undefined;
@@ -475,15 +483,10 @@ class StackManager {
     this.#nextVersionAfterRefetch = null;
     this.#resourcesRemovedByUpdate = undefined;
 
-    // The resources are listed together with the details. A stack that first had to finish another operation is
-    // listed again once it has.
-    const [fetchedDetails, listedResources] = await Promise.allSettled([
-      awsSdkManager.cloudFormation.getDetails(stackName),
-      awsSdkManager.cloudFormation.getResources(stackName)
-    ]);
-    if (fetchedDetails.status === 'rejected') {
-      throw fetchedDetails.reason;
-    }
+    const list = async () => {
+      const [listed] = await Promise.allSettled([awsSdkManager.cloudFormation.getResources(stackName)]);
+      return listed;
+    };
     const waitUntilReady = (details: StackDetails | null) =>
       this.waitForStackToBeReadyForOperation({
         stackDetails: details,
@@ -491,27 +494,41 @@ class StackManager {
         commandRequiresDeployedStack,
         activity
       });
-    let { stackDetails } = await waitUntilReady(fetchedDetails.value);
-    const lock = stackDetails
-      ? await takeStackLock?.((description) => activity.update({ title: description }))
-      : undefined;
-    if (lock?.stackMayHaveChanged) {
+    // A command without the lock lists the resources together with the details.
+    let listing = takeStackLock ? undefined : list();
+    const fetchedDetails = await awsSdkManager.cloudFormation.getDetails(stackName);
+    let { stackDetails } = await waitUntilReady(fetchedDetails);
+    if (stackDetails !== fetchedDetails) listing = undefined;
+    if (stackDetails && takeStackLock) {
+      // Another operation can change, delete or replace the stack until this command has the lock. The list that loads
+      // meanwhile holds only when the stack is the same before it and under the lock.
+      listing = list();
+      const lock = await takeStackLock((description) => activity.update({ title: description }));
       const current = await awsSdkManager.cloudFormation.getDetails(stackName);
-      // A delete that held the lock leaves a stack that is going away. The command then works as on a new stack, which
-      // takes the lock again when it needs it.
-      if (!current || current.StackStatus?.startsWith('DELETE_')) lock.abandon();
-      ({ stackDetails } = current ? await waitUntilReady(current) : { stackDetails: current });
+      if (isSameStackState(stackDetails, current)) {
+        stackDetails = current;
+      } else {
+        // A delete that held the lock leaves a stack that is going away. The command then works as on a new stack, which
+        // takes the lock again when it needs it.
+        if (!current || current.StackStatus?.startsWith('DELETE_')) lock.abandon();
+        ({ stackDetails } = current ? await waitUntilReady(current) : { stackDetails: current });
+        listing = undefined;
+      }
     }
-    this.stackDeletedWhileWaiting = Boolean(fetchedDetails.value) && !stackDetails;
+    this.stackDeletedWhileWaiting = Boolean(fetchedDetails) && !stackDetails;
+    if (globalStateManager.command === 'delete' && stackDetails && stackDetails.StackId !== fetchedDetails?.StackId) {
+      throw this.#stackReplacedError();
+    }
+    const listed = await listing;
     const stackResources =
-      stackDetails === fetchedDetails.value && listedResources.status === 'fulfilled'
-        ? listedResources.value
-        : await awsSdkManager.cloudFormation.getResources(stackName);
+      listed?.status === 'fulfilled' ? listed.value : await awsSdkManager.cloudFormation.getResources(stackName);
 
     this.existingStackDetails = stackDetails ?? undefined;
     this.existingStackResources = this.#filterNonExistentResources(stackResources);
     const [detailedResources, , failedCleanupDeletions] = await Promise.all([
-      this.#getDetailOfSelectedResources(this.existingStackResources),
+      loadsResourceDetails
+        ? this.#getDetailOfSelectedResources(this.existingStackResources)
+        : this.existingStackResources,
       whileLoadingResourceDetails?.(),
       commandModifiesStack && globalStateManager.command !== 'dev'
         ? this.#getUnreportedFailedCleanupDeletionsOfLastUpdate(this.existingStackDetails)
@@ -533,6 +550,20 @@ class StackManager {
         `The last update of this stack could not delete ${plural ? `${failedCleanupDeletions.length} old resources` : 'an old resource'}. ${plural ? 'They are' : 'It is'} no longer part of the stack and ${plural ? 'stay' : 'stays'} in your AWS account until deleted manually:\n${tuiManager.formatComplexStackErrors(failures, 2)}`
       );
     }
+  };
+
+  /** For a delete whose stack another operation deleted, and maybe created again, since this command read it. */
+  #stackReplacedError = () =>
+    new ExpectedError(
+      'STACK',
+      `Another operation deleted stack ${this.#stackName} while this delete was running. This delete stopped here.`,
+      'If the stack exists again, another operation created it since. Run the delete again to delete that one.'
+    );
+
+  /** Stops a delete unless the stack under the name is still the one it read and the user confirmed. */
+  ensureStackNotReplaced = async () => {
+    const current = await awsSdkManager.cloudFormation.getDetails(this.#stackName);
+    if (current?.StackId !== this.deployedStackDetails.StackId) throw this.#stackReplacedError();
   };
 
   bindExistingStackMutationsToId = (stackId: string): void => {
@@ -951,6 +982,7 @@ class StackManager {
     // therefore this policy is not valid during stack creation.
     // eslint-disable-next-line no-unused-vars -- the stack policy is set after the stack is created.
     const { StackPolicyBody, ...onCreateParams } = stackParams;
+    await this.#stopIfInterrupted();
     const { StackId, OperationId } = await awsSdkManager.cloudFormation.create(template, {
       ...onCreateParams,
       ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
@@ -1121,6 +1153,17 @@ class StackManager {
   /** The stack this command created with `createStack`, so a failed first deploy only ever ends its own creation. */
   createdStackId: string | undefined;
 
+  /** `createStack` sent its request, also when the answer has not come yet. */
+  stackCreationRequested = false;
+
+  /**
+   * Call it right before a request that creates or updates the stack. After Ctrl+C, the cleanup decides from what was
+   * submitted until then, so the command's own steps end here: this never returns, and the exit ends the process.
+   */
+  #stopIfInterrupted = async () => {
+    if (applicationManager.isInterrupted) await new Promise<never>(() => {});
+  };
+
   /**
    * Creates a new stack with its whole template in one operation. Its deployment bucket and image repository exist
    * before it (see `deploymentArtifactManager.createArtifactStore`). With automatic rollback, a failed creation deletes
@@ -1131,6 +1174,8 @@ class StackManager {
     return operationProgress.run(
       { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
       async (updateStackActivity) => {
+        await this.#stopIfInterrupted();
+        this.stackCreationRequested = true;
         const { StackId, OperationId } = await awsSdkManager.cloudFormation.createFromUrl(templateUrl, {
           ...stackParams,
           ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
@@ -1175,6 +1220,7 @@ class StackManager {
     return operationProgress.run(
       { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
       async (updateStackActivity) => {
+        await this.#stopIfInterrupted();
         const updateResult = await awsSdkManager.cloudFormation.update(templateUrl, {
           ...stackParams,
           // Express mode disables rollback unless told otherwise; it must agree with the stack's usual setting.
@@ -1230,6 +1276,7 @@ class StackManager {
     return operationProgress.run(
       { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
       async (updateStackActivity) => {
+        await this.#stopIfInterrupted();
         const updateResult = await awsSdkManager.cloudFormation.update(templateUrl, stackParams);
         const { skipped } = updateResult;
         if (!skipped) {
@@ -1254,10 +1301,74 @@ class StackManager {
    * With `finishInBackground`, it returns once only resources that cost nothing remain (see `background-delete.ts`);
    * the result then lists them in `deletionContinuesInBackground`.
    */
-  deleteStack = async (options: DeleteStackOptions = {}) =>
-    operationProgress.run({ kind: 'DELETE_STACK', title: 'Deleting infrastructure resources' }, (activity) =>
-      this.#deleteStack(activity, options)
-    );
+  deleteStack = async (options: DeleteStackOptions = {}) => {
+    const run = (runOptions: DeleteStackOptions) =>
+      operationProgress.run({ kind: 'DELETE_STACK', title: 'Deleting infrastructure resources' }, (activity) =>
+        this.#deleteStack(activity, runOptions)
+      );
+    let requested = false;
+    try {
+      return await run({
+        ...options,
+        onDeleteRequested: async () => {
+          requested = true;
+          await options.onDeleteRequested?.();
+        }
+      });
+    } catch (error) {
+      // Before this run's own request, the failures on AWS are those of an earlier delete, and the work around the
+      // request may not be done.
+      if (!requested || !(await this.#deleteFailedOnlyOnLockedFunctions())) throw error;
+      tuiManager.info('AWS had locked a Lambda function for a few minutes. Deleting the remaining resources again.');
+      // The work around the request is done: the buckets are empty, and the stack's lock and records are gone.
+      return run({ finishInBackground: options.finishInBackground });
+    }
+  };
+
+  /**
+   * Whether every resource that could not be deleted belongs to a function Lambda refused to change. Lambda can keep a
+   * function locked although nothing else changes it: in one delete it refused both permissions of a function for 145
+   * seconds, longer than CloudFormation retries. The same delete worked half a minute later.
+   */
+  #deleteFailedOnlyOnLockedFunctions = async (): Promise<boolean> => {
+    const stackId = this.existingStackDetails?.StackId;
+    if (!stackId) return false;
+    try {
+      const details = await awsSdkManager.cloudFormation.getDetails(stackId);
+      if (details?.StackStatus !== StackStatus.DELETE_FAILED) return false;
+      const failed = (await awsSdkManager.cloudFormation.getResources(stackId)).filter(
+        ({ ResourceStatus: status }) => status === ResourceStatus.DELETE_FAILED
+      );
+      return (
+        failed.length > 0 &&
+        failed.every(({ ResourceStatusReason: reason }) =>
+          reason?.includes('The function could not be updated due to a concurrent update operation')
+        )
+      );
+    } catch (err) {
+      tuiManager.debug(`Could not check why the delete failed: ${err}`);
+      return false;
+    }
+  };
+
+  /**
+   * The resources of the stack to delete, or `undefined` when they cannot be read. Stops the delete when the stack is
+   * already gone.
+   */
+  #readResourcesBeforeDelete = async (stackId: string) => {
+    const unreadable = (err: unknown) => {
+      tuiManager.debug(`Could not read the stack before deleting it: ${err}`);
+      return undefined;
+    };
+    const [details, resources] = await Promise.all([
+      awsSdkManager.cloudFormation.getDetails(stackId).catch(unreadable),
+      awsSdkManager.cloudFormation.getResources(stackId).catch(unreadable)
+    ]);
+    if (details === null || details?.StackStatus === StackStatus.DELETE_COMPLETE) {
+      throw this.#stackReplacedError();
+    }
+    return resources;
+  };
 
   #deleteStack = async (
     deleteStackActivity: Activity,
@@ -1304,10 +1415,13 @@ class StackManager {
         );
       }
     });
-    disabling = this.#disableDistributionsBeforeDelete(disabledDistributionIds, deleteStackActivity);
+    // An earlier request of this command did this already. By now the services' names can belong to a stack that was
+    // created again under the same name.
+    const isRepeated = this.#deleteRequestedFor === this.deployedStackDetails;
+    if (!isRepeated) disabling = this.#disableDistributionsBeforeDelete(disabledDistributionIds, deleteStackActivity);
     const [beforeDeleteResult] = await Promise.allSettled([
       beforeDelete?.(),
-      this.#scaleDownEcsServicesBeforeDelete(scaledDownServiceArns, deleteStackActivity),
+      isRepeated ? undefined : this.#scaleDownEcsServicesBeforeDelete(scaledDownServiceArns, deleteStackActivity),
       disabling
     ]);
     if (beforeDeleteResult.status === 'rejected') {
@@ -1322,10 +1436,7 @@ class StackManager {
     deleteRequested = true;
     // From the resources the stack has now: a deploy since loading the stack may have added a type that needs the
     // standard mode. When they cannot be read, the standard mode is the safe choice.
-    const currentResources = await awsSdkManager.cloudFormation.getResources(stackId).catch((err) => {
-      tuiManager.debug(`Could not read the stack's resources before deleting it: ${err}`);
-      return undefined;
-    });
+    const currentResources = await this.#readResourcesBeforeDelete(stackId);
     const retainResources = defaultDomainResourcesToRetain({
       stackStatus: this.deployedStackDetails.StackStatus,
       resources: currentResources ?? []
@@ -1347,11 +1458,13 @@ class StackManager {
     }
     try {
       await beforeDeleteRequest?.();
-      await awsSdkManager.cloudFormation.delete(this.#stackName, {
+      // By ID: the name can belong to a stack that was created again since this one was read.
+      await awsSdkManager.cloudFormation.delete(stackId, {
         roleArn,
         express: deleteMode === 'EXPRESS',
         retainResources
       });
+      this.#deleteRequestedFor = this.deployedStackDetails;
     } catch (err) {
       deleteRequested = false;
       throw err;
@@ -1435,20 +1548,26 @@ class StackManager {
     // Both read once the delete has started, like the template: a deploy before the DeleteStack request may have replaced a
     // resource and kept the old one (UpdateReplacePolicy Retain) under the physical ID loaded before the prompt.
     let template: CloudFormationTemplate;
-    let resources: Awaited<ReturnType<typeof awsSdkManager.cloudFormation.getResources>>;
+    const list = async () => {
+      const readAtMs = Date.now();
+      return { resources: await awsSdkManager.cloudFormation.getResources(stackId), readAtMs };
+    };
+    let listing: Awaited<ReturnType<typeof list>>;
     try {
-      [template, resources] = await Promise.all([
-        getDeletedTemplate(),
-        awsSdkManager.cloudFormation.getResources(stackId)
-      ]);
+      [template, listing] = await Promise.all([getDeletedTemplate(), list()]);
     } catch (err) {
       tuiManager.debug(`Leaving all resources to CloudFormation: could not read the deployed stack: ${err}`);
       return;
     }
-    const items = planEarlyDeletes({ resources, template });
+    const items = planEarlyDeletes({ resources: listing.resources, template });
     // Ctrl+C while the delete was starting: the cleanup has already reported what was started.
     if (!items.length || applicationManager.isInterrupted) return;
-    const started = await startEarlyDeletes({ items, onDebug: (message) => tuiManager.debug(message) });
+    const started = await startEarlyDeletes({
+      items,
+      listing,
+      listAgain: list,
+      onDebug: (message) => tuiManager.debug(message)
+    });
     earlyDeleted.push(...started);
     if (started.length) {
       tuiManager.info(
@@ -1699,7 +1818,6 @@ class StackManager {
     const skippedResources = new Set<string>();
     let resourceDeletesStarted = false;
     let lastBackgroundFinishCheck = Number.NEGATIVE_INFINITY;
-    let pendingAtLastBackgroundFinishCheck: number | undefined;
     /**
      * The resources a delete still has to remove, when `canFinishDeleteInBackground` says the user need not wait for
      * them. Undefined otherwise.
@@ -1707,6 +1825,8 @@ class StackManager {
     const pendingDeletesLeftToBackground = async (): Promise<PendingDelete[] | undefined> => {
       if (cfStackAction !== 'delete' || !canFinishDeleteInBackground || !resourceDeletesStarted) return undefined;
       if (Object.keys(potentialErrorCausingEvents).length) return undefined;
+      if (performance.now() - lastBackgroundFinishCheck < BACKGROUND_DELETE_CHECK_INTERVAL_MS) return undefined;
+      lastBackgroundFinishCheck = performance.now();
       const pending = this.existingStackResources
         .filter(
           ({ LogicalResourceId }) =>
@@ -1716,15 +1836,6 @@ class StackManager {
         .map(toPendingDelete);
       // Nothing left: CloudFormation reports the end of the delete in a moment.
       if (!pending.length) return undefined;
-      // The resource that just went may be the last one to wait for, so that is checked at once. Otherwise the check
-      // waits for something else, such as tasks that are stopping, and runs every few seconds.
-      if (
-        pending.length === pendingAtLastBackgroundFinishCheck &&
-        performance.now() - lastBackgroundFinishCheck < BACKGROUND_DELETE_CHECK_INTERVAL_MS
-      ) {
-        return undefined;
-      }
-      pendingAtLastBackgroundFinishCheck = pending.length;
       try {
         const leftToBackground = await canFinishDeleteInBackground(pending);
         return leftToBackground?.length ? leftToBackground : undefined;
@@ -2672,9 +2783,7 @@ class StackManager {
             };
           }
           if (resource.ResourceType === 'AWS::Lambda::Function') {
-            const { tags } = await awsSdkManager.lambda.getFunctionWithTags({ lambdaResourceName: physicalId });
-            const resourceTags: Tag[] = Object.entries(tags).map(([key, value]) => ({ key, value }));
-            return { ...resource, tags: resourceTags };
+            return { ...resource, ...(await this.#getFunctionTags(physicalId)) };
           }
           if (resource.ResourceType === 'AWS::AutoScaling::AutoScalingGroup') {
             const asgDetail = await awsSdkManager.autoScaling.getGroup({
@@ -2703,6 +2812,36 @@ class StackManager {
         }
       })
     );
+  };
+
+  /**
+   * The tags say which code and layers a function runs. When they cannot be read, the function gets the tags of an
+   * interrupted update, so every reader treats its code and layers as unknown and deploys them again.
+   */
+  #getFunctionTags = async (functionName: string): Promise<Pick<EnrichedStackResourceInfo, 'tags' | 'tagsUnknown'>> => {
+    try {
+      const tags = await awsSdkManager.lambda.getFunctionTags({
+        lambdaResourceName: functionName,
+        lambdaArn: arns.lambdaFromFullName({
+          accountId: globalStateManager.targetAwsAccountId,
+          region: globalStateManager.region,
+          lambdaAwsName: functionName
+        })
+      });
+      return { tags: Object.entries(tags).map(([key, value]) => ({ key, value })) };
+    } catch (error) {
+      // Deleted outside CloudFormation: it runs no code.
+      const reason = error instanceof CliError ? error.cause : error;
+      if (reason instanceof Error && reason.name === 'ResourceNotFoundException') return {};
+      tuiManager.debug(`[STP_DEBUG] Unable to read the tags of function ${functionName}: ${error}`);
+      return {
+        tags: [tagNames.codeDigest(), tagNames.artifactDigest(), tagNames.sharedLayers()].map((key) => ({
+          key,
+          value: 'updating'
+        })),
+        tagsUnknown: true
+      };
+    }
   };
 
   /**

@@ -1,7 +1,7 @@
 import { containerImageOutcome, packagingMessages } from '../runtime-contracts';
-import type { BuildDockerImage, PackagingActivity } from '../runtime-contracts';
+import type { BuildDockerImage, ImageCache, PackagingActivity } from '../runtime-contracts';
 import type { DockerBuildOutputArchitecture, PackagingOutput } from '../runtime-contracts';
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
@@ -13,6 +13,8 @@ import type {
 } from '@stacktape/config/deployment-artifacts';
 import { mergeHashes } from '../artifact/hashing';
 import { getDockerContextChecksum, getDockerIgnoreContents } from '../artifact/docker-context';
+
+const isSingleStage = (dockerfile: string) => dockerfile.match(/^\s*FROM\s/gim)?.length === 1;
 
 export const buildUsingDockerfile = async ({
   name,
@@ -26,6 +28,7 @@ export const buildUsingDockerfile = async ({
   dockerBuildOutputArchitecture,
   cacheFromRef,
   cacheToRef,
+  imageCache,
   buildDockerImage,
   reportSourceFiles
 }: {
@@ -40,6 +43,7 @@ export const buildUsingDockerfile = async ({
   dockerBuildOutputArchitecture?: DockerBuildOutputArchitecture | undefined;
   cacheFromRef?: string | undefined;
   cacheToRef?: string | undefined;
+  imageCache?: ImageCache | undefined;
   buildDockerImage: BuildDockerImage;
 } & DockerfileCwImagePackagingProps &
   DockerfileBjImagePackagingProps): Promise<PackagingOutput> => {
@@ -104,6 +108,8 @@ export const buildUsingDockerfile = async ({
       dockerfilePath: buildFilePath,
       buildArgs: buildArgsObject,
       dockerBuildOutputArchitecture,
+      // Every step of a single stage is a layer of the image. The steps of an earlier stage are in no image.
+      ...(imageCache && isSingleStage(await readFile(buildFilePath, 'utf8')) && { imageCache }),
       cacheFromRef,
       cacheToRef
     });

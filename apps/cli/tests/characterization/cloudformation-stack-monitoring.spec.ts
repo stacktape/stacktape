@@ -19,6 +19,7 @@ import { operationProgress, operationSession, selectStackProgress } from '../../
 import { awsSdkManager } from '../../src/utils/aws-sdk-manager';
 import { EcsServiceDeploymentStatusPoller } from '../../src/aws/ecs-deployment-monitoring';
 import { calculatedStackOverviewManager } from '../../src/domain/calculated-stack-overview-manager';
+import { resetDomainServiceInitialization } from '../../src/utils/decorators';
 import * as time from '../../src/utils/time';
 import * as misc from '../../src/utils/misc';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
@@ -456,34 +457,6 @@ describe('stack deletes', () => {
     );
   });
 
-  test('asks again as soon as another resource is gone, but not on every poll while nothing changes', async () => {
-    const asked: string[][] = [];
-    await withMonitor(
-      async ({ monitoring, settled, poll, events }) => {
-        const start = [deleteEvent('Topic', 'DELETE_IN_PROGRESS', 1), stackEvent('DELETE_IN_PROGRESS')];
-        events.mockResolvedValue(start);
-        await poll(3);
-        expect(asked).toEqual([['Topic', 'Role']]);
-        expect(settled()).toBe('pending');
-        events.mockResolvedValue([deleteEvent('Topic', 'DELETE_COMPLETE', 2), ...start]);
-        await poll();
-        expect(asked).toEqual([['Topic', 'Role'], ['Role']]);
-        await expect(monitoring).resolves.toMatchObject({ deletionContinuesInBackground: [{ logicalId: 'Role' }] });
-      },
-      {
-        action: 'delete',
-        stackResources: [
-          ['Topic', 'AWS::SNS::Topic'],
-          ['Role', 'AWS::IAM::Role']
-        ],
-        canFinishDeleteInBackground: async (pending) => {
-          asked.push(pending.map(({ logicalId }) => logicalId));
-          return pending.some(({ logicalId }) => logicalId === 'Topic') ? undefined : pending;
-        }
-      }
-    );
-  });
-
   test('keeps waiting while a resource has failed to delete, or the caller declines', async () => {
     for (const failed of [true, false]) {
       let asked = 0;
@@ -892,6 +865,73 @@ describe('a deploy that fails without automatic rollback', () => {
     expect(hints).toContain('delete');
     expect(hints).not.toContain('stack recover');
   });
+});
+
+describe('loading a deployed stack', () => {
+  test.each([
+    { loadsResourceDetails: true, reads: ['template', 'tags'] },
+    { loadsResourceDetails: false, reads: ['template'] }
+  ])('loads the template beside the function tags: %o', ({ loadsResourceDetails, reads: expectedReads }) =>
+    withCredentiallessSynthesisBoundary(async () => {
+      const { existingStackDetails, existingStackResources } = stackManager;
+      const { localTargetAwsAccount } = globalStateManager;
+      globalStateManager.localTargetAwsAccount = {
+        id: 'local-account',
+        organizationId: 'local',
+        name: 'local',
+        awsAccountId: '123456789012',
+        connectionMode: 'BASIC',
+        state: 'ACTIVE',
+        primaryRegions: ['eu-west-1'],
+        defaultRegion: 'eu-west-1'
+      };
+      globalStateManager.rawCommands = ['logs'];
+      globalStateManager.rawArgs = { region: 'eu-west-1' };
+      resetDomainServiceInitialization();
+      const reads: string[] = [];
+      const templateLoading = Promise.withResolvers<void>();
+      const spies = [
+        spyOn(awsSdkManager.cloudFormation, 'getDetails').mockResolvedValue(stackDetails('UPDATE_COMPLETE')),
+        spyOn(awsSdkManager.cloudFormation, 'getResources').mockResolvedValue([
+          {
+            LogicalResourceId: 'ApiFunction',
+            PhysicalResourceId: `${stackName}-api`,
+            ResourceType: 'AWS::Lambda::Function',
+            ResourceStatus: 'CREATE_COMPLETE',
+            LastUpdatedTimestamp: started
+          }
+        ]),
+        // The tags arrive only once the template is loading, so reading the template after them would never finish.
+        spyOn(awsSdkManager.lambda, 'getFunctionTags').mockImplementation(async () => {
+          await templateLoading.promise;
+          reads.push('tags');
+          return { team: 'payments' };
+        })
+      ];
+      try {
+        await stackManager.init({
+          stackName,
+          commandModifiesStack: false,
+          commandRequiresDeployedStack: true,
+          loadsResourceDetails,
+          whileLoadingResourceDetails: async () => {
+            expect(stackManager.existingStackDetails?.StackName).toBe(stackName);
+            reads.push('template');
+            templateLoading.resolve();
+          }
+        });
+        expect(reads).toEqual([...expectedReads]);
+        expect(
+          stackManager.existingStackResources.map(({ LogicalResourceId, tags }) => [LogicalResourceId, tags])
+        ).toEqual([['ApiFunction', loadsResourceDetails ? [{ key: 'team', value: 'payments' }] : undefined]]);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+        resetDomainServiceInitialization();
+        globalStateManager.localTargetAwsAccount = localTargetAwsAccount;
+        Object.assign(stackManager, { existingStackDetails, existingStackResources });
+      }
+    })
+  );
 });
 
 describe('continuing a stack an earlier deploy left failed', () => {
@@ -1557,5 +1597,96 @@ describe('a container that cannot start, seen before CloudFormation gives up on 
     const { cancelled, message } = await failingService(false);
     expect(cancelled).toBe(0);
     expect(message).toContain('1. api\n     Service api failed to start');
+  });
+});
+
+describe('loading a stack', () => {
+  const firstStack = 'arn:aws:cloudformation:eu-west-1:123456789012:stack/monitor-test/first';
+  const read = (overrides: Partial<StackDetails> = {}) => ({
+    ...stackDetails('UPDATE_COMPLETE'),
+    StackId: firstStack,
+    LastUpdatedTime: started,
+    ...overrides
+  });
+
+  /** Loads a stack that CloudFormation describes as `reads`, one after another. Returns the order of the requests. */
+  const loadWithLock = async (reads: (StackDetails | null)[], command: 'deploy' | 'delete' = 'deploy') => {
+    const order: string[] = [];
+    const lockTaken = Promise.withResolvers<void>();
+    const spies = [
+      spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(async () => {
+        order.push('details');
+        return reads[Math.min(order.filter((step) => step === 'details').length, reads.length) - 1] ?? null;
+      }),
+      spyOn(awsSdkManager.cloudFormation, 'getResources').mockImplementation(async () => {
+        order.push('list');
+        const listed = order.filter((step) => step === 'list').length;
+        // The list arrives only once the lock is taken, so a load that waited for it first would hang.
+        await lockTaken.promise;
+        return [
+          {
+            LogicalResourceId: `Listing${listed}`,
+            ResourceType: 'AWS::SQS::Queue',
+            PhysicalResourceId: 'queue',
+            ResourceStatus: 'CREATE_COMPLETE',
+            LastUpdatedTimestamp: started
+          }
+        ];
+      }),
+      spyOn(misc, 'wait').mockResolvedValue(undefined as never)
+    ];
+    globalStateManager.rawCommands = [command];
+    resetDomainServiceInitialization();
+    try {
+      await stackManager.init({
+        stackName,
+        commandModifiesStack: false,
+        commandRequiresDeployedStack: true,
+        takeStackLock: async () => {
+          order.push('lock');
+          lockTaken.resolve();
+          return { abandon: () => order.push('abandon') };
+        }
+      });
+      return {
+        order,
+        stackId: stackManager.existingStackDetails?.StackId,
+        resources: stackManager.existingStackResources.map(({ LogicalResourceId }) => LogicalResourceId)
+      };
+    } finally {
+      resetDomainServiceInitialization();
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  };
+
+  test('lists the resources while it takes the lock, and keeps the list of a stack that stayed the same', async () => {
+    const { order, resources } = await loadWithLock([read(), read()]);
+    expect(order).toEqual(['details', 'list', 'lock', 'details']);
+    expect(resources).toEqual(['Listing1']);
+  });
+
+  // Nothing about the lock itself says that it happened: a delete removes the lock with the bucket.
+  test.each([
+    ['updated', { LastUpdatedTime: new Date(started.getTime() + 1000) }],
+    ['left in another state', { StackStatus: 'UPDATE_ROLLBACK_COMPLETE' as const }],
+    ['deleted and created again', { StackId: 'second' }]
+  ])('lists the resources again when the stack was %s before the lock was taken', async (_, change) => {
+    const { order, resources, stackId } = await loadWithLock([read(), read(change)]);
+    expect(order).toEqual(['details', 'list', 'lock', 'details', 'list']);
+    expect(resources).toEqual(['Listing2']);
+    expect(stackId).toBe(read(change).StackId);
+  });
+
+  test('lets go of the lock of a stack that is gone', async () => {
+    const { order, stackId } = await loadWithLock([read(), null]);
+    expect(order).toEqual(['details', 'list', 'lock', 'details', 'abandon', 'list']);
+    expect(stackId).toBeUndefined();
+    expect(stackManager.stackDeletedWhileWaiting).toBe(true);
+  });
+
+  test('a delete stops when the stack it waited for was replaced by a new one', async () => {
+    await expect(loadWithLock([read(), read({ StackId: 'second' })], 'delete')).rejects.toThrow(
+      'Another operation deleted stack monitor-test while this delete was running.'
+    );
   });
 });

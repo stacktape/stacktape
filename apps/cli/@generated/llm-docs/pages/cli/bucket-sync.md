@@ -32,7 +32,7 @@ stacktape bucket sync --bucket-id my-app-assets-bucket --source-path ./dist --re
 | `--bucket-id` | no | `string` | Bucket ID — The identifier of the destination bucket (either the AWS physical resource ID or the bucket name). | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
-| `--headers-preset` | no | `string` | Headers Preset — Configures HTTP headers of uploaded files based on a selected preset. • `static-website`: Caches all content on the CDN but never in the browser. • `gatsby-static-website`: Optimized for static websites built with Gatsby. • `single-page-app`: Optimized for Single-Page Applications. `index.html` is never cached, while all other assets are cached indefinitely. • `astro-static-website`: Optimized for Astro static sites. `_astro/**` assets are immutable. • `sveltekit-static-website`: Optimized for SvelteKit static sites. `_app/**` assets are immutable. • `nuxt-static-website`: Optimized for Nuxt static sites. `_nuxt/**` assets are immutable. | `static-website`, `gatsby-static-website`, `single-page-app`, `astro-static-website`, `sveltekit-static-website`, `nuxt-static-website` |
+| `--headers-preset` | no | `string` | Headers Preset — Configures HTTP headers of uploaded files based on a selected preset. • `static-website`: Caches all content on the CDN. Browsers revalidate every file. • `gatsby-static-website`: Optimized for static websites built with Gatsby. • `single-page-app`: Optimized for Single-Page Applications. Browsers revalidate HTML and keep `static/**` for a year. Other files get no cache header. • `astro-static-website`: Optimized for Astro static sites. `_astro/**` assets are immutable. • `sveltekit-static-website`: Optimized for SvelteKit static sites. `_app/immutable/**` assets are immutable. • `nuxt-static-website`: Optimized for Nuxt static sites. `_nuxt/**` assets are immutable, except `_nuxt/builds/**`. | `static-website`, `gatsby-static-website`, `single-page-app`, `astro-static-website`, `sveltekit-static-website`, `nuxt-static-website` |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--invalidate-cdn-cache` | no | `boolean` | Invalidate CDN Cache — If `true`, invalidates the cache of the CDN connected to the bucket. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
@@ -61,11 +61,11 @@ Applies HTTP cache headers to uploaded files (overrides `directoryUpload.headers
 | Preset | Behavior |
 |--------|----------|
 | `static-website` | Browsers revalidate every request; shared caches keep files for a year. |
-| `single-page-app` | Browsers revalidate HTML; files under `static/` are immutable for a year. |
+| `single-page-app` | Browsers revalidate HTML; files under `static/` are immutable for a year. Other files get no cache header. |
 | `gatsby-static-website` | Browsers revalidate HTML and page data; files under `static/` are immutable for a year. |
 | `astro-static-website` | `_astro/**` assets marked immutable. |
-| `sveltekit-static-website` | `_app/**` assets marked immutable. |
-| `nuxt-static-website` | `_nuxt/**` assets marked immutable. |
+| `sveltekit-static-website` | `_app/immutable/**` assets marked immutable. |
+| `nuxt-static-website` | `_nuxt/**` assets marked immutable, except `_nuxt/builds/**`. |
 
 ```bash
 stacktape bucket sync --bucket-id my-spa-bucket --source-path ./build --region us-east-1 --headers-preset single-page-app

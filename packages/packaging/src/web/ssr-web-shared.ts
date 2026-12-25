@@ -342,6 +342,25 @@ const stpResponseParts = (response, { dropContentEncoding }) => {
 `;
 
 /**
+ * Every wrapper loads the application once while Lambda initialises the function, where it gets a full CPU, instead of
+ * in the first request, where it gets the function's share: about 0.6 of a CPU at 1024 MB. The first request reports a
+ * failed load (`stpThrowLoadError`), as it did when it loaded the application itself; later ones load it again.
+ */
+const loadDuringInit = (load: string) => `
+let stpLoadFailure;
+const stpThrowLoadError = () => {
+  const failure = stpLoadFailure;
+  stpLoadFailure = undefined;
+  if (failure) throw failure.error;
+};
+try {
+  await ${load};
+} catch (error) {
+  stpLoadFailure = { error };
+}
+`;
+
+/**
  * The source of a wrapper that checks the request and then calls a Lambda handler that already speaks the function URL
  * protocol. With `streaming`, the wrapped handler is a response-streaming handler (`awslambda.streamifyResponse`) and
  * the wrapper is one too. `prelude` runs before the wrapped handler is imported.
@@ -365,15 +384,17 @@ const stpUsePublicHost = (event) => {
   if (publicHost) event.headers.host = publicHost;
 };
 `;
+  const loadApplication = loadDuringInit(`import("./${handlerFileName}")`);
   if (!streaming) {
     return `${head}
 export const handler = async (event, context) => {
   if (!stpAcceptRequest(event)) return STP_FORBIDDEN;
+  stpThrowLoadError();
   stpUsePublicHost(event);
   const { handler: rawHandler } = await import("./${handlerFileName}");
   return rawHandler(event, context);
 };
-`;
+${loadApplication}`;
   }
   return `${head}
 const stpStreamingPassthrough = async (event, responseStream, context) => {
@@ -386,6 +407,7 @@ const stpStreamingPassthrough = async (event, responseStream, context) => {
     stream.end();
     return;
   }
+  stpThrowLoadError();
   stpUsePublicHost(event);
   const { handler: rawHandler } = await import("./${handlerFileName}");
   return rawHandler(event, responseStream, context);
@@ -395,7 +417,7 @@ export const handler =
   typeof globalThis.awslambda?.streamifyResponse === "function"
     ? globalThis.awslambda.streamifyResponse(stpStreamingPassthrough)
     : stpStreamingPassthrough;
-`;
+${loadApplication}`;
 };
 
 /** The source of `index-wrap.mjs`, the server function's handler. */
@@ -450,6 +472,7 @@ const stpEnsureServer = async () => {
 };
 
 const stpRespond = async (event) => {
+  stpThrowLoadError();
   const baseUrl = await stpEnsureServer();
   const { method, pathWithQuery, headers, firstHeader, body } = stpRequestParts(event);
   // CloudFront's viewer-request function copies the viewer's Host into x-forwarded-host.
@@ -463,7 +486,7 @@ const stpRespond = async (event) => {
   // fetch decodes compressed bodies, so their content-encoding no longer applies.
   return stpResponseParts(response, { dropContentEncoding: Boolean(response.headers.get("content-encoding")) });
 };
-${streamingHandlerSource}`;
+${streamingHandlerSource}${loadDuringInit('stpEnsureServer()')}`;
   }
   // web-fetch: the server build exports a Web Fetch API handler (Remix), served through createRequestHandler.
   return `import { Buffer } from "node:buffer";
@@ -471,18 +494,20 @@ import { createRequestHandler } from "@remix-run/node";
 ${requestGuardSource}${requestPartsSource}
 let stpRequestHandler;
 
+const stpEnsureRequestHandler = async () => {
+  stpRequestHandler ??= createRequestHandler(await import("./${handlerFileName}"), "production");
+};
+
 const stpRespond = async (event) => {
-  if (!stpRequestHandler) {
-    const build = await import("./${handlerFileName}");
-    stpRequestHandler = createRequestHandler(build, "production");
-  }
+  stpThrowLoadError();
+  await stpEnsureRequestHandler();
   const { method, pathWithQuery, headers, firstHeader, body } = stpRequestParts(event);
   const host = firstHeader("x-forwarded-host") || firstHeader("host") || "localhost";
   const protocol = firstHeader("x-forwarded-proto") || "https";
   const request = new Request(protocol + "://" + host + pathWithQuery, { method, headers, body });
   return stpResponseParts(await stpRequestHandler(request), { dropContentEncoding: false });
 };
-${streamingHandlerSource}`;
+${streamingHandlerSource}${loadDuringInit('stpEnsureRequestHandler()')}`;
 };
 
 /**

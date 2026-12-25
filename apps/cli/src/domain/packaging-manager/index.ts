@@ -11,6 +11,7 @@ import type { NativeBinaryLayerResult } from '@stacktape/packaging/es/native-dep
 import type {
   BuildDockerImage,
   DockerBuildOutputArchitecture,
+  ImageCache,
   PackagingActivity,
   PackagingOutput
 } from '@stacktape/packaging/runtime-contracts';
@@ -80,6 +81,7 @@ import {
   buildDockerImage,
   checkDockerImageExists,
   ensureStacktapeBuilder,
+  defaultBuilderReadsCurrentDockerfiles,
   needsStacktapeBuilder,
   execDocker,
   getDockerImageDetails,
@@ -98,7 +100,7 @@ import { CliError } from '@utils/errors';
 import { exec } from '@utils/exec';
 import { getFileExtension } from '@utils/fs-utils';
 import { runRailpackPrepare } from '@domain-services/packaging-manager/railpack-command';
-import { RAILPACK_FRONTEND_IMAGE, RAILPACK_PLAN_IMAGES } from 'src/config/railpack';
+import { RAILPACK_FRONTEND_IMAGE } from 'src/config/railpack';
 import { archiveItem } from './timed-archive';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
@@ -235,11 +237,11 @@ const doesTargetStackExist = () => {
 };
 
 /**
- * The registry cache in ECR is for builders that start without the layers of the previous build: CI runners. Using it
- * means a separate builder that reads no local base image, a base image lookup in its registry, and a cache import
- * and export in ECR on every build, about 3 seconds even when nothing but the source changed. A developer machine
- * keeps Docker's own build cache between deployments, so it builds with the local builder and pushes only the layers
- * ECR does not have yet. The Console runner sets `CI` and keeps the registry cache builder's state between jobs.
+ * The caches in ECR are for builders that start without the layers of the previous build: CI runners. An image starts
+ * from its previous version where that is enough (`ImageCache`), and otherwise from a cache of every build step, which
+ * adds a cache import and export to every build and, on Docker's classic image store, a separate builder. A developer
+ * machine keeps Docker's own build cache between deployments, so it builds with that and pushes only the layers ECR
+ * does not have yet.
  */
 const shouldUseRemoteDockerCache = () => {
   return (
@@ -398,7 +400,12 @@ export class PackagingManager {
         // Registry cache pulls and exports authenticate at build time. Builds would otherwise coast on the credential
         // a previous deploy persisted, and ECR tokens expire after 12 hours: the first redeploy after an idle
         // half-day would fail every cache export with 403. The upload reuses this login.
-        await Promise.all([ensureStacktapeBuilder(), deploymentArtifactManager.loginToEcr()]);
+        await Promise.all([
+          needsStacktapeBuilder({ registryCache: true }).then((needed) =>
+            needed ? ensureStacktapeBuilder() : undefined
+          ),
+          deploymentArtifactManager.loginToEcr()
+        ]);
       })
     );
 
@@ -409,16 +416,37 @@ export class PackagingManager {
    * runs in a container, that container is the host's own platform.
    */
   #dockerRunners = {
-    buildDockerImage: async ({ baseImages, builderImages, ...options }: Parameters<BuildDockerImage>[0]) => {
+    buildDockerImage: async ({
+      baseImages,
+      builderImages,
+      cacheFromRef,
+      cacheToRef,
+      imageCache,
+      ...buildOptions
+    }: Parameters<BuildDockerImage>[0]) => {
+      // The image's own cache works on Docker's default builder, which may be too old for a customer's Dockerfile
+      // commands; a build that contains them names the registry cache too. Docker is asked here, not earlier: an
+      // unchanged image needs no Docker.
+      const usesImageCache =
+        imageCache !== undefined && (!(cacheFromRef || cacheToRef) || (await defaultBuilderReadsCurrentDockerfiles()));
+      const options = {
+        ...buildOptions,
+        ...(usesImageCache
+          ? { imageCache, cacheFromRef: undefined, cacheToRef: undefined }
+          : { imageCache: undefined, cacheFromRef, cacheToRef })
+      };
       const usesRemoteCache = Boolean(options.cacheFromRef || options.cacheToRef);
-      // Stacktape's builder runs in its own container and never reads the local image store.
-      const readsLocalStore = !usesRemoteCache && !(await needsStacktapeBuilder({ builderImages }));
+      // Stacktape's builder runs in its own container and never reads the local image store. A build that starts from a
+      // cache in the registry may need only some of its base images, so it pulls them itself.
+      const readsLocalStore =
+        !usesRemoteCache && !options.imageCache && !(await needsStacktapeBuilder({ builderImages }));
       await Promise.all(
         [
           options.dockerBuildOutputArchitecture
             ? this.#prepareDockerPlatform(options.dockerBuildOutputArchitecture)
             : Promise.resolve(),
           usesRemoteCache ? this.#prepareRemoteDockerCache() : Promise.resolve(),
+          options.imageCache?.previousImage ? deploymentArtifactManager.loginToEcr() : Promise.resolve(),
           readsLocalStore
             ? (baseImages ?? []).map((reference) =>
                 this.#prepareBaseImage({ reference, platform: options.dockerBuildOutputArchitecture })
@@ -1820,7 +1848,11 @@ export class PackagingManager {
     const existingDigests =
       reusableDigests ?? (shouldUseCache ? deploymentArtifactManager.getExistingDigestsForJob(jobName) : []);
     const packagingType = packaging.type;
-    const cacheRef = shouldUseRemoteDockerCache() ? getCacheRef(jobName) : undefined;
+    const usesRemoteCache = shouldUseRemoteDockerCache();
+    const cacheRef = usesRemoteCache ? getCacheRef(jobName) : undefined;
+    const imageCache: ImageCache | undefined = usesRemoteCache
+      ? { previousImage: deploymentArtifactManager.getLatestImageUrlForJob(jobName) }
+      : undefined;
 
     const sharedProps = {
       name: jobName,
@@ -1831,6 +1863,7 @@ export class PackagingManager {
       dockerBuildOutputArchitecture,
       cacheFromRef: cacheRef,
       cacheToRef: cacheRef,
+      imageCache,
       archiveItem,
       buildDockerImage: this.#dockerRunners.buildDockerImage,
       checkDockerImageExists,
@@ -1859,7 +1892,11 @@ export class PackagingManager {
       jobName
     });
     if (packagingType === 'dockerfile') {
-      const result = await buildUsingDockerfile({ ...sharedProps, ...packaging.properties, localImageName });
+      const result = await buildUsingDockerfile({
+        ...sharedProps,
+        ...packaging.properties,
+        localImageName
+      });
       this.#recordPackagedJob(result);
       return result;
     }
@@ -1878,7 +1915,6 @@ export class PackagingManager {
         ...(packaging.properties as BuildpackCwImagePackagingProps),
         localImageName,
         railpackFrontendImage: RAILPACK_FRONTEND_IMAGE,
-        railpackPlanImages: RAILPACK_PLAN_IMAGES,
         // A release image has nothing to swap, and code swap would otherwise take it for the service's own image.
         imageExtension:
           devMode || jobName.endsWith(`-${RELEASE_IMAGE_CONTAINER_NAME}`)

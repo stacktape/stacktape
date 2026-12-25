@@ -244,6 +244,51 @@ describe('cleanup keeps the artifacts in use', () => {
     }
   );
 
+  // A cache tag has no version, so cleanup would delete it whenever it was there before the deployment started.
+  test('keeps the build cache of images that may use one, deployment after deployment', async () => {
+    const jsBundle = (jobName: string, customDockerBuildCommands?: string[]) => ({
+      jobName,
+      packaging: { type: 'js-bundle', properties: { entryfilePath: 'index.ts', customDockerBuildCommands } }
+    });
+    const jobs = [
+      { jobName: 'dockerfile', packaging: { type: 'dockerfile', properties: { buildContextPath: '.' } } },
+      jsBundle('commands', ['apk add curl']),
+      jsBundle('no-commands', []),
+      jsBundle('plain')
+    ];
+    const agent = jsBundle('agent', ['apk add curl']);
+    const configure = (containers: unknown[], runtimes: unknown[]) => {
+      for (const [key, value] of Object.entries({
+        allContainersRequiringPackaging: containers,
+        agentCoreRuntimesRequiringPackaging: runtimes
+      }))
+        Object.defineProperty(configManager, key, { configurable: true, value });
+    };
+    /** Every build replaces its cache tag, also the ones that 4.3.0 wrote for each image. */
+    const caches = ['dockerfile-cache', 'commands-cache', 'agent-cache'];
+    let stored = [...caches, 'no-commands-cache', 'plain-cache'];
+    const deploy = async (builtCaches: string[]) => {
+      manager.previousImages = stored.map((tag) => ({
+        name: undefined,
+        version: undefined,
+        digest: undefined,
+        tag,
+        dockerDigest: `sha256:${tag}`
+      }));
+      deletedImages = [];
+      await manager.deleteAllObsoleteArtifacts();
+      stored = [...new Set([...stored, ...builtCaches])].filter((tag) => !deletedImages.includes(tag));
+      return stored;
+    };
+    configure(jobs, [agent]);
+    for (let deployment = 1; deployment <= 4; deployment++) {
+      expect(await deploy(caches), `deployment ${deployment}`).toEqual(caches);
+    }
+    // The cache goes with its job.
+    configure(jobs.slice(0, 1), []);
+    expect(await deploy([])).toEqual(['dockerfile-cache']);
+  });
+
   // Retrying a failed deployment with `--no-cache` uploads unchanged artifacts again under the same key and tag.
   test('after fixing a failed deployment, keeps what this deployment uploaded again', async () => {
     manager.previousObjects.push({
@@ -331,6 +376,16 @@ describe('the configuration a rollback stores for the next price comparison', ()
     const prepared = await manager.prepareRollbackTemplate('v000001', 'v000004');
     expect(prepared.templateUrl).toContain(getCfTemplateS3Key('v000004'));
     expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  test('rolls back to a release whose function has its tags under a condition', async () => {
+    const Tags = { 'Fn::If': ['IsProduction', [{ Key: 'team', Value: 'payments' }], { Ref: 'AWS::NoValue' }] };
+    template.Resources.ApiFunction = {
+      Type: 'AWS::Lambda::Function',
+      Properties: { Code: { ZipFile: 'exports.handler = () => {}' }, Tags }
+    } as never;
+    const prepared = await manager.prepareRollbackTemplate('v000001', 'v000004');
+    expect(prepared.template.Resources.ApiFunction!.Properties).toMatchObject({ Tags });
   });
 
   test('when neither the copy nor the cleanup works, the release is marked and the next deploy does not compare (re-check P0-2)', async () => {

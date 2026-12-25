@@ -281,21 +281,20 @@ describe('building a Railpack plan', () => {
     expect(builds[0]).toMatchObject({ buildArgs: { BUILDKIT_SYNTAX: frontend }, builderImages: [frontend] });
   });
 
-  test("builds a plan on the release's pinned images, and identifies the artifact by the plan Railpack wrote", async () => {
+  // Railpack publishes new content under the tags of a released version, so a build takes what the tag names today.
+  test('builds on the images Railpack named, and another image is another artifact', async () => {
     const source = await mkdtemp(join(tmpdir(), 'stacktape-railpack-images-'));
-    const runtime = 'ghcr.io/railwayapp/railpack-runtime:mise-2026.9.15';
     const plans: RailpackPlan[] = [];
-    const build = (railpackPlanImages?: string[]) =>
+    const build = (image: string) =>
       buildUsingRailpack({
         name: 'web',
         cwd: source,
         existingDigests: [],
         railpackFrontendImage: 'example.invalid/frontend@sha256:' + 'a'.repeat(64),
-        railpackPlanImages,
         activity: createNoopActivity(),
         createPackagingError: createPackagingError as never,
         runRailpackPrepare: async () => ({
-          plan: preparedPlan({ deploy: { base: { image: runtime }, startCommand: './server' } }),
+          plan: preparedPlan({ deploy: { base: { image }, startCommand: './server' } }),
           info: { success: true, detectedProviders: ['go'] }
         }),
         buildDockerImage: async ({ buildContextPath, dockerfilePath }) => {
@@ -303,14 +302,14 @@ describe('building a Railpack plan', () => {
           return { size: 1, id: 'sha256:image', created: 0, dockerOutput: '', duration: 0 };
         }
       });
+    const runtime = 'ghcr.io/railwayapp/railpack-runtime:mise-';
     try {
-      const unpinned = await build();
-      const pinned = await build([`${runtime}@sha256:${'b'.repeat(64)}`]);
+      const { digest } = await build(`${runtime}2026.9.15`);
+      expect((await build(`${runtime}2026.12.12`)).digest).not.toBe(digest);
       expect(plans.map(({ deploy }) => deploy?.base)).toEqual([
-        { image: runtime },
-        { image: `${runtime}@sha256:${'b'.repeat(64)}` }
+        { image: `${runtime}2026.9.15` },
+        { image: `${runtime}2026.12.12` }
       ]);
-      expect(pinned.digest).toBe(unpinned.digest);
     } finally {
       await rm(source, { recursive: true, force: true });
     }
