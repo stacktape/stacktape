@@ -1068,9 +1068,9 @@ describe('full synthesis contract', () => {
       cfLogicalNames.deploymentBucket()
     );
 
-    // A dev stack is created with them, as before.
+    // A new dev stack leaves them to the CLI too.
     const dev = await synthesizeDenseFixture({ command: 'dev' });
-    for (const logicalId of artifactStore) expect(dev.Resources[logicalId]).toBeDefined();
+    for (const logicalId of artifactStore) expect(dev.Resources[logicalId]).toBeUndefined();
   });
 
   test('synthesizes tracing: layers and env for functions, sidecar and IAM for containers', async () => {

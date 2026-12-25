@@ -966,7 +966,10 @@ class StackManager {
     };
   };
 
-  /** Creates a dev stack's first version: the deployment bucket, image repository and service log group. */
+  /**
+   * Creates the first version of a dev stack that CloudFormation creates with a role of its own: the deployment bucket,
+   * image repository and service log group. People who start it may not be allowed to create these themselves.
+   */
   createResourcesForArtifacts = async () => {
     const template = templateManager.initialTemplate;
     await operationProgress.run(
@@ -1490,6 +1493,14 @@ class StackManager {
     }
     await deletingEarly;
     return result;
+  };
+
+  /** For the hint of a failed delete, so it is empty when the resources cannot be read. */
+  #findResourcesThatFailedToDelete = async (stackId: string) => {
+    const resources = await awsSdkManager.cloudFormation.getResources(stackId).catch(() => []);
+    return resources.flatMap(({ LogicalResourceId, ResourceStatus: status }) =>
+      status === ResourceStatus.DELETE_FAILED && LogicalResourceId ? [LogicalResourceId] : []
+    );
   };
 
   /**
@@ -2285,7 +2296,18 @@ class StackManager {
                 rolledBack: this.rollsBackOnFailure || !!failedStackStatus?.startsWith('UPDATE_ROLLBACK'),
                 isFirstDeploy: this.isFirstDeploy
               })
-            : getHintsAfterStackFailureOperation({ cfStackAction, stackId, rolledBack: false, isFirstDeploy: false });
+            : getHintsAfterStackFailureOperation({
+                cfStackAction,
+                stackId,
+                rolledBack: false,
+                isFirstDeploy: false,
+                ...(failedStackStatus === 'DELETE_FAILED' && {
+                  failedDelete: {
+                    stackName: this.#stackName,
+                    logicalResourceIds: await this.#findResourcesThatFailedToDelete(stackId)
+                  }
+                })
+              });
         // Merge all hints - error-specific hints first, then general hints
         // CloudFormation refuses to replace resources in an update without rollback, and a deploy that continues the
         // failed stack cannot roll back either. Only a recovery (or, for a stack never deployed, a delete) gets past it.

@@ -31,7 +31,7 @@ import {
 } from '@application-services/stacktape-trpc-api-manager/operation-recording';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import { createHash } from 'node:crypto';
-import { CliError, ExpectedError } from '@utils/errors';
+import { CliError, type ExpectedError } from '@utils/errors';
 import type { PackageWorkloadOutput } from '@domain-services/packaging-manager/types';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -442,9 +442,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   await application.stopIfInterrupted();
   const artifactStore = createsStack ? deploymentArtifacts.createArtifactStore() : undefined;
   if (artifactStore) {
-    // A build failure is the error to report; these are reported where the deploy waits for them.
+    // A build failure is the error to report; this one is reported where the deploy waits for it.
     artifactStore.usable.catch(() => {});
-    artifactStore.completed.catch(() => {});
     application.registerCleanUpHook(async ({ success, interrupted, err }) => {
       if (success) return;
       // Not after Ctrl+C, which leaves the creation running, or when monitoring failed and the outcome is unknown.
@@ -636,17 +635,11 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     bucketName: deploymentArtifacts.deploymentBucketName,
     operation: 'deploy',
     bucketIsNew: createsStack
-  }).catch(async (error) => {
-    const { deploymentBucketName: bucketName } = deploymentArtifacts;
-    if (!createsStack || (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true))) throw error;
-    throw new ExpectedError(
-      'STACK',
-      `Another first deploy of stack ${stackContext.stackName} failed and deleted the deployment bucket while this deploy was preparing, so this one stopped.`,
-      'Run the deploy again.'
-    );
   });
   // Another first deploy may have created the stack meanwhile. For an existing stack, this is a safety net.
   await deploymentArtifacts.ensureNoReleaseSinceStart({ operation: 'deploy', createsStack });
+  const artifactStoreCompleted = artifactStore?.complete();
+  artifactStoreCompleted?.catch(() => {});
   const sharedLayerPublication = fastDeployPlan ? createSharedLayerPublication(fastDeployPlan) : undefined;
   try {
     await deploymentArtifacts.uploadAllArtifacts({
@@ -659,7 +652,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     await sharedLayerPublication?.settle();
     throw error;
   }
-  await artifactStore?.completed;
+  await artifactStoreCompleted;
   // The new template names a settings revision; its record is in place before CloudFormation applies the template.
   if (!fastDeployPlan) await deploymentArtifacts.startWrite(() => nameStageReleaseBeforeUpdate({ price }));
   const sourceMapManifest = await recordSourceMapsBeforeSwitch(template.getTemplate());

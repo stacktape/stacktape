@@ -123,3 +123,50 @@ test.each([
   },
   10_000
 );
+
+// A process that froze can have lost its stack lock by the time it repeats a request, so each one is checked anew.
+test.each(['upload', 'bucket settings'])(
+  'a check before each request also runs before the retries of the %s',
+  async (write) => {
+    const accepted: string[] = [];
+    let failures = 1;
+    const server = Bun.serve({
+      port: 0,
+      fetch: (request) => {
+        if (failures-- > 0) {
+          const code = write === 'upload' ? 'SlowDown' : 'NoSuchBucket';
+          return new Response(`<Error><Code>${code}</Code></Error>`, { status: write === 'upload' ? 503 : 404 });
+        }
+        accepted.push(new URL(request.url).pathname);
+        return new Response(null, { status: 200, headers: { etag: '"etag"' } });
+      }
+    });
+    const directory = await mkdtemp(join(tmpdir(), 'stp-s3-check-'));
+    const filePath = join(directory, 'template.yml');
+    await writeFile(filePath, 'Resources: {}\n');
+    const sdk = new AwsSdkManager();
+    sdk.init({
+      credentials: { accessKeyId: 'AKIATEST', secretAccessKey: 'secret', sessionToken: 'token' },
+      endpoint: `http://127.0.0.1:${server.port}`,
+      region: 'eu-west-1'
+    });
+    let checks = 0;
+    const beforeRequest = async () => {
+      checks += 1;
+      if (checks > 1) throw new Error('The lock is lost.');
+    };
+    try {
+      const sent =
+        write === 'upload'
+          ? sdk.s3.uploadFile({ bucketName: 'my-bucket', filePath, s3Key: 'template.yml', beforeRequest })
+          : sdk.s3.configureNewBucket({ bucketName: 'my-bucket', policy: {}, beforeRequest });
+      await expect(sent).rejects.toThrow('The lock is lost.');
+      expect(checks).toBe(2);
+      expect(accepted).toEqual([]);
+    } finally {
+      await server.stop(true);
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+  10_000
+);

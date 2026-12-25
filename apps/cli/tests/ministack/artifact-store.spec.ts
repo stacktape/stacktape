@@ -62,14 +62,12 @@ test('a new stack gets its deployment bucket and repository before the stack and
     expect(deploymentArtifactManager.artifactStoreIsStackResource).toBe(false);
 
     // The cleanup of a failed first deploy can leave only the repository, or both. The next first deploy uses them.
-    await deploymentArtifactManager.createArtifactStore().completed;
+    await deploymentArtifactManager.createArtifactStore().complete();
     await s3.send(new DeleteBucketCommand({ Bucket: bucketName }));
-    await deploymentArtifactManager.createArtifactStore().completed;
-    const { usable, completed } = deploymentArtifactManager.createArtifactStore();
-    // The upload may start here, so the policy is in place and the bucket takes objects.
+    await deploymentArtifactManager.createArtifactStore().complete();
+    const { usable, complete } = deploymentArtifactManager.createArtifactStore();
     await usable;
-    await s3.send(new GetBucketPolicyCommand({ Bucket: bucketName }));
-    await completed;
+    await complete();
 
     const policy = JSON.parse((await s3.send(new GetBucketPolicyCommand({ Bucket: bucketName }))).Policy!);
     expect(policy.Statement).toEqual([
