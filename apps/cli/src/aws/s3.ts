@@ -32,7 +32,7 @@ import {
 import { Upload } from '@aws-sdk/lib-storage';
 import { createWaiter, WaiterState } from '@smithy/util-waiter';
 import { getRelativePath } from '@utils/fs-utils';
-import { chunkArray, streamToString, stringMatchesGlob } from '@utils/misc';
+import { chunkArray, processConcurrently, streamToString, stringMatchesGlob } from '@utils/misc';
 import { CliError } from '@utils/errors';
 import { pascalCase } from 'change-case';
 import fsExtra from 'fs-extra';
@@ -677,7 +677,11 @@ export class AwsS3 {
   deleteObjects = async (
     bucketName: string,
     objectKeys: ObjectIdentifier[],
-    { checkEachKey = false, beforeBatch }: { checkEachKey?: boolean; beforeBatch?: () => Promise<void> } = {}
+    {
+      checkEachKey = false,
+      beforeBatch,
+      client
+    }: { checkEachKey?: boolean; beforeBatch?: () => Promise<void>; client?: S3Client } = {}
   ) => {
     const errorHandler = this.#getErrorHandler(`Failed to batch delete objects from bucket ${bucketName}.`);
     const validObjectKeys: ObjectIdentifier[] = objectKeys
@@ -687,7 +691,7 @@ export class AwsS3 {
       const results = await Promise.all(
         chunkArray(validObjectKeys, 1000).map(async (chunk) => {
           await beforeBatch?.();
-          return this.#createClient()
+          return (client ?? this.#createClient())
             .send(
               new DeleteObjectsCommand({
                 Bucket: bucketName,
@@ -709,6 +713,37 @@ export class AwsS3 {
       return results;
     }
     return Promise.resolve();
+  };
+
+  /**
+   * Deletes all objects of a bucket that goes away. S3 answers `SlowDown` when many batches arrive at once, so it sends
+   * four at a time, and none after a failure. Only for such a bucket: elsewhere, a delete by name that waits for its turn
+   * could remove a newer file. `beforeRequest` runs before each request, those that the client repeats included.
+   */
+  emptyBucket = async (
+    bucketName: string,
+    objects: ObjectIdentifier[],
+    { checkEachKey, beforeRequest }: { checkEachKey?: boolean; beforeRequest: () => Promise<void> }
+  ) => {
+    let failed = false;
+    const beforeBatch = async () => {
+      await beforeRequest();
+      if (failed) throw new Error('Not sent, because another request failed.');
+    };
+    const client = this.#createClient();
+    this.#runBeforeRequests(client, beforeBatch);
+    const deleteBatch = async (batch: ObjectIdentifier[]) => {
+      try {
+        await this.deleteObjects(bucketName, batch, { checkEachKey, beforeBatch, client });
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    };
+    await processConcurrently(
+      chunkArray(objects, 1000).map((batch) => () => deleteBatch(batch)),
+      4
+    );
   };
 
   listObjects = async (bucketName: string, injectedS3Client?: S3Client, { prefix }: { prefix?: string } = {}) => {
