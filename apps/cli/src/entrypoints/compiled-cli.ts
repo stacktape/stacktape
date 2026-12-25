@@ -1,21 +1,5 @@
+import { drainOutput } from '@utils/drain-output';
 import { isScriptFileRunner, runScriptFile } from '@utils/script-file-runner';
-
-// Bun reports `writableLength` 0 for a pipe while writes are still queued, and `process.exit` discards them. An MCP
-// server or CI reading `--agent` output would then lose the final result record whenever it reads slower than the
-// CLI writes. Ending the stream resolves once everything is written. Terminal writes are synchronous, and the exit
-// handler still writes the cursor reset there.
-const drainStream = async (stream: NodeJS.WriteStream) => {
-  if (stream.isTTY || stream.writableEnded) {
-    return;
-  }
-
-  await new Promise<void>((resolve) => {
-    stream.once('error', () => resolve());
-    stream.end(resolve);
-    // A reader that stops reading without closing the pipe must not keep the CLI alive.
-    setTimeout(resolve, 10_000).unref();
-  });
-};
 
 /** What one of Node's process introspection methods lists, some of them internal; an empty list where it has none. */
 const processList = (methodName: string): unknown[] => {
@@ -32,7 +16,7 @@ const constructorName = (value: unknown) => {
 
 const finishProcess = async (startTiming: typeof import('@utils/timings').startTiming) => {
   const endDrain = startTiming('shutdown:drain-output');
-  await Promise.all([drainStream(process.stdout), drainStream(process.stderr)]);
+  await drainOutput();
   endDrain();
   process.exit(process.exitCode ?? 0);
 };

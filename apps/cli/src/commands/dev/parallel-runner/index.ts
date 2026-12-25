@@ -1893,15 +1893,15 @@ const setupStdinRestart = () => {
   applicationManager.setUsesStdinWatch();
   process.stdin.removeAllListeners();
   process.stdin.on('data', async (data) => {
-    if (applicationManager.isInterrupted) return;
-
     const str = data.toString().trim().toLowerCase();
     const char = data.toString().charCodeAt(0);
 
     if (char === 3) {
-      await applicationManager.handleExitSignal('SIGINT');
+      await applicationManager.handleSignal('SIGINT');
       return;
     }
+
+    if (applicationManager.isInterrupted) return;
 
     if (char === 12) {
       console.clear();

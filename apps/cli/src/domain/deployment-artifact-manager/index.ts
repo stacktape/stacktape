@@ -6,6 +6,7 @@ import {
   type StackLockGuard,
   type StackLockOperation
 } from '@domain-services/stack-operation-lock';
+import { applicationManager } from '@application-services/application-manager';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { STAGE_DELETE_RECONCILED_S3_KEY } from '@domain-services/stacktape-features/stage-records';
 import { DATABASE_RESIZE_RECORD_S3_KEY } from '@domain-services/database-resize/types';
@@ -162,6 +163,12 @@ const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
  * which sends every file twice. It stopped within 6 seconds in measurements.
  */
 const NEW_BUCKET_ACCELERATION_DELAY_MS = 30_000;
+
+/**
+ * How long the cleanup of a failed first deploy waits for uploads that are on their way. Leaves time to delete the
+ * bucket before `applicationManager.cleanUpAfterCommandMs` is over.
+ */
+const RUNNING_WRITES_WAIT_MS = 20_000;
 /** The configuration copy a rollback makes for the next price comparison waits at most this long. */
 const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
 
@@ -323,6 +330,8 @@ class DeploymentArtifactManager {
    * stack `deploy` creates gets them from the CLI before the stack exists, and `delete` removes them after the stack.
    */
   #artifactStoreCreation: Promise<unknown> | undefined;
+  /** The writes to the bucket and repository that have been sent, for the cleanup of a command that ends meanwhile. */
+  #runningWrites = new Set<Promise<unknown>>();
   /** From when uploads use the bucket's accelerated address. */
   #acceleratedUploadsFromMs = 0;
 
@@ -374,6 +383,18 @@ class DeploymentArtifactManager {
     });
     this.#artifactStoreCreation = completed;
     return { usable, completed };
+  };
+
+  /** Runs `write`, which writes to the bucket or repository, unless the command is interrupted. */
+  startWrite = async <Result>(write: () => Promise<Result>): Promise<Result> => {
+    await applicationManager.stopIfInterrupted();
+    const running = write();
+    this.#runningWrites.add(running);
+    try {
+      return await running;
+    } finally {
+      this.#runningWrites.delete(running);
+    }
   };
 
   /** Does nothing when the repository exists. */
@@ -493,6 +514,10 @@ class DeploymentArtifactManager {
     // A failed command cancels the caller's wait for the creation, not the AWS calls. A build that fails first would
     // otherwise find no bucket yet and leave the one created a moment later.
     await this.#artifactStoreCreation?.catch(() => {});
+    // What lands after the cleanup listed the bucket would stay in it, or make AWS refuse to delete it.
+    await withTimeout(Promise.allSettled(this.#runningWrites), RUNNING_WRITES_WAIT_MS, 'Still writing.').catch(
+      () => {}
+    );
     await this.#deleteArtifactStoreIfUnused({
       operation: 'deploy',
       isUnused: async () => {
@@ -1466,7 +1491,9 @@ class DeploymentArtifactManager {
     const jobs: (() => Promise<unknown>)[] = [];
     // The cleanup of another first deploy or of a stack delete may have deleted the repository after this deploy
     // created it or found it. This deploy has the stack's lock by now, so from here on it stays. Only images wait for it.
-    const repositoryReady = stackManager.stackActionType === 'create' ? this.#createRepository() : undefined;
+    await applicationManager.stopIfInterrupted();
+    const repositoryReady =
+      stackManager.stackActionType === 'create' ? this.startWrite(() => this.#createRepository()) : undefined;
     if (repositoryReady) {
       repositoryReady.catch(() => {});
       jobs.push(() => repositoryReady);
@@ -1557,7 +1584,11 @@ class DeploymentArtifactManager {
         await awsSdkManager.s3.waitForBucketExists({ bucketName: this.deploymentBucketName, maxTime: 60 });
       }
 
-      await processConcurrently(jobs, DEFAULT_MAXIMUM_PARALLEL_ARTIFACT_UPLOADS);
+      await processConcurrently(
+        jobs.map((job) => () => this.startWrite(job)),
+        DEFAULT_MAXIMUM_PARALLEL_ARTIFACT_UPLOADS
+      );
+      await applicationManager.stopIfInterrupted();
     }
     for (const upload of uploads.values()) if (!upload.ended) upload.skip({ outcome: { kind: 'unchanged' } });
     if (jobs.length) {
