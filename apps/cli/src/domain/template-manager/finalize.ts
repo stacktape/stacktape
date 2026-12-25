@@ -27,7 +27,7 @@ import { validateDurableConfigTransitions } from './durable-config';
 import { validateFargateCapacityTransitions } from './fargate-capacity';
 import { deriveAuroraInstanceAddressesForNewFunctions } from './aurora-instance-addresses';
 import { cloudfrontPolicyLimitWarnings } from './resource-limit';
-import { keepIdentityOfDeployedCdns } from './deployed-cdn-identity';
+import { keepIdentityOfDeployedNextjsWebs } from './deployed-cdn-identity';
 import { keepOriginalUriInSharedCachePolicy } from './shared-cache-policy';
 import { keepDeployedBatchComputeEnvironmentImages } from './batch-compute-environment-images';
 import { createNewRolesBesideTheirResources } from './policy-resource-arns';
@@ -326,9 +326,10 @@ export const finalizeTemplate = async () => {
     template: templateManager.template,
     deployedTemplate: templateManager.oldTemplate
   });
-  templateManager.template = keepIdentityOfDeployedCdns({
+  keepIdentityOfDeployedNextjsWebs({
     template: templateManager.template,
-    deployedTemplate: templateManager.oldTemplate
+    deployedTemplate: templateManager.oldTemplate,
+    siteNames: configManager.nextjsWebs.map(({ name }) => name)
   });
   keepDatabaseProtectionForCommand({
     template: templateManager.template,
