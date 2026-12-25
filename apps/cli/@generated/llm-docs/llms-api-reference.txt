@@ -19358,7 +19358,7 @@ type NextjsWebProps = {
   serverLambda?: NextjsServerLambdaProperties;
   /** Stream HTML as it renders. Lambda supports streamed responses up to 200 MB and buffered responses up to 6 MB. */
   streamingEnabled?: boolean;
-  /** Run SSR at CloudFront edge locations for lower latency worldwide. */
+  /** Deprecated: runs SSR on Lambda@Edge. Leave it out to run SSR in your region instead. */
   useEdgeLambda?: boolean;
   /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */
   useFirewall?: string;
@@ -19526,9 +19526,12 @@ Not compatible with `useEdgeLambda: true`.
 - Type: `boolean`
 - Default: `false`
 
-Run SSR at CloudFront edge locations for lower latency worldwide.
+Deprecated: runs SSR on Lambda@Edge. Leave it out to run SSR in your region instead.
 
-**Trade-offs:** Slower deploys, no `warmServerInstances`, no response streaming.
+Lambda@Edge can't handle uploads or server responses over 1 MB. It cuts off a larger upload without an error, and
+a larger response fails with a 502. The regional default has much higher limits.
+
+It also makes deploys slower and doesn't support `warmServerInstances` or response streaming.
 
 ## Property: `useFirewall`
 

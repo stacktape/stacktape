@@ -1,4 +1,4 @@
-import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
+import { getAtt, join as joinIntrinsic, ref } from '@stacktape/cloudformation/intrinsics';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import type { StpNextjsWeb } from '@domain-services/config-manager/resolved-types/nextjs-web';
 import type { StackContext } from '@domain-services/stack-context';
@@ -398,6 +398,7 @@ export const buildNextjsWebNestedResources = ({
       } satisfies StpLambdaFunction)
     : undefined;
 
+  const assetBucketArn = getAtt(cfLogicalNames.bucket(nestedResourceInfo.bucket.stpResourceName), 'Arn');
   const imageFunctionPackaging = {
     type: 'custom-artifact',
     properties: {
@@ -504,7 +505,20 @@ export const buildNextjsWebNestedResources = ({
           value: '_assets'
         }
       ],
-      connectTo: [nestedResourceInfo.bucket.stpReferenceableName],
+      // `connectTo` would also inject the address of the bucket's CDN. In an edge site that CDN needs this function, and
+      // CloudFormation rejects the circle.
+      ...(useEdgeLambda
+        ? {
+            iamRoleStatements: [
+              { Effect: 'Allow', Action: ['s3:ListBucket'], Resource: [assetBucketArn] },
+              {
+                Effect: 'Allow',
+                Action: ['s3:GetObject'],
+                Resource: [joinIntrinsic('', [assetBucketArn, '/_assets/*'])]
+              }
+            ]
+          }
+        : { connectTo: [nestedResourceInfo.bucket.stpReferenceableName] }),
       handler: 'index-wrap.handler',
       artifactName: nestedResourceInfo.imageFunction.stpResourceName,
       resourceName: awsResourceNames.lambda(nestedResourceInfo.imageFunction.stpResourceName, stackContext.stackName),

@@ -652,7 +652,7 @@ const NEXTJS_ONLY: Definition[] = [
     awsTerm: 'Lambda@Edge',
     path: 'useEdgeLambda',
     about:
-      'Pages render in CloudFront locations worldwide instead of one region. Visitors far from your region get faster pages, but deploys take longer and warm copies and streaming are turned off.',
+      'Deprecated. Pages render in CloudFront locations worldwide instead of one region, but uploads over 1 MB get cut off and responses over 1 MB fail. Deploys take longer, and warm copies and streaming are turned off.',
     control: 'toggle',
     advanced: true,
     options: () => ON_OFF('Off', 'On'),
