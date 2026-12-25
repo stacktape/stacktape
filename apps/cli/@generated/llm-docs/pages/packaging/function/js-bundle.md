@@ -113,7 +113,7 @@ export default defineConfig(() => {
 
 ## Bundling options
 
-The `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages your project has installed are bundled ([details](#which-aws-sdk-version-does-my-function-run)). Native packages and packages that read their own files are detected and installed beside the bundle automatically.
+The AWS SDK is bundled when that is safe, and otherwise comes from Lambda ([details](#which-aws-sdk-version-does-my-function-run)). Native packages and packages that read their own files are detected and installed beside the bundle automatically.
 
 
 Example (TypeScript):
@@ -151,7 +151,7 @@ export default defineConfig(() => {
 | `emitTsDecoratorMetadata` | Enables decorator metadata for NestJS / TypeORM (`reflect-metadata`). Disables source maps for that artifact. |
 | `dependenciesToExcludeFromBundle` | Installs listed packages in `node_modules` instead of bundling (for example APM agents like `dd-trace`). `['*']` excludes all dependencies. |
 | `dependenciesToExcludeFromDeploymentPackage` | Drops listed non-bundled packages from the final zip (`['*']` drops all). |
-| `bundleAwsSdk` | Bundles the AWS SDK when your project has it installed (default), always (`true`), or never (`false`, which uses Lambda's built-in copy). |
+| `bundleAwsSdk` | Bundles the AWS SDK when that is safe (default), always (`true`), or never (`false`, which uses Lambda's built-in copy). |
 | `minify` / `minifyIdentifiers` | Minifies whitespace/syntax (`true` by default) while keeping function names readable. `minifyIdentifiers: true` renames identifiers every build and breaks Console error grouping across deploys. |
 
 ### Source maps
@@ -230,19 +230,20 @@ Stacktape automatically detects native packages and installs them for Lambda's p
 
 ### Which AWS SDK version does my function run?
 
-The version in your `node_modules`. `js-bundle` bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages your project has installed, because a bundled SDK starts faster than Lambda's built-in copy.
+By default, either the version in your `node_modules` or the one built into Lambda (Node.js 18+), never a mix of both.
 
-AWS doesn't update a bundled SDK. To get its fixes and security updates, update the packages in your project and deploy again.
+`js-bundle` bundles your `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages, because a bundled SDK starts faster, but only when the build shows that all of the function's SDK code is in the bundle, in one version. Your function uses Lambda's built-in copy, which can lag behind npm, when:
 
-Your function uses Lambda's built-in SDK v3 (Node.js 18+), which can lag behind npm, for all of these packages when:
+- code imports an SDK package that its own `package.json` (or the one at your workspace root) doesn't list.
+- an SDK package isn't installed, or two versions of one are.
+- the function or a package it uses loads other packages in a way the build can't follow, such as `import(name)` or `createRequire`.
+- an installed package stays outside the bundle, such as `sharp` or the Prisma client, or you list any package in `dependenciesToExcludeFromBundle` or `excludeDependencies`.
+- the function has its own `layers`.
+- it uses `@opentelemetry/instrumentation-aws-sdk`, which can't record a bundled SDK.
 
-- it imports one that isn't installed in your project. Functions that share a build make this choice together.
-- you list one in `dependenciesToExcludeFromBundle` or `excludeDependencies`.
-- you set `bundleAwsSdk: false`.
+Functions that share a build make this choice together: if one of them needs Lambda's copy, all of them use it.
 
-### Why does my own OpenTelemetry setup no longer record AWS calls?
-
-`@opentelemetry/instrumentation-aws-sdk` can't record an SDK that is inside the bundle. The AWS calls still work, but they are missing from your traces, and no error or warning tells you. If you use this plugin, set `bundleAwsSdk: false` on the function. Stacktape's own [tracing](/observability/tracing) records AWS calls either way.
+Set `bundleAwsSdk: true` to always bundle the version from your `node_modules`, or `false` to always use Lambda's. AWS doesn't update a bundled SDK, so to get its fixes and security updates, update the packages in your project and deploy again.
 
 ### How do I debug a function packaged with `js-bundle`?
 

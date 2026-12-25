@@ -8584,17 +8584,16 @@ installed separately into the artifact.
 
 Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtime provides.
 
-By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages installed in your
-`node_modules`. It starts faster than with the runtime's copy and runs the SDK version you develop and test with.
-If the function imports one of these packages that your project doesn't have installed, or you exclude one from
-the bundle, all of them come from the runtime, because the Node.js 18+ Lambda runtimes ship the AWS SDK v3.
+By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages from your `node_modules`,
+which makes it start faster, but only when the build shows that this is safe: your `package.json` lists each of
+them, one version of each is installed, and nothing outside the bundle can load SDK code. In every other case all
+of them come from the Lambda runtime (Node.js 18+), whose copy can be older than the version in your
+`package.json`. Functions that share a build make this choice together.
+
+`true`: always bundle the SDK. Packaging fails if a package isn't installed.
+`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you.
 
 AWS doesn't update a bundled SDK: update the packages in your project and deploy again.
-
-`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you. Set
-this if you use OpenTelemetry's own AWS SDK plugin (`@opentelemetry/instrumentation-aws-sdk`). With a bundled
-SDK, it stops recording AWS calls without any error.
-`true`: always bundle the SDK. Packaging fails if a package isn't installed.
 
 Container workloads have no runtime-provided SDK and always bundle it.
 
@@ -8857,17 +8856,16 @@ installed separately into the artifact.
 
 Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtime provides.
 
-By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages installed in your
-`node_modules`. It starts faster than with the runtime's copy and runs the SDK version you develop and test with.
-If the function imports one of these packages that your project doesn't have installed, or you exclude one from
-the bundle, all of them come from the runtime, because the Node.js 18+ Lambda runtimes ship the AWS SDK v3.
+By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages from your `node_modules`,
+which makes it start faster, but only when the build shows that this is safe: your `package.json` lists each of
+them, one version of each is installed, and nothing outside the bundle can load SDK code. In every other case all
+of them come from the Lambda runtime (Node.js 18+), whose copy can be older than the version in your
+`package.json`. Functions that share a build make this choice together.
+
+`true`: always bundle the SDK. Packaging fails if a package isn't installed.
+`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you.
 
 AWS doesn't update a bundled SDK: update the packages in your project and deploy again.
-
-`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you. Set
-this if you use OpenTelemetry's own AWS SDK plugin (`@opentelemetry/instrumentation-aws-sdk`). With a bundled
-SDK, it stops recording AWS calls without any error.
-`true`: always bundle the SDK. Packaging fails if a package isn't installed.
 
 Container workloads have no runtime-provided SDK and always bundle it.
 
@@ -9126,17 +9124,16 @@ installed separately into the artifact.
 
 Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtime provides.
 
-By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages installed in your
-`node_modules`. It starts faster than with the runtime's copy and runs the SDK version you develop and test with.
-If the function imports one of these packages that your project doesn't have installed, or you exclude one from
-the bundle, all of them come from the runtime, because the Node.js 18+ Lambda runtimes ship the AWS SDK v3.
+By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages from your `node_modules`,
+which makes it start faster, but only when the build shows that this is safe: your `package.json` lists each of
+them, one version of each is installed, and nothing outside the bundle can load SDK code. In every other case all
+of them come from the Lambda runtime (Node.js 18+), whose copy can be older than the version in your
+`package.json`. Functions that share a build make this choice together.
+
+`true`: always bundle the SDK. Packaging fails if a package isn't installed.
+`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you.
 
 AWS doesn't update a bundled SDK: update the packages in your project and deploy again.
-
-`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you. Set
-this if you use OpenTelemetry's own AWS SDK plugin (`@opentelemetry/instrumentation-aws-sdk`). With a bundled
-SDK, it stops recording AWS calls without any error.
-`true`: always bundle the SDK. Packaging fails if a package isn't installed.
 
 Container workloads have no runtime-provided SDK and always bundle it.
 
