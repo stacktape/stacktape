@@ -138,7 +138,7 @@ export default defineConfig(() => {
 
 ## Bundling options
 
-On Node.js 18+, `@aws-sdk/client-*` and `@aws-sdk/lib-*` imports are excluded by default because AWS Lambda provides them. Native packages and packages that read their own files are detected and installed beside the bundle automatically.
+The AWS SDK is bundled when that is safe, and otherwise comes from Lambda ([details](#which-aws-sdk-version-does-my-function-run)). Native packages and packages that read their own files are detected and installed beside the bundle automatically.
 
 <CodeBlock
   intellisense
@@ -182,7 +182,7 @@ export default defineConfig(() => {
 | `emitTsDecoratorMetadata` | Enables decorator metadata for NestJS / TypeORM (`reflect-metadata`). Disables source maps for that artifact. |
 | `dependenciesToExcludeFromBundle` | Installs listed packages in `node_modules` instead of bundling (for example APM agents like `dd-trace`). `['*']` excludes all dependencies. |
 | `dependenciesToExcludeFromDeploymentPackage` | Drops listed non-bundled packages from the final zip (`['*']` drops all). |
-| `bundleAwsSdk` | Bundles `@aws-sdk/*` from your `node_modules` instead of using Lambda's built-in copy (`false` by default). |
+| `bundleAwsSdk` | Bundles the AWS SDK when that is safe (default), always (`true`), or never (`false`, which uses Lambda's built-in copy). |
 | `minify` / `minifyIdentifiers` | Minifies whitespace/syntax (`true` by default) while keeping function names readable. `minifyIdentifiers: true` renames identifiers every build and breaks Console error grouping across deploys. |
 
 ### Source maps
@@ -236,9 +236,23 @@ AWS Lambda allows **250 MB unzipped** across a function and all its layers (the 
 
 Stacktape automatically detects native packages and installs them for Lambda's platform beside the bundle. For Prisma 5 or 6, add `rhel-openssl-3.0.x` (x86_64) or `linux-arm64-openssl-3.0.x` (arm64) to `binaryTargets` in `schema.prisma` (Prisma 7 needs no engine). If a package still fails at runtime, add it to `dependenciesToExcludeFromBundle`.
 
-### Why does my function run an older AWS SDK than my package.json?
+### Which AWS SDK version does my function run?
 
-On Node.js 18+, `js-bundle` excludes `@aws-sdk/client-*` and `@aws-sdk/lib-*` so your function uses Lambda's built-in SDK v3, which can lag behind npm. Set `bundleAwsSdk: true` to bundle the version from your `node_modules`.
+By default, either the version in your `node_modules` or the one built into Lambda (Node.js 18+), never a mix of both.
+
+`js-bundle` bundles your `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages, because a bundled SDK starts faster, but only when the build shows that all of the function's SDK code is in the bundle, in one version. Your function uses Lambda's built-in copy, which can lag behind npm, when:
+
+- code imports an SDK package that its own `package.json` (or the one at your workspace root) doesn't list.
+- an SDK package isn't installed, or two versions of one are.
+- the function or a package it uses loads other packages in a way the build can't follow, such as `import(name)` or `createRequire`.
+- an installed package stays outside the bundle, such as `sharp` or the Prisma client, or you list any package in `dependenciesToExcludeFromBundle` or `excludeDependencies`.
+- the function has its own `layers`.
+- it has Stacktape's [tracing](/observability/tracing) on.
+- it uses `@opentelemetry/instrumentation-aws-sdk`, which can't record a bundled SDK.
+
+Functions that share a build make this choice together: if one of them needs Lambda's copy, all of them use it.
+
+Set `bundleAwsSdk: true` to always bundle the version from your `node_modules`, or `false` to always use Lambda's. AWS doesn't update a bundled SDK, so to get its fixes and security updates, update the packages in your project and deploy again.
 
 ### How do I debug a function packaged with `js-bundle`?
 

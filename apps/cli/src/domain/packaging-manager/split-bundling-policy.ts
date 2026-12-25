@@ -71,7 +71,7 @@ const getCompatibilityKey = ({
     keepSourceMapsInPackage: esConfig?.keepSourceMapsInPackage ?? false,
     minify: esConfig?.minify ?? true,
     minifyIdentifiers: esConfig?.minifyIdentifiers ?? false,
-    bundleAwsSdk: esConfig?.bundleAwsSdk ?? false,
+    bundleAwsSdk: esConfig?.bundleAwsSdk ?? null,
     dependenciesToExcludeFromBundle: normalizeDependencyNames(esConfig?.dependenciesToExcludeFromBundle),
     excludeDependencies: normalizeDependencyNames(excludeDependencies)
   });

@@ -136,7 +136,8 @@ export const packageHelperLambdas = async ({
       // Stacktape's own functions are not covered by the Console's source-map lookup, so Node maps their stack traces.
       keepSourceMapsInPackage: true,
       externals: ['aws-sdk'],
-      bundleAwsSdk: bundleAwsSdk || alwaysBundleAwsSdk,
+      // Without a value, an installed SDK is bundled. These functions use the runtime copy unless they ask for their own.
+      bundleAwsSdk: bundleAwsSdk || (alwaysBundleAwsSdk ?? false),
       ...(outputModuleFormat && { outputModuleFormat }),
       distFolderPath: join(buildFolderPath ?? lambdasDistFolderPath, name),
       activity: createDetachedActivity(),

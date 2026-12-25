@@ -57,6 +57,7 @@ import {
   getModuleName,
   isNodeBuiltinImport
 } from '../es/import-classification';
+import { isBundledAwsSdkSafe, mayBundleAwsSdk } from '../es/aws-sdk-copies';
 import { getBunMinifyConfig } from '../es/minify';
 import { editJavaScript, getSourceMappingUrlEdit, writeJavaScript } from '../es/source-map-edits';
 import type { EmittedJavaScript } from '../es/artifact-identity';
@@ -93,7 +94,7 @@ export const buildSplitBundle = async ({
   chunkNaming = 'input-set',
   excludeDependencies = [],
   dependenciesToExcludeFromBundle = [],
-  bundleAwsSdk = false,
+  bundleAwsSdk,
   isLambda = true,
   nodeTarget,
   architecture = 'x64',
@@ -240,6 +241,7 @@ type AnalyzePluginOptions = {
   monorepoRoot: string | null;
   excludeDependencies: string[];
   dependenciesToExcludeFromBundle: string[];
+  /** Whether the build bundles the AWS SDK, or leaves it to a Lambda runtime that has it. */
   bundleAwsSdk: boolean;
   isLambda: boolean | undefined;
   nodeTarget: number | string | undefined;
@@ -270,7 +272,8 @@ const executeBunBuild = async ({
   packageAnalysisCache,
   createPackagingError,
   chunkNaming
-}: Omit<AnalyzePluginOptions, 'tracker'> & {
+}: Omit<AnalyzePluginOptions, 'tracker' | 'bundleAwsSdk'> & {
+  bundleAwsSdk: boolean | undefined;
   entrypoints: BuildSplitBundleOptions['entrypoints'];
   sharedOutdir: string;
   tsConfigPath?: string | undefined;
@@ -298,20 +301,23 @@ const executeBunBuild = async ({
   const buildRoot = monorepoRoot || cwd;
   const entryPaths = entrypoints.map((ep) => ep.entryfilePath);
   const anchorEntry = getOwnCodeAnchorEntry(buildRoot);
-  const tracker = createDependencyTracker();
-  const analyzeImport = createImportAnalyzer({
-    cwd,
-    monorepoRoot,
-    excludeDependencies,
-    dependenciesToExcludeFromBundle,
-    bundleAwsSdk,
-    isLambda,
-    nodeTarget,
-    shouldIgnoreAllDeps,
-    aliases,
-    tracker,
-    packageAnalysisCache
-  });
+  const createAnalysis = (bundlesAwsSdk: boolean) => {
+    const tracker = createDependencyTracker();
+    const analyzeImport = createImportAnalyzer({
+      cwd,
+      monorepoRoot,
+      excludeDependencies,
+      dependenciesToExcludeFromBundle,
+      bundleAwsSdk: bundlesAwsSdk,
+      isLambda,
+      nodeTarget,
+      shouldIgnoreAllDeps,
+      aliases,
+      tracker,
+      packageAnalysisCache
+    });
+    return { tracker, analyzeImport };
+  };
   const runBunBuild = async ({
     outdir,
     analyzePlugin,
@@ -360,11 +366,27 @@ const executeBunBuild = async ({
     return { result, metafile: result.success ? (result.metafile as BuildMetafile) : undefined, outdir };
   };
 
+  const isSdkSafe = (metafile: BuildMetafile) => isBundledAwsSdkSafe({ metafile, projectRoot: buildRoot });
+  let isSdkBundledByDefault = mayBundleAwsSdk({
+    bundleAwsSdk,
+    isLambda,
+    nodeTarget,
+    packagesOutsideBundle: [...excludeDependencies, ...dependenciesToExcludeFromBundle]
+  });
+  let analysis = createAnalysis(isSdkBundledByDefault || bundleAwsSdk === true);
   let build: Awaited<ReturnType<typeof runBunBuild>>;
   const bunBuildStartedAt = performance.now();
   try {
     // Keep the first build unless separating application code from installed packages needs another pass.
-    build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analyzeImport) });
+    build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analysis.analyzeImport) });
+    if (isSdkBundledByDefault && !(build.metafile && (await isSdkSafe(build.metafile)))) {
+      // The functions share chunks, so they also share the choice. An SDK that is installed only in part can fail the
+      // first build; the runtime's copy still works then.
+      isSdkBundledByDefault = false;
+      analysis = createAnalysis(false);
+      build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analysis.analyzeImport) });
+    }
+    const { tracker, analyzeImport } = analysis;
     const plan = entrypoints.length > 1 ? build.metafile : undefined;
     if (plan) {
       const anchor = await createOwnCodeAnchorSource({
@@ -391,7 +413,9 @@ const executeBunBuild = async ({
         if (
           candidate &&
           !hasMixedChunk(candidate) &&
-          getPackageBytes(candidate) <= getPackageBytes(plan) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024
+          getPackageBytes(candidate) <= getPackageBytes(plan) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024 &&
+          // It can contain modules the first build skipped.
+          (!isSdkBundledByDefault || (await isSdkSafe(candidate)))
         ) {
           build = anchored;
         }
@@ -466,7 +490,7 @@ const executeBunBuild = async ({
     buildResult: { outputs },
     outdir,
     files,
-    tracker,
+    tracker: analysis.tracker,
     metafile,
     bunBuildStartedAt,
     bunBuildFinishedAt
