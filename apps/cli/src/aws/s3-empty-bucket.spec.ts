@@ -15,10 +15,11 @@ beforeEach(() => {
   requests = [];
   mostAtOnce = 0;
   let running = 0;
-  // Pauses take a thousandth of their time.
+  // Pauses before a repeat take a thousandth of their time. The request timeout of 30 seconds stays: shortened too, it
+  // ends requests on a slow machine, and the SDK sends them again.
   const setTimer = globalThis.setTimeout;
   timers = spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms = 0) =>
-    setTimer(run, ms / 1000)) as never);
+    setTimer(run, ms < 30_000 ? ms / 1000 : ms)) as never);
   server = Bun.serve({
     port: 0,
     fetch: async (request) => {
