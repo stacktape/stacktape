@@ -27,11 +27,11 @@ import { Upload } from '@aws-sdk/lib-storage';
 import { Pend, stringMatchesGlob, valueText } from '@utils/misc';
 import fsExtra from 'fs-extra';
 import StreamSink from 'streamsink';
+import { DELETE_BATCH_SIZE, deleteObjectBatch, MAX_PARALLEL_DELETE_BATCHES } from '../s3-batch-delete';
 import { MultipartETag } from './multipart-etag';
 
 const { mkdirp, remove } = fsExtra;
 const MAX_PUTOBJECT_SIZE = 5 * 1024 * 1024 * 1024;
-const MAX_DELETE_COUNT = 1000;
 const MIN_MULTIPART_SIZE = 5 * 1024 * 1024;
 const TO_UNIX_RE = new RegExp(quotemeta(path.sep), 'g');
 
@@ -141,6 +141,8 @@ type RetryOperation<Result> = (callback: RetryCallback<Result>) => void;
 export class S3Sync {
   public s3: S3;
   public s3Pend: Pend;
+  /** Apart from `s3Pend`: a delete that waits because S3 is busy must not hold up the uploads. */
+  private s3DeletePend: Pend;
   public s3RetryCount: number;
   public s3RetryDelay: number;
   public multipartUploadThreshold: number;
@@ -154,6 +156,7 @@ export class S3Sync {
       this.s3.middlewareStack.use(plugin);
     });
     this.s3Pend = new Pend({ max: 20 });
+    this.s3DeletePend = new Pend({ max: MAX_PARALLEL_DELETE_BATCHES });
     this.s3RetryCount = options.s3RetryCount || 3;
     this.s3RetryDelay = options.s3RetryDelay || 1000;
     this.multipartUploadThreshold = options.multipartUploadThreshold || 20 * 1024 * 1024;
@@ -171,48 +174,33 @@ export class S3Sync {
   }
 
   deleteObjects(s3Params: DeleteObjectsParams) {
-    const params = {
-      Bucket: s3Params.Bucket,
-      Delete: extend({}, s3Params.Delete),
-      MFA: s3Params.MFA
-    };
-    const slices = chunkArray(params.Delete.Objects, MAX_DELETE_COUNT);
+    const total = s3Params.Delete.Objects.length;
+    const slices = chunkArray(s3Params.Delete.Objects, DELETE_BATCH_SIZE);
     const pend = new Pend();
 
     const ee = Object.assign(new EventEmitter<ProgressEvents & { data: [DeleteObjectsCommandOutput | undefined] }>(), {
       progressAmount: 0,
-      progressTotal: params.Delete.Objects.length
+      progressTotal: total
     });
 
     slices.forEach((slice) => {
       pend.go((cb: PendCallback) => {
-        doWithRetry<DeleteObjectsCommandOutput>(
-          (innerCb) => {
-            this.s3Pend.go(async (pendCb: PendCallback) => {
-              params.Delete.Objects = slice;
-              try {
-                const data = await this.s3.deleteObjects(params);
-                pendCb();
-                innerCb(null, data);
-              } catch (err) {
-                pendCb();
-                innerCb(err);
-              }
-            });
-          },
-          this.s3RetryCount,
-          this.s3RetryDelay,
-          (err, data) => {
-            if (err) {
-              cb(err);
-            } else {
-              ee.progressAmount += slice.length;
-              ee.emit('progress');
-              ee.emit('data', data);
-              cb();
-            }
+        this.s3DeletePend.go(async (pendCb: PendCallback) => {
+          const input = { ...s3Params, Delete: { ...s3Params.Delete, Objects: slice } };
+          let data: DeleteObjectsCommandOutput;
+          try {
+            data = await deleteObjectBatch({ client: this.s3, input });
+          } catch (err) {
+            pendCb();
+            cb(err);
+            return;
           }
-        );
+          pendCb();
+          ee.progressAmount += slice.length;
+          ee.emit('progress');
+          ee.emit('data', data);
+          cb();
+        });
       });
     });
 

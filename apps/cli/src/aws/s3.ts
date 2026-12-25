@@ -4,6 +4,7 @@ import type {
   _Object,
   BucketLocationConstraint,
   CORSRule,
+  DeleteObjectsCommandOutput,
   ObjectIdentifier,
   ObjectVersion,
   S3Client,
@@ -15,7 +16,6 @@ import {
   DeleteBucketCommand,
   DeleteBucketPolicyCommand,
   DeleteObjectCommand,
-  DeleteObjectsCommand,
   GetBucketPolicyCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -32,11 +32,12 @@ import {
 import { Upload } from '@aws-sdk/lib-storage';
 import { createWaiter, WaiterState } from '@smithy/util-waiter';
 import { getRelativePath } from '@utils/fs-utils';
-import { chunkArray, streamToString, stringMatchesGlob } from '@utils/misc';
+import { chunkArray, processConcurrently, streamToString, stringMatchesGlob } from '@utils/misc';
 import { CliError } from '@utils/errors';
 import { pascalCase } from 'change-case';
 import fsExtra from 'fs-extra';
 import path from 'node:path';
+import { DELETE_BATCH_SIZE, deleteObjectBatch, MAX_PARALLEL_DELETE_BATCHES } from './s3-batch-delete';
 import { type S3Sync } from './s3-sync';
 import { automaticUploadFilterPresets, isS3NativeUploadHeader } from './s3-upload-options';
 
@@ -672,7 +673,7 @@ export class AwsS3 {
    * keys failed, and lists those in its answer. Emptying a bucket before it is deleted needs every key gone; removing
    * old artifacts after a deploy does not, and keeps ignoring a key that could not be removed.
    *
-   * `beforeBatch` runs right before each request, and stops it by throwing.
+   * `beforeBatch` runs right before each request, retries included, and stops the deletion by throwing.
    */
   deleteObjects = async (
     bucketName: string,
@@ -684,18 +685,30 @@ export class AwsS3 {
       .filter((object) => object?.Key)
       .map(({ Key, VersionId }) => (VersionId ? { Key, VersionId } : { Key }));
     if (validObjectKeys.length) {
-      const results = await Promise.all(
-        chunkArray(validObjectKeys, 1000).map(async (chunk) => {
-          await beforeBatch?.();
-          return this.#createClient()
-            .send(
-              new DeleteObjectsCommand({
-                Bucket: bucketName,
-                Delete: { Objects: chunk }
-              })
-            )
-            .catch(errorHandler);
-        })
+      const client = this.#createClient();
+      const results: DeleteObjectsCommandOutput[] = [];
+      let stopped: { reason: unknown } | undefined;
+      const stop = (reason: unknown): never => {
+        stopped ??= { reason };
+        throw stopped.reason;
+      };
+      const beforeRequest = async () => {
+        // One batch failed for good. The others stop too, also those that wait to try again.
+        if (stopped) throw stopped.reason;
+        await beforeBatch?.().catch(stop);
+      };
+      // The client repeats a failed request by itself as well.
+      this.#runBeforeRequests(client, beforeRequest);
+      await processConcurrently(
+        chunkArray(validObjectKeys, DELETE_BATCH_SIZE).map((Objects) => async () => {
+          const input = { Bucket: bucketName, Delete: { Objects } };
+          results.push(
+            await deleteObjectBatch({ client, input, beforeRequest })
+              .catch((error) => (stopped ? stop(error) : errorHandler(error)))
+              .catch(stop)
+          );
+        }),
+        MAX_PARALLEL_DELETE_BATCHES
       );
       const failed = results.flatMap((result) => result?.Errors ?? []);
       if (checkEachKey && failed.length) {
