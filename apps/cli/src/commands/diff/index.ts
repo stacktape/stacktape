@@ -4,6 +4,8 @@ import { describeSleepOffForProduction } from '@domain-services/config-manager/u
 import { deployedTemplateUsesSharedNetwork, prepareStageNetwork } from '@domain-services/shared-network';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import { changesCodeOnlyCloudFormationDeploys } from '../deploy/fast-deploy';
+import { readDeployedTaskDefinitions } from '../_utils/cw-deployment';
+import { warnAboutLostFileSystems } from '../_utils/lost-file-systems';
 import { initializeDiffOperation } from '../_utils/initialization';
 import { isAgentMode } from '../_utils/agent-mode';
 import { ensureMissingSecretsCreated } from '../_utils/secret-preflight';
@@ -226,6 +228,7 @@ export const commandDiff = async () => {
   tui.info(formatDeploymentChangePlanSummary(changePlan));
   const price = await stackPrice.result();
   printStackPrice(tui, price, stackPrice);
+  await warnAboutLostFileSystems(await readDeployedTaskDefinitions());
 
   const newCount = resourceChanges.filter(({ action }) => action === 'create').length;
   const removedCount = resourceChanges.filter(({ action }) => action === 'delete').length;

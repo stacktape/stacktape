@@ -708,7 +708,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
   templateManager.addFinalTemplateOverrideFn(async (template) => {
     // resolving injecting env variables
     const variablesToInject = [
-      ...getResolvedConnectToEnvironmentVariables({ connectTo: effectiveConnectTo, localResolve: false }),
+      ...getResolvedConnectToEnvironmentVariables({ connectTo: effectiveConnectTo }),
       ...(inDevNetwork
         ? getDevNetworkEnvironmentVariables({ placement: devNetwork!, resourceNames: devNetwork!.functions[name] })
         : [])

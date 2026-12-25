@@ -1,14 +1,15 @@
 import type { ResourceDifference } from '@aws-cdk/cloudformation-diff';
+import type { ContainerDefinition } from '@aws-sdk/client-ecs';
 import { describe, expect, test } from 'bun:test';
 import { diffTemplate } from '@aws-cdk/cloudformation-diff';
 import {
   getTriggerOfUnchangedDeploymentScript,
-  compareEcsTaskDefinitions,
   isCodeOnlyFunctionChange,
   isContentOnlyLayerChange,
   isImageOnlyTaskDefinitionChange,
   isOnlyBlueGreenOrderChange,
-  isOnlyReleaseCommandRunChange
+  isOnlyReleaseCommandRunChange,
+  runsSameConfiguration
 } from './hotswap-utils';
 
 const change = (
@@ -270,56 +271,19 @@ test.each([
 });
 
 test('ECS container ordering does not turn an image-only update into a task configuration change', () => {
-  const current = {
+  const running = {
     containerDefinitions: [
       { name: 'stp-cloudmap-drain', image: 'drain:1', essential: false },
-      {
-        name: 'service-container',
-        image: 'app:1',
-        essential: true,
-        environment: [{ name: 'MODE', value: 'production' }]
-      }
-    ]
+      { name: 'app', image: 'app:1', essential: true, environment: [{ name: 'MODE', value: 'production' }] }
+    ],
+    volumes: [{ name: 'files', efsVolumeConfiguration: { fileSystemId: 'fs-1' } }]
   };
-  const calculated: Parameters<typeof compareEcsTaskDefinitions>[0]['calculatedTaskDefinition'] = {
-    Type: 'AWS::ECS::TaskDefinition',
-    Properties: {
-      ContainerDefinitions: [
-        {
-          Name: 'service-container',
-          Image: 'app:2',
-          Essential: true,
-          Environment: [{ Name: 'MODE', Value: 'production' }]
-        },
-        { Name: 'stp-cloudmap-drain', Image: 'drain:1', Essential: false }
-      ]
-    }
-  };
-  expect(
-    compareEcsTaskDefinitions({
-      currentTaskDefinition: current,
-      calculatedTaskDefinition: calculated,
-      ignoreImages: true
-    }).needsUpdate
-  ).toBe(false);
-  expect(
-    compareEcsTaskDefinitions({ currentTaskDefinition: current, calculatedTaskDefinition: calculated }).needsUpdate
-  ).toBe(true);
-  current.containerDefinitions[0]!.image = 'drain:2';
-  expect(
-    compareEcsTaskDefinitions({
-      currentTaskDefinition: current,
-      calculatedTaskDefinition: calculated,
-      ignoreImages: true
-    }).needsUpdate
-  ).toBe(true);
-  current.containerDefinitions[0]!.image = 'drain:1';
-  current.containerDefinitions[1]!.environment![0]!.value = 'changed';
-  expect(
-    compareEcsTaskDefinitions({
-      currentTaskDefinition: current,
-      calculatedTaskDefinition: calculated,
-      ignoreImages: true
-    }).needsUpdate
-  ).toBe(true);
+  const [drain, app] = running.containerDefinitions;
+  const withContainers = (...containerDefinitions: ContainerDefinition[]) => ({ ...running, containerDefinitions });
+  const same = (next: Parameters<typeof runsSameConfiguration>[1]) => runsSameConfiguration(running, next);
+  expect(same(withContainers({ ...app, image: 'app:2' }, drain))).toBe(true);
+  expect(same(withContainers({ ...drain, image: 'drain:2' }, app))).toBe(false);
+  expect(same(withContainers(drain, { ...app, environment: [{ name: 'MODE', value: 'changed' }] }))).toBe(false);
+  // A swap keeps the containers, so it cannot bring back a file system they lost.
+  expect(same({ ...running, volumes: [{ name: 'files', host: {} }] })).toBe(false);
 });

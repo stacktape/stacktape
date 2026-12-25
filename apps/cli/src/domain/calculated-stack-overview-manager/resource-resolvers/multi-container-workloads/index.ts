@@ -1,10 +1,7 @@
-import { valueText } from '@utils/misc';
-import { requirePresent } from '../_utils/require-present';
 import { CLOUD_MAP_DRAIN_CONTAINER_NAME, needsCloudMapDrain } from './cloud-map-drain';
 import type {
   ContainerDefinition,
   KeyValuePair,
-  LogConfiguration,
   TaskDefinitionProperties
 } from '@stacktape/cloudformation/resources/aws-ecs-taskdefinition';
 import { cfnResource } from '@stacktape/cloudformation/resource';
@@ -660,12 +657,10 @@ export const resolveContainerWorkload = ({ definition }: { definition: StpContai
 
 export const getTaskDefinitionTemplateOverrideFns = ({
   resource,
-  hotSwapDeploy,
   taskDefinitionLogicalName = cfLogicalNames.ecsTaskDefinition(resource.name),
   imageContainerNameOf = (containerName) => containerName
 }: {
   resource: StpContainerWorkload;
-  hotSwapDeploy?: boolean;
   taskDefinitionLogicalName?: string;
   /** The container whose image a container runs, when it's not its own. */
   imageContainerNameOf?: (containerName: string) => string;
@@ -685,23 +680,6 @@ export const getTaskDefinitionTemplateOverrideFns = ({
         if (imageUrl) {
           containerDef.Image = imageUrl;
         }
-        // The release command's log configuration names its own log group, whichever way it deploys.
-        if (
-          hotSwapDeploy &&
-          containerDef.LogConfiguration &&
-          taskDefinitionLogicalName === cfLogicalNames.ecsTaskDefinition(resource.name)
-        ) {
-          // we also substitute log group name with actual name; containers without awslogs
-          // (disabled logging) have nothing to substitute
-          requirePresent(
-            (containerDef.LogConfiguration as LogConfiguration).Options,
-            `log configuration options of container ${valueText(containerDef.Name)}`
-          )['awslogs-group'] = awsResourceNames.containerLogGroup({
-            stackName: calculatedStackOverviewManager.context.stackName,
-            stpResourceName: resource.name,
-            containerName: containerDef.Name as string
-          });
-        }
       });
     },
     // @note we can't set this upfront, because the parameters are only known after entire template has been resolved
@@ -710,8 +688,7 @@ export const getTaskDefinitionTemplateOverrideFns = ({
         .Properties as TaskDefinitionProperties;
 
       const variablesToInject = getResolvedConnectToEnvironmentVariables({
-        connectTo: resource.connectTo,
-        localResolve: hotSwapDeploy
+        connectTo: resource.connectTo
       });
 
       (templateResourceProps.ContainerDefinitions as ContainerDefinition[]).forEach((containerDef) => {

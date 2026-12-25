@@ -52,6 +52,11 @@ describe('wrapLine', () => {
     expect(wrapLine(url, 20)).toEqual([url]);
   });
 
+  test('keeps a command on one line, so it can be copied', () => {
+    const command = `  stacktape container exec --resource-name api --command 'sh -c "tar -czf - -C /data ."' > api.tar.gz`;
+    expect(wrapLine(command, 40)).toEqual([command]);
+  });
+
   test('keeps colors and links, and measures them as zero width', () => {
     const link = '\x1b]8;;https://stacktape.com\x07stacktape.com\x1b]8;;\x07';
     const lines = wrapLine(`\x1b[32m✓\x1b[39m Open ${link} to see the stage now`, 24);

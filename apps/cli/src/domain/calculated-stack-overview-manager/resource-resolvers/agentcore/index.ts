@@ -222,8 +222,7 @@ const resolveAgentCoreRuntimes = () => {
     templateManager.addFinalTemplateOverrideFn(async (template) => {
       const props = template.Resources[cfLogicalName].Properties as RuntimeProperties;
       const variablesToInject = getResolvedConnectToEnvironmentVariables({
-        connectTo: runtime.connectTo,
-        localResolve: false
+        connectTo: runtime.connectTo
       });
       const currentVariables = (props.EnvironmentVariables || {}) as Record<string, CloudFormationValue<string>>;
       props.EnvironmentVariables = currentVariables;

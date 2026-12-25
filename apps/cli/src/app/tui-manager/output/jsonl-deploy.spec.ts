@@ -581,7 +581,7 @@ describe('a fast deploy of a web resource on the --agent wire', () => {
       });
       operationProgress.setPhase('DEPLOY');
       await performFastDeploy({
-        plan: { functions: [serverFunction], services: [], layers: [] },
+        plan: { functions: [serverFunction], services: [], releaseTasks: new Map(), layers: [] },
         recordRelease: false,
         progress: operationProgress,
         deploymentArtifacts: deploymentArtifactManager

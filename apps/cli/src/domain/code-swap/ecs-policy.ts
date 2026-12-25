@@ -4,8 +4,6 @@ import { z } from 'zod';
 import type { StpContainerWorkload } from '../config-manager/resolved-types/multi-container-workloads';
 import { unsupportedReason } from './eligibility';
 import { capacityWithOverrides, supervisorHealthCheck, supervisorStopBudget } from './ecs-budget';
-import type { KnownCloudFormationResource } from '@stacktape/cloudformation/resource';
-import type { ContainerDefinition, KeyValuePair } from '@stacktape/cloudformation/resources/aws-ecs-taskdefinition';
 
 export class NotRoutableError extends Error {}
 
@@ -26,19 +24,6 @@ export const retryWhileNotRoutable = async <T>(
       if (!(error instanceof NotRoutableError) || Date.now() >= deadline) throw error;
       await Bun.sleep(retryDelayMs);
     }
-  }
-};
-
-export const resolveStatusRole = (
-  definition: KnownCloudFormationResource<'AWS::ECS::TaskDefinition'>,
-  roleId: string
-) => {
-  for (const container of definition.Properties.ContainerDefinitions as ContainerDefinition[]) {
-    if (container.Essential === false) continue;
-    const environment = container.Environment as KeyValuePair[] | undefined;
-    const role = environment?.find((entry) => entry.Name === 'STP_SUPERVISOR_ROLE_ID');
-    if (role) role.Value = roleId;
-    else container.Environment = [...(environment ?? []), { Name: 'STP_SUPERVISOR_ROLE_ID', Value: roleId }];
   }
 };
 

@@ -54,7 +54,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
-import { cloudformationDiff } from '@utils/cloudformation-diff';
+import { cloudformationDiff, diffTemplates } from '@utils/cloudformation-diff';
 import { wait, compareCodeUnits } from '@utils/misc';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import type { EarlyDelete } from './early-deletes';
@@ -1850,9 +1850,7 @@ class StackManager {
       }
     };
     const templateDiff =
-      cfStackAction === 'update'
-        ? cloudformationDiff().diffTemplate(templateManager.oldTemplate, updatedTemplate)
-        : undefined;
+      cfStackAction === 'update' ? diffTemplates(templateManager.oldTemplate, updatedTemplate) : undefined;
     const changeLists = formatChangeSummary({ cfStackAction, templateDiff }).lists;
     const { totalSeconds, resourceEstimatesSeconds } = getStackDeploymentEstimate({
       cfStackAction,

@@ -16,6 +16,8 @@ import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_uti
 import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
 import { potentiallyPromptBeforeEndingWorkflowRuns } from '../_utils/common';
+import { readDeployedTaskDefinitions } from '../_utils/cw-deployment';
+import { confirmLosingFiles, warnAboutLostFileSystems } from '../_utils/lost-file-systems';
 import {
   endInternalWorkflowRuns,
   featuresOfRelease,
@@ -48,7 +50,7 @@ type RollbackSpinner = {
 
 type RollbackExecutionOperation = {
   /** Asks before the target release deletes or replaces durable workflows with runs in progress. */
-  confirmWorkflowRuns?: (targetVersion: string) => Promise<{ abort: boolean }>;
+  confirm?: (targetVersion: string) => Promise<{ abort: boolean }>;
   /** Refuses a target release that breaks the capacity rules (`checkRollbackCapacity`). Must not change anything. */
   checkSpotCapacity?: (targetVersion: string) => Promise<void>;
   /** Shares the stack lock the rollback took when it started. */
@@ -320,8 +322,10 @@ const readStageTypeOfRelease = async (version: string): Promise<string | undefin
   return typeof stageType === 'string' ? stageType : undefined;
 };
 
-/** Checks the target release's template against the deployed one, before the rollback copies anything for it. */
-const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) => {
+/** What the rollback may destroy, asked before it copies or changes anything. */
+const confirmBeforeRollback = async (targetVersion: string) => {
+  const withFilesInside = await warnAboutLostFileSystems(await readDeployedTaskDefinitions());
+  if (!(await confirmLosingFiles(withFilesInside))) return { abort: true };
   const newTemplate = await deploymentArtifactManager.getTemplate({ version: targetVersion });
   const confirmation = await potentiallyPromptBeforeEndingWorkflowRuns({ newTemplate });
   if (confirmation.abort) return confirmation;
@@ -342,7 +346,7 @@ const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) => {
 };
 
 export const executeRollbackOperation = async ({
-  confirmWorkflowRuns = confirmWorkflowRunsBeforeRollback,
+  confirm = confirmBeforeRollback,
   checkSpotCapacity,
   addBoundaryToDeployedRoles: addBoundary,
   holdLock = holdStackLock,
@@ -384,7 +388,7 @@ export const executeRollbackOperation = async ({
   await verifyArtifactsExist({ deploymentArtifacts, targetVersion, tui });
 
   // The target release may predate a durable workflow, or replace its function: its runs in progress would fail.
-  const { abort } = await confirmWorkflowRuns(targetVersion);
+  const { abort } = await confirm(targetVersion);
   if (abort) return null;
 
   // Check rollback safety and warn

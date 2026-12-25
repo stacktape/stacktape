@@ -289,11 +289,9 @@ export const resolveBatchJobs = async () => {
 };
 
 const getJobDefinitionTemplateOverrideFns = ({
-  resource,
-  hotSwapDeploy
+  resource
 }: {
   resource: StpBatchJob;
-  hotSwapDeploy?: boolean;
 }): TemplateManager['templateOverrideFunctions'][number][] => {
   return [
     async (template) => {
@@ -319,8 +317,7 @@ const getJobDefinitionTemplateOverrideFns = ({
       const devNetwork = configManager.deploymentContext.devNetwork;
       const variablesToInject = [
         ...getResolvedConnectToEnvironmentVariables({
-          connectTo: resource.connectTo,
-          localResolve: hotSwapDeploy
+          connectTo: resource.connectTo
         }),
         // A local database is not in the dev stack; the job reaches it through the dev box.
         ...(devNetwork?.batchJobs

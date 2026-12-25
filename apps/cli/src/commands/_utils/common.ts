@@ -4,7 +4,8 @@ import type { DetailedStackInfoMap } from '@domain-services/stack-info/types';
 import type { SupportedPrivateCfResourceType } from '@domain-services/cloudformation-registry-manager/types';
 import type { StacktapeCliArgs } from 'src/config/cli/types';
 import { requireAwsField } from 'src/aws/response';
-import { type ResourceImpact, type TemplateDiff, diffTemplate } from '@aws-cdk/cloudformation-diff';
+import type { ResourceImpact, TemplateDiff } from '@aws-cdk/cloudformation-diff';
+import { diffTemplates } from '@utils/cloudformation-diff';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { templateManager } from '@domain-services/template-manager';
 import { join } from 'node:path';
@@ -91,7 +92,7 @@ export const potentiallyPromptBeforeEndingWorkflowRuns = async ({
   newTemplate: CloudFormationTemplate;
 }): Promise<{ abort: boolean; internalWorkflowsEnded: InternalWorkflowEnded[] }> => {
   const { workflowRunsAtRisk, internalWorkflowsEnded } = await findWorkflowRunsEndedByOperation(
-    diffTemplate(templateManager.oldTemplate, newTemplate),
+    diffTemplates(templateManager.oldTemplate, newTemplate),
     newTemplate
   );
   if (!workflowRunsAtRisk.length) return { abort: false, internalWorkflowsEnded };

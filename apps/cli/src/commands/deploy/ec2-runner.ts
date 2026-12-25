@@ -22,6 +22,8 @@ import { gitInfoManager } from '@utils/git-info-manager';
 import { getDetailedStackInfoMap } from '@utils/stack-info-map-diff';
 import { getAwsSynchronizedTime } from '@utils/time';
 import { SsmExecuteScriptCloudwatchLogPrinter } from '@utils/cloudwatch-logs';
+import { readDeployedTaskDefinitions } from '../_utils/cw-deployment';
+import { confirmLosingFiles, warnAboutLostFileSystems } from '../_utils/lost-file-systems';
 import { potentiallyPromptBeforeOperation, saveDetailedStackInfoMap } from '../_utils/common';
 import { initializeRemoteDeployOperation } from '../_utils/initialization';
 import { ensureMissingSecretsCreated } from '../_utils/secret-preflight';
@@ -52,6 +54,11 @@ export const deployWithEc2Runner = async () => {
   const { abort } = await potentiallyPromptBeforeOperation({ cfTemplateDiff });
   if (abort) {
     // A declined update is a cancellation: exit code 130, as for a local deploy.
+    throw new UserCancelledError();
+  }
+
+  // The runner cannot ask, and whether it replaces these containers is known only there.
+  if (!(await confirmLosingFiles(await warnAboutLostFileSystems(await readDeployedTaskDefinitions())))) {
     throw new UserCancelledError();
   }
 

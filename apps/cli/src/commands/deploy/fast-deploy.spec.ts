@@ -83,7 +83,7 @@ const progress = { run: (_spec: unknown, work: (activity: Activity) => unknown) 
 describe('a fast deployment with shared layers', () => {
   test('leaves functions pending when release recording fails, and records the retry before confirming tags', async () => {
     steps.length = 0;
-    const plan = { functions: [lambda('api')], services: [], layers: [] } as FastDeployPlan;
+    const plan = { functions: [lambda('api')], services: [], releaseTasks: new Map(), layers: [] } as FastDeployPlan;
     let failRecording = true;
     const deploymentArtifacts = {
       recordFastRelease: async () => {
@@ -285,18 +285,16 @@ const deploy = async (services: [StpContainerWorkload, RollingUpdateFinish, bool
     functions: [],
     services: services.map(([workload, , supervisor]) => ({
       workload,
-      newCfTaskDefinition: {
-        Properties: {
-          ContainerDefinitions: workload.containers.map((container) => ({
-            Name: container.name,
-            Essential: container.essential,
-            HealthCheck: supervisor
-              ? { Command: ['CMD', '/stacktape-supervisor', 'readiness'] }
-              : container.internalHealthCheck
-                ? { Command: container.internalHealthCheck.healthCheckCommand }
-                : undefined
-          }))
-        }
+      taskDefinition: {
+        containerDefinitions: workload.containers.map((container) => ({
+          name: container.name,
+          essential: container.essential,
+          healthCheck: supervisor
+            ? { command: ['CMD', '/stacktape-supervisor', 'readiness'] }
+            : container.internalHealthCheck
+              ? { command: container.internalHealthCheck.healthCheckCommand }
+              : undefined
+        }))
       }
     })),
     layers: []
@@ -365,11 +363,10 @@ describe('planning a fast deployment of a durable workflow', () => {
       return { workloadName: name, aliasName, durable, needsUpdate: true, layers: [], changedLayers: [] };
     };
     const config = {
-      invalidatePotentiallyChangedDirectiveResults: () => {},
       allContainerWorkloads: [],
       allLambdasEligibleForHotswap: functions.map(({ name }) => ({ name }))
     } as unknown as Parameters<typeof planFastDeploy>[0]['config'];
-    return planFastDeploy({ config }).finally(() => {
+    return planFastDeploy({ config, definitions: new Map() }).finally(() => {
       hotswapInformation = () => ({});
     });
   };

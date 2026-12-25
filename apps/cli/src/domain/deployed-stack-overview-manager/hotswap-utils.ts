@@ -1,8 +1,7 @@
-import type { KnownCloudFormationResource } from '@stacktape/cloudformation/resource';
 import type { ResourceDifference } from '@aws-cdk/cloudformation-diff';
 import type { ContainerDefinition, TaskDefinition as SdkTaskDefinition } from '@aws-sdk/client-ecs';
 import { tagNames } from '@stacktape/naming/tag-names';
-import { lowerCaseFirstCharacterOfObjectKeys, serialize } from '@utils/misc';
+import { serialize } from '@utils/misc';
 import isEqual from 'lodash/isEqual';
 import orderBy from 'lodash/orderBy';
 
@@ -165,35 +164,20 @@ const pickComparedContainerProperties = (container: ContainerDefinition): Contai
   });
 };
 
-/**
- * Whether the service runs different containers than the task definition built for this deployment. Fast deployments
- * only change images, so comparing the properties a container runs with is enough.
- */
-export const compareEcsTaskDefinitions = ({
-  calculatedTaskDefinition,
-  currentTaskDefinition,
-  ignoreImages = false
-}: {
-  ignoreImages?: boolean;
-  calculatedTaskDefinition: KnownCloudFormationResource<'AWS::ECS::TaskDefinition'>;
-  currentTaskDefinition: SdkTaskDefinition;
-}) => {
-  const calculatedContainers = (
-    lowerCaseFirstCharacterOfObjectKeys(
-      calculatedTaskDefinition.Properties.ContainerDefinitions
-    ) as ContainerDefinition[]
-  ).map(pickComparedContainerProperties);
-  if (!currentTaskDefinition.containerDefinitions) {
-    throw new Error(`ECS returned task definition ${currentTaskDefinition.taskDefinitionArn} without containers.`);
-  }
-  const currentContainers = currentTaskDefinition.containerDefinitions.map(pickComparedContainerProperties);
-  const normalize = (containers: ReturnType<typeof pickComparedContainerProperties>[]) =>
-    orderBy(
-      containers.map(({ image, ...container }) => ({
+/** Whether two task definitions differ only in the images of their essential containers, which a code swap replaces. */
+export const runsSameConfiguration = (
+  running: Pick<SdkTaskDefinition, 'containerDefinitions' | 'volumes'>,
+  next: Pick<SdkTaskDefinition, 'containerDefinitions' | 'volumes'>
+) => {
+  const normalize = ({ containerDefinitions = [], volumes = [] }: typeof running) => ({
+    volumes: orderBy(volumes, ['name']),
+    containers: orderBy(
+      containerDefinitions.map(pickComparedContainerProperties).map(({ image, ...container }) => ({
         ...container,
-        image: ignoreImages && container.essential !== false ? undefined : image
+        image: container.essential === false ? image : undefined
       })),
       ['name']
-    );
-  return { needsUpdate: !isEqual(normalize(calculatedContainers), normalize(currentContainers)) };
+    )
+  });
+  return isEqual(normalize(running), normalize(next));
 };

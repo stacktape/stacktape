@@ -422,31 +422,6 @@ export const getRandomNumberFromInterval = (min: number, max: number) => {
   return Math.random() * (max - min) + min;
 };
 
-export const lowerCaseFirstCharacterOfEveryWord = (sentence: string, wordSeparator: string = '.') => {
-  return sentence.split(wordSeparator).map(lowerCaseFirstCharacter).join(wordSeparator);
-};
-
-export const lowerCaseFirstCharacterOfObjectKeys = (val: unknown, skipKeyFunction?: (key: string) => boolean): any => {
-  if (val == null || typeof val !== 'object') {
-    return val;
-  }
-  if (Array.isArray(val)) {
-    return val.map((v) => lowerCaseFirstCharacterOfObjectKeys(v, skipKeyFunction));
-  }
-  const ret: { [k: string]: unknown } = {};
-  for (const [k, v] of Object.entries(val)) {
-    ret[skipKeyFunction && skipKeyFunction(k) ? k : lowerCaseFirstCharacter(k)] = lowerCaseFirstCharacterOfObjectKeys(
-      v,
-      skipKeyFunction
-    );
-  }
-  return ret;
-};
-
-const lowerCaseFirstCharacter = (str: string): string => {
-  return str.length > 0 ? `${str[0].toLowerCase()}${str.slice(1)}` : str;
-};
-
 export const removeColoringFromString = (str: string) =>
   // eslint-disable-next-line no-control-regex
   str.replace(/[\u001B\u009B][[()#;?]*(?:\d{1,4}(?:;\d{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '');

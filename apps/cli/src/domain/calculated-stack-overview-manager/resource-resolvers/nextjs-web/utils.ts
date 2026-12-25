@@ -217,8 +217,7 @@ export const getAssetReplacerTemplateOverride =
 
     if (nextjsWeb._nestedResources.serverEdgeFunction) {
       const variablesToInject = getResolvedConnectToEnvironmentVariables({
-        connectTo: nextjsWeb.connectTo,
-        localResolve: false
+        connectTo: nextjsWeb.connectTo
       });
       const envVars = mergeConnectToEnvironmentVariables(
         await resolveDirectivesForEnvironmentVariables({
