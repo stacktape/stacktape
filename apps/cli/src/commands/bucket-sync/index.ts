@@ -5,7 +5,6 @@ import type { AwsCloudFront } from 'src/aws/cloudfront';
 import type { AwsS3, S3SyncInfo } from 'src/aws/s3';
 import { requireAwsField } from 'src/aws/response';
 import { isAbsolute, join } from 'node:path';
-import { applicationManager } from '@application-services/application-manager';
 import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
@@ -145,8 +144,7 @@ export const commandBucketSync = async (dependencies: Partial<BucketSyncCommandD
             lastProgressPercent = progressPercent;
           }
         },
-        deleteRemoved: true,
-        beforeDelete: applicationManager.stopIfInterrupted
+        deleteRemoved: true
       });
       sync.succeed({
         message: `Files deleted from bucket: ${stats.deleteAmount}. Total files in destination bucket: ${stats.filesFound}.`,

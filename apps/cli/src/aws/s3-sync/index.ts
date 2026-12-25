@@ -32,11 +32,6 @@ import { MultipartETag } from './multipart-etag';
 const { mkdirp, remove } = fsExtra;
 const MAX_PUTOBJECT_SIZE = 5 * 1024 * 1024 * 1024;
 const MAX_DELETE_COUNT = 1000;
-/**
- * How many batch deletes to send to a bucket at a time. S3 counts every key of a batch against the bucket's request rate
- * and answers `SlowDown` when many batches arrive at once.
- */
-export const MAX_PARALLEL_DELETE_BATCHES = 4;
 const MIN_MULTIPART_SIZE = 5 * 1024 * 1024;
 const TO_UNIX_RE = new RegExp(quotemeta(path.sep), 'g');
 
@@ -146,11 +141,6 @@ type RetryOperation<Result> = (callback: RetryCallback<Result>) => void;
 export class S3Sync {
   public s3: S3;
   public s3Pend: Pend;
-  private s3DeletePend: Pend;
-  /** Runs before every delete request, retries included. It can stop the request by throwing or by never returning. */
-  public beforeDelete?: () => Promise<void>;
-  /** Set when a part of the sync failed. Deletes that still wait for their turn or for a retry are then not sent. */
-  public deletesStopped = false;
   public s3RetryCount: number;
   public s3RetryDelay: number;
   public multipartUploadThreshold: number;
@@ -163,21 +153,7 @@ export class S3Sync {
     options.s3Plugins.forEach((plugin) => {
       this.s3.middlewareStack.use(plugin);
     });
-    this.s3.middlewareStack.add(
-      (next, { commandName }) =>
-        async (args) => {
-          if (commandName === 'DeleteObjectsCommand') {
-            if (this.deletesStopped) {
-              throw Object.assign(new Error('Not sent, because the sync has failed.'), { retryable: false });
-            }
-            await this.beforeDelete?.();
-          }
-          return next(args);
-        },
-      { step: 'deserialize', name: 'stpBeforeDelete', priority: 'low' }
-    );
     this.s3Pend = new Pend({ max: 20 });
-    this.s3DeletePend = new Pend({ max: MAX_PARALLEL_DELETE_BATCHES });
     this.s3RetryCount = options.s3RetryCount || 3;
     this.s3RetryDelay = options.s3RetryDelay || 1000;
     this.multipartUploadThreshold = options.multipartUploadThreshold || 20 * 1024 * 1024;
@@ -195,31 +171,32 @@ export class S3Sync {
   }
 
   deleteObjects(s3Params: DeleteObjectsParams) {
-    const slices = chunkArray(s3Params.Delete.Objects, MAX_DELETE_COUNT);
+    const params = {
+      Bucket: s3Params.Bucket,
+      Delete: extend({}, s3Params.Delete),
+      MFA: s3Params.MFA
+    };
+    const slices = chunkArray(params.Delete.Objects, MAX_DELETE_COUNT);
     const pend = new Pend();
 
     const ee = Object.assign(new EventEmitter<ProgressEvents & { data: [DeleteObjectsCommandOutput | undefined] }>(), {
       progressAmount: 0,
-      progressTotal: s3Params.Delete.Objects.length
+      progressTotal: params.Delete.Objects.length
     });
 
     slices.forEach((slice) => {
       pend.go((cb: PendCallback) => {
         doWithRetry<DeleteObjectsCommandOutput>(
           (innerCb) => {
-            this.s3DeletePend.go(async (pendCb: PendCallback) => {
+            this.s3Pend.go(async (pendCb: PendCallback) => {
+              params.Delete.Objects = slice;
               try {
-                const data = await this.s3.deleteObjects({
-                  Bucket: s3Params.Bucket,
-                  Delete: { ...s3Params.Delete, Objects: slice },
-                  MFA: s3Params.MFA
-                });
+                const data = await this.s3.deleteObjects(params);
                 pendCb();
                 innerCb(null, data);
               } catch (err) {
-                // First: when this was the last try, it stops the delete that `pendCb` starts next.
-                innerCb(err);
                 pendCb();
+                innerCb(err);
               }
             });
           },
@@ -227,7 +204,6 @@ export class S3Sync {
           this.s3RetryDelay,
           (err, data) => {
             if (err) {
-              this.deletesStopped = true;
               cb(err);
             } else {
               ee.progressAmount += slice.length;
@@ -888,18 +864,12 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean) 
       }
     };
     const deleter = self.deleteObjects(deleteParams);
-    let kept = 0;
     deleter.on('error', handleError);
-    deleter.on('data', (result) => {
-      kept += result?.Errors?.length ?? 0;
-    });
     deleter.on('end', () => {
       if (fatalError) {
         return;
       }
-      // S3 can refuse single files in a successful answer. They stay in the bucket, and the sync goes on without them.
-      ee.deleteTotal -= kept;
-      ee.deleteAmount += thisObjectsToDelete.length - kept;
+      ee.deleteAmount += thisObjectsToDelete.length;
       ee.emit('progress');
       checkDoMoreWork();
     });
@@ -1242,7 +1212,6 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean) 
       return;
     }
     fatalError = true;
-    self.deletesStopped = true;
     ee.emit('error', error);
   }
 

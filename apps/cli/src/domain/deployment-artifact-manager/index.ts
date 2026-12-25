@@ -470,9 +470,9 @@ class DeploymentArtifactManager {
             if (!versions.length) break;
             // After the list: what a deploy that took the lock over uploads is not in it.
             await lock.confirm();
-            await awsSdkManager.s3.deleteObjects(bucketName, versions, {
-              // A failed first deploy gets here as part of its cleanup, which Ctrl+C must not stop.
-              beforeBatch: operation === 'delete' ? this.#beforeDeleteOfCommand(lock) : lock.confirmIfStale
+            await awsSdkManager.s3.emptyBucket(bucketName, versions, {
+              // A failed first deploy gets here in its cleanup, which goes on after Ctrl+C.
+              beforeRequest: operation === 'delete' ? this.#beforeEmptyingRequest(lock) : lock.confirmIfStale
             });
           }
           // While the lock is held: without it, another deploy may already push images.
@@ -1126,7 +1126,6 @@ class DeploymentArtifactManager {
         uploadConfiguration,
         bucketName,
         deleteRemoved,
-        beforeDelete: applicationManager.stopIfInterrupted,
         onProgress: ({ progressPercent }) =>
           upload.update({
             note: `${progressPercent}%`,
@@ -1707,14 +1706,8 @@ class DeploymentArtifactManager {
     });
   };
 
-  /**
-   * Runs before every request with which a command deletes objects. After Ctrl+C no more of them are sent, also while the
-   * cleanup still holds the lock.
-   */
-  #beforeDeleteOfCommand = (lock?: Pick<StackLockGuard, 'confirmIfStale'>) => async () => {
-    await applicationManager.stopIfInterrupted();
+  #beforeEmptyingRequest = (lock?: Pick<StackLockGuard, 'confirmIfStale'>) => async () => {
     await lock?.confirmIfStale();
-    // Ctrl+C can come while the lock is confirmed.
     await applicationManager.stopIfInterrupted();
   };
 
@@ -1728,17 +1721,17 @@ class DeploymentArtifactManager {
       ([_bucketName, objects]) => objects.length
     );
     const notEmptied = new Set(nonEmptyBuckets.map(([bucketName]) => bucketName));
-    const beforeBatch = this.#beforeDeleteOfCommand(lock);
+    const beforeRequest = this.#beforeEmptyingRequest(lock);
     try {
       await Promise.all([
         this.deleteAllImages({ lock }),
         // Without a lock the deployment bucket did not exist. One that exists by now belongs to a newer deploy.
         lock && this.deleteAllObjects({ keepStackLock: true, lock }),
         ...nonEmptyBuckets.map(async ([bucketName, objects]) => {
-          await awsSdkManager.s3.deleteObjects(bucketName, objects as ObjectIdentifier[], { beforeBatch });
+          await awsSdkManager.s3.emptyBucket(bucketName, objects as ObjectIdentifier[], { beforeRequest });
           // after first delete, we need to list all versions (including delete markers) and delete them
           const versionedObjects = await awsSdkManager.s3.listObjectVersions(bucketName);
-          await awsSdkManager.s3.deleteObjects(bucketName, versionedObjects as ObjectIdentifier[], { beforeBatch });
+          await awsSdkManager.s3.emptyBucket(bucketName, versionedObjects as ObjectIdentifier[], { beforeRequest });
           notEmptied.delete(bucketName);
         })
       ]);
@@ -1791,9 +1784,9 @@ class DeploymentArtifactManager {
     try {
       // Every key must be gone before the bucket can be deleted. S3 reports a key it could not delete inside a
       // successful answer, and without looking there the failure would only show up as "the bucket is not empty".
-      await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions, {
+      await awsSdkManager.s3.emptyBucket(this.deploymentBucketName, versions, {
         checkEachKey: true,
-        beforeBatch: this.#beforeDeleteOfCommand(lock)
+        beforeRequest: this.#beforeEmptyingRequest(lock)
       });
     } catch (err) {
       if (lock && !lock.isHeld()) throw err;
@@ -2700,8 +2693,7 @@ class DeploymentArtifactManager {
         if (toDelete.length) {
           await awsSdkManager.s3.deleteObjects(
             bucketName,
-            toDelete.map((obj) => ({ Key: obj.Key })),
-            { beforeBatch: this.#beforeDeleteOfCommand() }
+            toDelete.map((obj) => ({ Key: obj.Key }))
           );
         }
 
