@@ -836,6 +836,18 @@ describe('a process that freezes for longer than the lock lasts deletes nothing 
       expect(userObjects.has('report.pdf')).toBe(true);
     });
 
+    test('and deletes no object after Ctrl+C, also while it still holds the lock', async () => {
+      await seedStack();
+      const lock = await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'delete' });
+      applicationManager.isInterrupted = true;
+      void manager.deleteAllArtifacts({ lock });
+      void manager.deleteAllObjects({ lock });
+      await Bun.sleep(20);
+      expect(lock.isHeld()).toBe(true);
+      expect(objects!.has('api/v000001-aaaa.zip')).toBe(true);
+      expect(userObjects.has('report.pdf')).toBe(true);
+    });
+
     test('and leaves a deployment bucket that did not exist when the delete started', async () => {
       await seedStack();
       // The stack's images are its own; the repository and the bucket belong to a deploy that has no lock yet.

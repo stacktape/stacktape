@@ -16,6 +16,7 @@ import {
   DeleteBucketCommand,
   DeleteBucketPolicyCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetBucketPolicyCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -37,11 +38,13 @@ import { CliError } from '@utils/errors';
 import { pascalCase } from 'change-case';
 import fsExtra from 'fs-extra';
 import path from 'node:path';
-import { DELETE_BATCH_SIZE, deleteObjectBatch, MAX_PARALLEL_DELETE_BATCHES } from './s3-batch-delete';
-import { type S3Sync } from './s3-sync';
+import { MAX_PARALLEL_DELETE_BATCHES, type S3Sync } from './s3-sync';
 import { automaticUploadFilterPresets, isS3NativeUploadHeader } from './s3-upload-options';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
+
+/** What S3 says about a key of a batch delete that it could not delete right now. */
+const TEMPORARY_KEY_ERRORS = new Set(['SlowDown', 'InternalError', 'ServiceUnavailable']);
 
 /**
  * S3 refuses to create or delete a bucket name while an earlier operation on it settles ("OperationAborted"), for
@@ -550,10 +553,13 @@ export class AwsS3 {
     },
     bucketName,
     deleteRemoved,
+    beforeDelete,
     onProgress
   }: {
     bucketName: string;
     deleteRemoved?: boolean;
+    /** Runs before every delete request, retries included, and stops it by never returning. */
+    beforeDelete?: () => Promise<void>;
     onProgress: (params: S3SyncInfo) => unknown;
     uploadConfiguration: DirectoryUpload;
   }): Promise<S3SyncInfo> => {
@@ -568,6 +574,7 @@ export class AwsS3 {
     const finalFilters = (headersPreset ? automaticUploadFilterPresets[headersPreset] : []).concat(fileOptions || []);
     const syncClient =
       disableS3TransferAcceleration === true ? this.#createSyncClient() : this.#createAcceleratedSyncClient();
+    syncClient.beforeDelete = beforeDelete;
     const uploader = syncClient.uploadDir({
       localDir: directoryPath,
       deleteRemoved,
@@ -669,11 +676,14 @@ export class AwsS3 {
   };
 
   /**
+   * Deletes the objects in batches of 1000. After the first failure, no other batch is sent.
+   *
    * `checkEachKey`: fail when S3 could not delete one of the keys. A batch delete answers with success also when some
    * keys failed, and lists those in its answer. Emptying a bucket before it is deleted needs every key gone; removing
    * old artifacts after a deploy does not, and keeps ignoring a key that could not be removed.
    *
-   * `beforeBatch` runs right before each request, retries included, and stops the deletion by throwing.
+   * `beforeBatch` runs right before each request, retries included. It stops the request by throwing, or by never
+   * returning once the command is interrupted.
    */
   deleteObjects = async (
     bucketName: string,
@@ -685,40 +695,44 @@ export class AwsS3 {
       .filter((object) => object?.Key)
       .map(({ Key, VersionId }) => (VersionId ? { Key, VersionId } : { Key }));
     if (validObjectKeys.length) {
-      const client = this.#createClient();
       const results: DeleteObjectsCommandOutput[] = [];
-      let stopped: { reason: unknown } | undefined;
-      const stop = (reason: unknown): never => {
-        stopped ??= { reason };
-        throw stopped.reason;
-      };
+      let stopped = false;
+      let refused: { reason: unknown } | undefined;
       const beforeRequest = async () => {
-        // One batch failed for good. The others stop too, also those that wait to try again.
-        if (stopped) throw stopped.reason;
-        await beforeBatch?.().catch(stop);
+        if (stopped) throw new Error('Not sent, because another batch has failed.');
+        await beforeBatch?.().catch((reason) => {
+          refused ??= { reason };
+          throw reason;
+        });
       };
-      // The client repeats a failed request by itself as well.
+      const client = this.#createClient();
+      // The client repeats a failed request by itself.
       this.#runBeforeRequests(client, beforeRequest);
-      await processConcurrently(
-        chunkArray(validObjectKeys, DELETE_BATCH_SIZE).map((Objects) => async () => {
-          const input = { Bucket: bucketName, Delete: { Objects } };
-          results.push(
-            await deleteObjectBatch({ client, input, beforeRequest })
-              .catch((error) => (stopped ? stop(error) : errorHandler(error)))
-              .catch(stop)
+      const deleteBatch = async (Objects: ObjectIdentifier[]) => {
+        await beforeRequest();
+        const result = await client.send(new DeleteObjectsCommand({ Bucket: bucketName, Delete: { Objects } }));
+        const errors = result.Errors ?? [];
+        // S3 may accept a key it was too busy for later. A key it refuses for another reason explains the failure better.
+        const reported = errors.find(({ Code }) => !TEMPORARY_KEY_ERRORS.has(Code ?? '')) ?? errors[0];
+        if (checkEachKey && reported) {
+          throw new Error(
+            `${errors.length} object${errors.length === 1 ? '' : 's'} could not be deleted. The first: ${reported.Key} (${reported.Code}: ${reported.Message}).`
           );
+        }
+        results.push(result);
+      };
+      await processConcurrently(
+        chunkArray(validObjectKeys, 1000).map((batch) => async () => {
+          try {
+            await deleteBatch(batch);
+          } catch (error) {
+            stopped = true;
+            if (refused) throw refused.reason;
+            errorHandler(error as Error);
+          }
         }),
         MAX_PARALLEL_DELETE_BATCHES
       );
-      const failed = results.flatMap((result) => result?.Errors ?? []);
-      if (checkEachKey && failed.length) {
-        const [{ Key, Code, Message }] = failed as [{ Key?: string; Code?: string; Message?: string }];
-        errorHandler(
-          new Error(
-            `${failed.length} of ${validObjectKeys.length} objects could not be deleted. The first: ${Key} (${Code}: ${Message}).`
-          )
-        );
-      }
       return results;
     }
     return Promise.resolve();

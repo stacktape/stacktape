@@ -470,7 +470,10 @@ class DeploymentArtifactManager {
             if (!versions.length) break;
             // After the list: what a deploy that took the lock over uploads is not in it.
             await lock.confirm();
-            await awsSdkManager.s3.deleteObjects(bucketName, versions, { beforeBatch: lock.confirmIfStale });
+            await awsSdkManager.s3.deleteObjects(bucketName, versions, {
+              // A failed first deploy gets here as part of its cleanup, which Ctrl+C must not stop.
+              beforeBatch: operation === 'delete' ? this.#beforeDeleteOfCommand(lock) : lock.confirmIfStale
+            });
           }
           // While the lock is held: without it, another deploy may already push images.
           await lock.confirmIfStale();
@@ -1123,6 +1126,7 @@ class DeploymentArtifactManager {
         uploadConfiguration,
         bucketName,
         deleteRemoved,
+        beforeDelete: applicationManager.stopIfInterrupted,
         onProgress: ({ progressPercent }) =>
           upload.update({
             note: `${progressPercent}%`,
@@ -1703,6 +1707,17 @@ class DeploymentArtifactManager {
     });
   };
 
+  /**
+   * Runs before every request with which a command deletes objects. After Ctrl+C no more of them are sent, also while the
+   * cleanup still holds the lock.
+   */
+  #beforeDeleteOfCommand = (lock?: Pick<StackLockGuard, 'confirmIfStale'>) => async () => {
+    await applicationManager.stopIfInterrupted();
+    await lock?.confirmIfStale();
+    // Ctrl+C can come while the lock is confirmed.
+    await applicationManager.stopIfInterrupted();
+  };
+
   /** Empties the stack's buckets and its image repository before a stack delete. `lock` is the stack's lock. */
   deleteAllArtifacts = async ({ lock }: { lock?: StackLockGuard } = {}) => {
     const deleteArtifactsActivity = operationProgress.start({
@@ -1713,7 +1728,7 @@ class DeploymentArtifactManager {
       ([_bucketName, objects]) => objects.length
     );
     const notEmptied = new Set(nonEmptyBuckets.map(([bucketName]) => bucketName));
-    const beforeBatch = lock?.confirmIfStale;
+    const beforeBatch = this.#beforeDeleteOfCommand(lock);
     try {
       await Promise.all([
         this.deleteAllImages({ lock }),
@@ -1778,7 +1793,7 @@ class DeploymentArtifactManager {
       // successful answer, and without looking there the failure would only show up as "the bucket is not empty".
       await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions, {
         checkEachKey: true,
-        beforeBatch: lock?.confirmIfStale
+        beforeBatch: this.#beforeDeleteOfCommand(lock)
       });
     } catch (err) {
       if (lock && !lock.isHeld()) throw err;
@@ -2685,7 +2700,8 @@ class DeploymentArtifactManager {
         if (toDelete.length) {
           await awsSdkManager.s3.deleteObjects(
             bucketName,
-            toDelete.map((obj) => ({ Key: obj.Key }))
+            toDelete.map((obj) => ({ Key: obj.Key })),
+            { beforeBatch: this.#beforeDeleteOfCommand() }
           );
         }
 
