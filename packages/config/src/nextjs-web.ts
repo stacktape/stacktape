@@ -64,13 +64,17 @@ export interface NextjsWebProps extends ResourceAccessProps {
    */
   warmServerInstances?: number;
   /**
-   * #### Run SSR at CloudFront edge locations for lower latency worldwide.
+   * #### Deprecated: runs SSR on Lambda@Edge. Leave it out to run SSR in your region instead.
    *
    * ---
    *
-   * **Trade-offs:** Slower deploys, no `warmServerInstances`, no response streaming.
+   * Lambda@Edge can't handle uploads or server responses over 1 MB. It cuts off a larger upload without an error, and
+   * a larger response fails with a 502. The regional default has much higher limits.
+   *
+   * It also makes deploys slower and doesn't support `warmServerInstances` or response streaming.
    *
    * @default false
+   * @deprecated Lambda@Edge cuts off uploads over 1 MB and fails server responses over 1 MB. Leave it out to run SSR in your region instead.
    */
   useEdgeLambda?: boolean;
   /**

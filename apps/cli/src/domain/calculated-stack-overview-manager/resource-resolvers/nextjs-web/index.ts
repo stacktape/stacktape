@@ -1,4 +1,5 @@
 import { requirePresent } from '../_utils/require-present';
+import { tuiManager } from '@application-services/tui-manager';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
 import { templateManager } from '@domain-services/template-manager';
@@ -45,6 +46,11 @@ export const resolveNextjsWebs = async () => {
         revalidationInsertFunction
       }
     } = nextjsWeb;
+    if (nextjsWeb.useEdgeLambda) {
+      tuiManager.warn(
+        `nextjs-web "${nextjsWeb.name}": \`useEdgeLambda\` is deprecated. Lambda@Edge cuts off uploads over 1 MB without an error, and server responses over 1 MB fail. Remove the option to run the server in your region instead.`
+      );
+    }
     resolveBucket({ definition: bucket });
     resolveFunction({ lambdaProps: imageFunction });
     resolveFunction({ lambdaProps: revalidationFunction });

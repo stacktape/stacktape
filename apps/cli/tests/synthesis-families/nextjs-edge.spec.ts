@@ -1,0 +1,121 @@
+/**
+ * A Next.js web with `useEdgeLambda: true` puts its CDN in front of its bucket. Up to 4.3.0, CloudFormation refused to
+ * create such a site: its image function got the address of that CDN from `connectTo`, and the CDN needs the URL of the
+ * image function.
+ */
+import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
+import { isRecord } from '@utils/misc';
+import { tuiManager } from '@application-services/tui-manager';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { recordAt } from '../../scripts/support/json-path';
+import { synthesizeFixture } from '../characterization/synthesis-fixture';
+
+const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
+
+const synthesize = async (
+  name: string,
+  properties: Record<string, unknown>,
+  options: Partial<Parameters<typeof synthesizeFixture>[0]> = {}
+): Promise<CloudFormationTemplate> => {
+  const template = await synthesizeFixture({
+    compiledConfig: {
+      config: { resources: { web: { type: 'nextjs-web', properties: { appDirectory: './web', ...properties } } } },
+      transforms: {}
+    } as never,
+    workingDir: join(import.meta.dir, 'fixtures'),
+    ...options
+  });
+  if (templateOutputDirectory) {
+    await mkdir(templateOutputDirectory, { recursive: true });
+    await writeFile(join(templateOutputDirectory, `nextjs-${name}.json`), JSON.stringify(template, null, 2));
+  }
+  return template;
+};
+
+/** The resources a value refers to, which CloudFormation creates before the resource that has it. */
+const referencesIn = (value: unknown): string[] => {
+  if (Array.isArray(value)) return value.flatMap(referencesIn);
+  if (!isRecord(value)) return [];
+  return Object.entries(value).flatMap(([key, item]) => {
+    if (key === 'Ref') return [String(item)];
+    if (key === 'Fn::GetAtt') return [Array.isArray(item) ? String(item[0]) : String(item).split('.')[0]];
+    if (key !== 'Fn::Sub') return referencesIn(item);
+    const [text, variables] = Array.isArray(item) ? item : [item];
+    return [...[...String(text).matchAll(/\$\{(\w+)/g)].map(([, name]) => name), ...referencesIn(variables)];
+  });
+};
+
+const resourcesInCircles = ({ Resources }: CloudFormationTemplate) => {
+  const neededBy = (name: string) =>
+    [...referencesIn(Resources[name].Properties), ...[Resources[name].DependsOn ?? []].flat()].filter(
+      (needed) => Resources[needed]
+    );
+  return Object.keys(Resources).filter((start) => {
+    const seen = new Set<string>();
+    const queue = neededBy(start);
+    for (const name of queue) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      queue.push(...neededBy(name));
+    }
+    return seen.has(start);
+  });
+};
+
+const customDomains = [
+  {
+    domainName: 'www.example.com',
+    customCertificateArn: 'arn:aws:acm:us-east-1:123456789999:certificate/00000000-0000-0000-0000-000000000000',
+    disableDnsRecordCreation: true
+  }
+];
+
+describe('a Next.js web at the edge', () => {
+  test.each([
+    ['without a domain', { consoleConnected: false }, {}],
+    ['with a default domain', { identity: { projectName: 'edge' } }, {}],
+    ['with a custom domain', {}, { customDomains }]
+  ] as const)('%s, refers to no resource that needs it', async (name, options, properties) => {
+    const template = await synthesize(
+      `edge-${name.replaceAll(' ', '-')}`,
+      { useEdgeLambda: true, ...properties },
+      options
+    );
+    expect(resourcesInCircles(template)).toEqual([]);
+  });
+
+  test('has an image function that can read the images of the site', async () => {
+    const template = await synthesize('edge-images', { useEdgeLambda: true });
+    const { Environment } = recordAt(template.Resources.WebImageFunctionFunction, 'Properties');
+    expect(recordAt(Environment, 'Variables')).toMatchObject({
+      BUCKET_NAME: { Ref: 'WebBucketBucket' },
+      BUCKET_KEY_PREFIX: '_assets'
+    });
+    const bucketArn = { 'Fn::GetAtt': ['WebBucketBucket', 'Arn'] };
+    const policies = JSON.parse(
+      JSON.stringify(recordAt(template.Resources.WebImageFunctionRole, 'Properties').Policies)
+    ) as { PolicyDocument: { Statement: unknown[] } }[];
+    expect(policies.flatMap(({ PolicyDocument }) => PolicyDocument.Statement)).toEqual(
+      expect.arrayContaining([
+        { Effect: 'Allow', Action: ['s3:ListBucket'], Resource: [bucketArn] },
+        { Effect: 'Allow', Action: ['s3:GetObject'], Resource: [{ 'Fn::Join': ['', [bucketArn, '/_assets/*']] }] }
+      ])
+    );
+  });
+
+  test('warns that the option is deprecated, and a regional site does not', async () => {
+    const warn = spyOn(tuiManager, 'warn').mockImplementation(() => {});
+    try {
+      const deprecations = () =>
+        warn.mock.calls.filter(([message]) => message.includes('`useEdgeLambda` is deprecated'));
+      await synthesize('regional', {});
+      expect(deprecations()).toEqual([]);
+      await synthesize('edge-deprecated', { useEdgeLambda: true });
+      expect(deprecations()).toEqual([[expect.stringContaining('nextjs-web "web"')]]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

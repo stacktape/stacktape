@@ -7,7 +7,6 @@
 
 - **Dynamic Next.js apps**: SSR, ISR, middleware, or Next.js image optimization.
 - **Monorepos**: point `appDirectory` at the Next.js workspace.
-- **Global low-latency SSR**: set `useEdgeLambda: true` when edge latency justifies slower deploys and edge limits.
 
 ## When NOT to use
 
@@ -191,29 +190,14 @@ export default defineConfig(() => {
 
 ## Edge and streaming
 
+
+> **Warning:** `useEdgeLambda` is deprecated. Lambda@Edge can't handle uploads or server responses over 1 MB: it cuts off a larger upload without an error, and a larger response fails with a `502`. Leave the option out to run SSR in your region, which has much higher limits.
+
+
 Stacktape rejects `streamingEnabled: true` combined with `useEdgeLambda: true`.
 
-- `useEdgeLambda: true`: runs SSR on Lambda@Edge for lower global latency, at the cost of slower deploys and no `streamingEnabled`, `warmServerInstances`, `serverLambda.joinDefaultVpc`, `serverLambda.reservedConcurrency`, or `nodejs26.x`. Keep regional SSR unless latency measurements justify edge execution.
+- `useEdgeLambda: true` (deprecated): runs SSR on Lambda@Edge for lower global latency, at the cost of slower deploys and no `streamingEnabled`, `warmServerInstances`, `serverLambda.joinDefaultVpc`, `serverLambda.reservedConcurrency`, or `nodejs26.x`.
 - `streamingEnabled: true`: streams HTML as it renders and lifts Lambda's `6 MB` buffered response limit via [Lambda response streaming](https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html).
-
-
-Example (TypeScript):
-
-```typescript
-import { defineConfig, NextjsWeb } from 'stacktape';
-export default defineConfig(() => {
-  const web = new NextjsWeb({
-    appDirectory: './apps/web',
-    useEdgeLambda: true
-  });
-
-  return {
-    resources: {
-      web
-    }
-  };
-});
-```
 
 
 Example (TypeScript):
@@ -341,7 +325,7 @@ The SSR Lambda runs outside the VPC by default, so it cannot reach [Redis](/reso
 
 ### Should I use edge Lambda for Next.js SSR?
 
-Only when global latency data justifies slower deploys and giving up `streamingEnabled`, `warmServerInstances`, `serverLambda.joinDefaultVpc`, and `serverLambda.reservedConcurrency`. Most apps should use regional SSR.
+No. `useEdgeLambda` is deprecated, because Lambda@Edge can't handle uploads or server responses over 1 MB. Use the regional default. If your site already has the option, remove it and deploy again.
 
 ### When should I use static hosting instead of Next.js?
 
