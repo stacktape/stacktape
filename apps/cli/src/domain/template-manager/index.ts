@@ -23,6 +23,7 @@ export class TemplateManager {
   templateOverrideFunctions: ((template: CloudFormationTemplate) => Promise<void>)[] = [];
   /** The template as it stood when this invocation first finalized it. See {@link beginFinalization}. */
   #preFinalizationTemplate: CloudFormationTemplate | undefined;
+  #shownWarnings = new Set<string>();
 
   init = async ({ stackDetails, stackName }: { stackDetails: StackDetails | undefined; stackName: string }) => {
     this.#stackName = stackName;
@@ -47,7 +48,15 @@ export class TemplateManager {
     this.oldTemplate = getInitialCfTemplate();
     this.templateOverrideFunctions = [];
     this.#preFinalizationTemplate = undefined;
+    this.#shownWarnings.clear();
     this.#stackName = undefined;
+  };
+
+  /** Shows a warning about the template once. A deploy finalizes it for the user's confirmation, and again after the build. */
+  warnOnce = (message: string) => {
+    if (this.#shownWarnings.has(message)) return;
+    this.#shownWarnings.add(message);
+    tuiManager.warn(message);
   };
 
   /** The synthesis state before a pass whose result must not stay, such as deploy's confirmation preview. */

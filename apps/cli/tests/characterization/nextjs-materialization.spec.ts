@@ -396,7 +396,9 @@ describe('Next.js web materialization', () => {
       minTTL: 0,
       maxTTL: 31536000,
       cacheKeyParameters: {
-        headers: { whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept'] },
+        headers: {
+          whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization']
+        },
         cookies: { none: true },
         queryString: { all: true }
       }
@@ -490,7 +492,7 @@ describe('Next.js web materialization', () => {
     expect(asCloudformationValue(added[4].edgeFunctions?.onRequest)).toEqual(hostHeaderRewriteFunctionArn);
     expect(added[4].cachingOptions?.defaultTTL).toBe(5);
     expect(added[4].cachingOptions?.cacheKeyParameters?.headers).toEqual({
-      whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept']
+      whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization']
     });
   });
 

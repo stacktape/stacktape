@@ -260,19 +260,25 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
       isCustomCachePolicyNeeded({
         cachingOptions: definition.cdn?.cachingOptions,
         originType: definition.type,
+        stpResourceName: name,
         stackName
       })
     ) {
       const cachePolicyLogicalName = cfLogicalNames.cloudfrontCustomCachePolicy(
         name,
-        getCachePolicyHash({ cachingOptions: definition.cdn.cachingOptions })
+        getCachePolicyHash({
+          cachingOptions: definition.cdn.cachingOptions,
+          originType: definition.type,
+          stpResourceName: name,
+          stackName
+        })
       );
       if (!templateManager.getCfResourceFromTemplate(cachePolicyLogicalName)) {
         calculatedStackOverviewManager.addCfChildResource({
           cfLogicalName: cachePolicyLogicalName,
           nameChain,
           resource: getCloudfrontCustomizedCachePolicyResource({
-            stpResourceNameName: name,
+            stpResourceName: name,
             cachingOptions: definition.cdn.cachingOptions,
             originType: definition.type,
             stackName
@@ -298,19 +304,25 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
           isCustomCachePolicyNeeded({
             cachingOptions: routeRewriteRule.cachingOptions,
             originType: routeRewriteType,
+            stpResourceName: name,
             stackName
           })
         ) {
           const cachePolicyLogicalName = cfLogicalNames.cloudfrontCustomCachePolicy(
             name,
-            getCachePolicyHash({ cachingOptions: routeRewriteRule.cachingOptions })
+            getCachePolicyHash({
+              cachingOptions: routeRewriteRule.cachingOptions,
+              originType: routeRewriteType,
+              stpResourceName: name,
+              stackName
+            })
           );
           if (!templateManager.getCfResourceFromTemplate(cachePolicyLogicalName)) {
             calculatedStackOverviewManager.addCfChildResource({
               cfLogicalName: cachePolicyLogicalName,
               nameChain,
               resource: getCloudfrontCustomizedCachePolicyResource({
-                stpResourceNameName: name,
+                stpResourceName: name,
                 cachingOptions: routeRewriteRule.cachingOptions,
                 originType: routeRewriteType,
                 stackName
@@ -353,14 +365,19 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
     ) {
       const originRequestPolicyLogicalName = cfLogicalNames.cloudfrontCustomOriginRequestPolicy(
         name,
-        getOriginRequestPolicyHash({ forwardingOptions: definition.cdn.forwardingOptions })
+        getOriginRequestPolicyHash({
+          forwardingOptions: definition.cdn.forwardingOptions,
+          originType: definition.type,
+          stpResourceName: name,
+          stackName
+        })
       );
       if (!templateManager.getCfResourceFromTemplate(originRequestPolicyLogicalName)) {
         calculatedStackOverviewManager.addCfChildResource({
           cfLogicalName: originRequestPolicyLogicalName,
           nameChain,
           resource: getCloudfrontCustomizedOriginRequestPolicyResource({
-            stpResourceNameName: name,
+            stpResourceName: name,
             forwardingOptions: definition.cdn.forwardingOptions,
             originType: definition.type,
             stackName
@@ -391,14 +408,19 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
         ) {
           const originRequestPolicyLogicalName = cfLogicalNames.cloudfrontCustomOriginRequestPolicy(
             name,
-            getOriginRequestPolicyHash({ forwardingOptions: routeRewriteRule.forwardingOptions })
+            getOriginRequestPolicyHash({
+              forwardingOptions: routeRewriteRule.forwardingOptions,
+              originType: routeRewriteType,
+              stpResourceName: name,
+              stackName
+            })
           );
           if (!templateManager.getCfResourceFromTemplate(originRequestPolicyLogicalName)) {
             calculatedStackOverviewManager.addCfChildResource({
               cfLogicalName: originRequestPolicyLogicalName,
               nameChain,
               resource: getCloudfrontCustomizedOriginRequestPolicyResource({
-                stpResourceNameName: name,
+                stpResourceName: name,
                 forwardingOptions: routeRewriteRule.forwardingOptions,
                 originType: routeRewriteType,
                 stackName

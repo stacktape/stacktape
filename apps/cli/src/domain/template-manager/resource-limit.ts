@@ -30,6 +30,39 @@ export const resourceLimitWarning = (resources: CloudFormationTemplate['Resource
   )}).`;
 };
 
+/** Of each kind, the shared defaults of a stack included. AWS allows 20 in a whole account unless it raised the limit. */
+const CLOUDFRONT_POLICY_WARNING_THRESHOLD = 10;
+
+/**
+ * Policies are never changed, only replaced, and the old one is deleted after the new one is in use. An update can
+ * therefore need twice as many policies as the stack has.
+ */
+export const cloudfrontPolicyLimitWarnings = ({
+  template,
+  deployedTemplate
+}: {
+  template: CloudFormationTemplate;
+  deployedTemplate: CloudFormationTemplate | undefined;
+}): string[] =>
+  (
+    [
+      ['AWS::CloudFront::CachePolicy', 'cache policies'],
+      ['AWS::CloudFront::OriginRequestPolicy', 'origin request policies']
+    ] as const
+  ).flatMap(([type, kind]) => {
+    const idsIn = (resources: CloudFormationTemplate['Resources'] = {}) =>
+      Object.keys(resources).filter((logicalName) => resources[logicalName].Type === type);
+    const ids = idsIn(template.Resources);
+    const deployedIds = idsIn(deployedTemplate?.Resources);
+    const neededAtOnce = new Set([...ids, ...deployedIds]).size;
+    if (neededAtOnce <= CLOUDFRONT_POLICY_WARNING_THRESHOLD || neededAtOnce === deployedIds.length) return [];
+    return [
+      `This deployment needs up to ${neededAtOnce} custom CloudFront ${kind} at the same time${
+        neededAtOnce > ids.length ? `, and ${ids.length} when it is done` : ''
+      }. AWS allows 20 in an account by default, for all stacks together. If your account has no room for them, the deployment fails: ask AWS for a higher CloudFront limit in Service Quotas first.`
+    ];
+  });
+
 export const resourceLimitExceededError = (resources: CloudFormationTemplate['Resources']): CliError | undefined => {
   const count = Object.keys(resources).length;
   if (count <= CLOUDFORMATION_RESOURCE_LIMIT) return undefined;

@@ -5,6 +5,7 @@ import { tuiManager } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
 import { templateManager } from '@domain-services/template-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { deploymentArtifactManager as manager } from './index';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { getCfTemplateS3Key, getStpTemplateS3Key, PRICE_BASELINE_UNKNOWN_METADATA_KEY } from './artifact-names';
@@ -452,4 +453,34 @@ describe('the configuration a rollback stores for the next price comparison', ()
     expect(aborted).toBe(true);
     expect(remove).toHaveBeenCalledWith(expect.objectContaining({ s3Key: targetKey }));
   });
+});
+
+test('a rollback keeps the original-path header that the shared cache policy of the deployed release has', async () => {
+  const policyId = cfLogicalNames.cloudfrontDefaultCachePolicy('DefDynamic');
+  const policyWith = (Headers: string[]) => ({
+    Type: 'AWS::CloudFront::CachePolicy',
+    Properties: {
+      CachePolicyConfig: {
+        ParametersInCacheKeyAndForwardedToOrigin: { HeadersConfig: { HeaderBehavior: 'whitelist', Headers } }
+      }
+    }
+  });
+  const put = spyOn(awsSdkManager.s3, 'putObject').mockResolvedValue({} as never);
+  const remove = spyOn(awsSdkManager.s3, 'deleteObject').mockResolvedValue({} as never);
+  const before = templateManager.oldTemplate;
+  try {
+    for (const deployedHeaders of [['Authorization'], ['Authorization', 'x-stacktape-original-uri']]) {
+      template = { Resources: { [policyId]: policyWith(['Authorization']) } };
+      templateManager.oldTemplate = { Resources: { [policyId]: policyWith(deployedHeaders) } };
+      const { template: restored } = await manager.prepareRollbackTemplate('v000001', 'v000004');
+      expect(restored.Resources[policyId]).toEqual(policyWith(deployedHeaders));
+      expect(String(put.mock.calls.at(-1)?.[0].body).includes('x-stacktape-original-uri')).toBe(
+        deployedHeaders.length === 2
+      );
+    }
+  } finally {
+    templateManager.oldTemplate = before;
+    put.mockRestore();
+    remove.mockRestore();
+  }
 });
