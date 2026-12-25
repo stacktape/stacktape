@@ -405,6 +405,33 @@ describe('stack deletes', () => {
     );
   });
 
+  test('a failed delete gives the command that leaves out what AWS could not delete', async () => {
+    await withMonitor(
+      async ({ monitoring, poll, events }) => {
+        const resources = spyOn(awsSdkManager.cloudFormation, 'getResources').mockResolvedValue([
+          { LogicalResourceId: 'Sg', ResourceStatus: 'DELETE_FAILED' },
+          { LogicalResourceId: 'Queue', ResourceStatus: 'DELETE_COMPLETE' }
+        ] as Awaited<ReturnType<typeof awsSdkManager.cloudFormation.getResources>>);
+        try {
+          events.mockResolvedValue([
+            stackEvent('DELETE_FAILED', 8),
+            deleteEvent('Sg', 'DELETE_FAILED', 7, 'resource has a dependent object'),
+            stackEvent('DELETE_IN_PROGRESS', 1)
+          ]);
+          const failure = monitoring.catch((error: unknown) => error);
+          await poll();
+          const { hint } = (await failure) as { hint?: string | string[] };
+          expect([hint].flat()).toContainEqual(
+            expect.stringMatching(/delete-stack --stack-name \S+ --region \S+ --retain-resources Sg$/)
+          );
+        } finally {
+          resources.mockRestore();
+        }
+      },
+      { action: 'delete' }
+    );
+  });
+
   test('reports that resource deletes have started at the first resource event', async () => {
     let startCalls = 0;
     await withMonitor(

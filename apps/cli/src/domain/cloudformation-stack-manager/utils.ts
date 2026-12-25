@@ -334,7 +334,8 @@ export const getHintsAfterStackFailureOperation = ({
   stackId,
   rolledBack,
   isFirstDeploy,
-  stillRunning = false
+  stillRunning = false,
+  failedDelete
 }: {
   cfStackAction: 'create' | 'update' | 'delete' | 'rollback';
   stackId: string;
@@ -342,6 +343,8 @@ export const getHintsAfterStackFailureOperation = ({
   isFirstDeploy: boolean;
   /** The CLI reported the failure before CloudFormation finished the operation. */
   stillRunning?: boolean;
+  /** The stack a delete left in `DELETE_FAILED`, and the resources AWS could not delete. */
+  failedDelete?: { stackName: string; logicalResourceIds: string[] };
 }) => {
   const eventsLink = consoleLinks.stackUrl(globalStateManager.region, stackId, 'events');
   if (cfStackAction === 'create' || cfStackAction === 'update') {
@@ -366,6 +369,14 @@ export const getHintsAfterStackFailureOperation = ({
     ].filter((hint): hint is string => Boolean(hint));
   }
   if (cfStackAction === 'delete') {
+    if (failedDelete?.logicalResourceIds.length) {
+      const { stackName, logicalResourceIds } = failedDelete;
+      return [
+        `AWS could not delete ${logicalResourceIds.join(', ')}. Fix the cause above and run ${tuiManager.prettyCommand('delete')} again.`,
+        `If that keeps failing, delete the stack without ${logicalResourceIds.length > 1 ? 'these resources' : 'this resource'}: aws cloudformation delete-stack --stack-name ${stackName} --region ${globalStateManager.region} --retain-resources ${logicalResourceIds.join(' ')}`,
+        `What you leave out stays in your AWS account and can cost money, so delete it in the AWS console afterwards.`
+      ];
+    }
     return ['If some of the resources failed to delete, you can delete them manually in the AWS console.'];
   }
   return [];

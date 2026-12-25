@@ -61,6 +61,11 @@ export const confirmHeldStackLock = async () => {
   await heldLock?.confirm();
 };
 
+/** `confirmHeldStackLock`, but without a request while the last renewal is recent. For every write to a shared name. */
+export const confirmHeldStackLockIfStale = async () => {
+  await heldLock?.confirmIfStale();
+};
+
 /** Releases the lock this command holds, if any, before the command ends. */
 export const releaseHeldStackLock = async () => {
   await heldLock?.release();
@@ -283,6 +288,13 @@ export const holdStackLock = async ({
       announced.add(message);
       tuiManager.info(message);
     }
+  }).catch(async (error) => {
+    if (!bucketIsNew || (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true))) throw error;
+    throw new ExpectedError(
+      'STACK',
+      `Another first deploy or dev start of stack ${globalStateManager.targetStack.stackName} failed and deleted the deployment bucket while this one was preparing, so this one stopped.`,
+      'Run the command again.'
+    );
   });
   process.env[STACK_LOCK_HOLDERS_ENV] = [...ancestorHolders, globalStateManager.invocationId].join(',');
   releasedOnlyAtExit = !releaseOnExit;
@@ -300,6 +312,12 @@ export const holdStackLock = async ({
     ...lock,
     confirm: explained(lock.confirm),
     confirmIfStale: explained(lock.confirmIfStale),
+    release: async () => {
+      const wasHeld = lock.isHeld();
+      await lock.release();
+      // A dev session goes on for hours after it released the lock, and its later writes need none.
+      if (wasHeld) heldLock = undefined;
+    },
     remove: explained(() => removeStackLock(lock, bucketName))
   };
   // Without the cleanup hook above, the caller releases the lock, and an interrupted one never gets it.

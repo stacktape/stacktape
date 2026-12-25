@@ -20,7 +20,7 @@
  *
  * Along the way it checks that the first start reports its progress (agent port, dev network, dev box, dev stack with
  * resource counts, workloads, databases) with no long silence, that a stack trace from a dev function points at the
- * source file, and that a failed first start of the second stage leaves a stack the next start updates again.
+ * source file, and that after a failed first start of the second stage the next start creates its stack again.
  *
  * Timings go to the report file. Recovery state is written before anything is created; `--cleanup-only` resumes it.
  */
@@ -33,7 +33,7 @@ import { basename, dirname, isAbsolute, join, resolve as resolvePath } from 'nod
 import { Client } from 'pg';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import { CancelUpdateStackCommand, CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
+import { CloudFormationClient, DeleteStackCommand, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
 import {
   DescribeAddressesCommand,
   DescribeInstancesCommand,
@@ -980,38 +980,20 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
       state.agentPorts = [...new Set([...(state.agentPorts ?? []), secondPort])];
       await save();
 
-      // Its first start fails while the dev stack update runs: the canary cancels the update, as any failed resource
-      // would end it. CloudFormation rolls the stack back to the bootstrap template, which has no dev-stack output; the
-      // stack tag still marks it, so the next start updates it again instead of refusing it as a foreign stack.
+      // Its first start fails while CloudFormation creates the dev stack: the canary deletes the stack, as CloudFormation
+      // does itself when a resource cannot be created. The deployment bucket goes with it, and the next start creates
+      // both again.
       const failingRun = runCli(options, state, devAgentArgs(options, state, secondPort, SECOND_STAGE));
       await waitUntil(
-        'the second stage dev stack update to start',
-        async () => check((await stackStatus(stackName(state!, SECOND_STAGE))) === 'UPDATE_IN_PROGRESS', 'not yet'),
+        'the second stage dev stack creation to start',
+        async () => check((await stackStatus(stackName(state!, SECOND_STAGE))) === 'CREATE_IN_PROGRESS', 'not yet'),
         15 * 60_000
       );
       await sleep(5000);
-      await cloudFormation.send(new CancelUpdateStackCommand({ StackName: stackName(state, SECOND_STAGE) }));
+      await cloudFormation.send(new DeleteStackCommand({ StackName: stackName(state, SECOND_STAGE) }));
       const failed = await failingRun;
       check(failed.result?.ok === false, `The failed first start did not report a failure:\n${tail(failed.output)}`);
       report.failedFirstStartCode = (failed.result as { code?: string } | undefined)?.code;
-      const rolledBack = await waitUntil(
-        'the failed dev stack to settle',
-        async () => {
-          const status = await stackStatus(stackName(state!, SECOND_STAGE));
-          check(status && !status.endsWith('_IN_PROGRESS'), `stack is ${status}`);
-          return status;
-        },
-        15 * 60_000
-      );
-      report.failedFirstStartStackStatus = rolledBack;
-      check(rolledBack === 'UPDATE_ROLLBACK_COMPLETE', `The failed dev stack is ${rolledBack}.`);
-      const tags =
-        (await cloudFormation.send(new DescribeStacksCommand({ StackName: stackName(state, SECOND_STAGE) })))
-          .Stacks?.[0]?.Tags ?? [];
-      check(
-        tags.some(({ Key, Value }) => Key === 'stp:dev-stack' && Value === 'true'),
-        'The rolled-back dev stack lost its dev-stack tag.'
-      );
 
       const second = await startAgent(options, state, secondPort, SECOND_STAGE);
       report.secondStageStartAfterFailureSeconds = second.seconds;
