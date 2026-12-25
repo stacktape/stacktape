@@ -189,7 +189,8 @@ export const buildSsrWebNestedResources = ({
     minTTL: 0,
     maxTTL: 31536000,
     cacheKeyParameters: {
-      headers: { none: true },
+      // The server gets `Authorization`, so users who differ in it must not share a cached response.
+      headers: { whitelist: ['Authorization'] },
       cookies: { none: true },
       queryString: { all: true }
     }

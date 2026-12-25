@@ -1071,7 +1071,7 @@ describe('single-server-Lambda SSR web materialization', () => {
         minTTL: 0,
         maxTTL: 31536000,
         cacheKeyParameters: {
-          headers: { none: true },
+          headers: { whitelist: ['Authorization'] },
           cookies: { none: true },
           queryString: { all: true }
         }
