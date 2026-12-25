@@ -26,6 +26,8 @@ import { validateImmutableLogGroupClasses, validateInfrequentAccessSubscriptions
 import { validateDurableConfigTransitions } from './durable-config';
 import { validateFargateCapacityTransitions } from './fargate-capacity';
 import { deriveAuroraInstanceAddressesForNewFunctions } from './aurora-instance-addresses';
+import { cloudfrontPolicyLimitWarnings } from './resource-limit';
+import { keepOriginalUriInSharedCachePolicy } from './shared-cache-policy';
 import { keepDeployedBatchComputeEnvironmentImages } from './batch-compute-environment-images';
 import { createNewRolesBesideTheirResources } from './policy-resource-arns';
 import { createNewQueuesAndRulesThroughServiceLambda } from './service-lambda-created-resources';
@@ -319,6 +321,10 @@ export const finalizeTemplate = async () => {
         .filter((logicalId) => logicalId !== undefined)
     )
   });
+  keepOriginalUriInSharedCachePolicy({
+    template: templateManager.template,
+    deployedTemplate: templateManager.oldTemplate
+  });
   keepDatabaseProtectionForCommand({
     template: templateManager.template,
     deployedTemplate: templateManager.oldTemplate
@@ -344,6 +350,10 @@ export const finalizeTemplate = async () => {
     candidateTemplate: templateManager.template,
     getResourceName: (cfLogicalName) => calculatedStackOverviewManager.findStpParentNameOfCfResource({ cfLogicalName })
   });
+  cloudfrontPolicyLimitWarnings({
+    template: templateManager.template,
+    deployedTemplate: templateManager.oldTemplate
+  }).forEach((warning) => templateManager.warnOnce(warning));
   validateInfrequentAccessSubscriptions({ candidateTemplate: templateManager.template });
   validateImmutableLogGroupClasses({
     previousTemplate: templateManager.oldTemplate,

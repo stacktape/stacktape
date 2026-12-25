@@ -252,7 +252,7 @@ class DevTuiManager {
           await this.rebuildHandler?.(name);
         },
         onQuit: () => {
-          void applicationManager.handleExitSignal('SIGINT');
+          void applicationManager.handleSignal('SIGINT');
         },
         onRenderError: (error: Error) => {
           console.error('Dev TUI render error:', error.message);

@@ -135,7 +135,7 @@ To clear cached files manually, open **Projects → `<project>` → `<stage>` �
 | SSR route caching | `cdn` | Custom cache TTLs for rendered routes or path patterns, or security headers. |
 | Static file headers | `fileOptions` | Extra headers on matching static files (Stacktape applies its `Cache-Control` rules last). |
 
-Do not cache personalized SSR responses: the default SSR cache key excludes cookies and `Authorization`, so users would share cached output.
+The default SSR cache key includes `Authorization` but no cookies. Do not cache responses that depend on a cookie, such as a session: users would share them.
 
 ## Request routing and security
 

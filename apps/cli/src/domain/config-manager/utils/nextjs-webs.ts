@@ -141,7 +141,8 @@ export const buildNextjsWebNestedResources = ({
     maxTTL: 31536000,
     cacheKeyParameters: {
       headers: {
-        whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept']
+        // The server gets `Authorization`, so users who differ in it must not share a cached response.
+        whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization']
       },
       cookies: {
         none: true
