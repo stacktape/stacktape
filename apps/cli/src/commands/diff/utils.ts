@@ -8,7 +8,8 @@ import type {
 } from '@domain-services/stack-info/types';
 import type { ResourceDifference, TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import type { Change } from '@aws-sdk/client-cloudformation';
-import { ResourceImpact, diffTemplate } from '@aws-cdk/cloudformation-diff';
+import { ResourceImpact } from '@aws-cdk/cloudformation-diff';
+import { diffTemplates } from '@utils/cloudformation-diff';
 import type { StacktapeResourceType } from '@stacktape/config/resource-types';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { outputNames } from '@stacktape/naming/stack-output-names';
@@ -70,7 +71,7 @@ export const getNormalizedPreviewTemplateDiff = ({
   oldTemplate: CloudFormationTemplate;
   newTemplate: CloudFormationTemplate;
 }) => {
-  return diffTemplate(normalizePreviewTemplate(oldTemplate), normalizePreviewTemplate(newTemplate));
+  return diffTemplates(normalizePreviewTemplate(oldTemplate), normalizePreviewTemplate(newTemplate));
 };
 
 const buildLogicalIdToResourcePathIndex = ({

@@ -1,4 +1,3 @@
-import type { KnownCloudFormationResource } from '@stacktape/cloudformation/resource';
 import type { CreateDeploymentCommandInput, CodeDeployClient } from '@aws-sdk/client-codedeploy';
 import { CreateDeploymentCommand, waitUntilDeploymentSuccessful } from '@aws-sdk/client-codedeploy';
 import type {
@@ -42,13 +41,8 @@ import {
 } from '@aws-sdk/client-servicediscovery';
 import type { StartSessionResponse } from '@aws-sdk/client-ssm';
 import { createWaiter, WaiterState } from '@smithy/util-waiter';
-import { chunkArray, lowerCaseFirstCharacterOfObjectKeys, serialize, wait } from '@utils/misc';
+import { chunkArray, wait } from '@utils/misc';
 import { requireAwsField } from './response';
-
-/** CloudFormation and the ECS SDK use different casing, including nested container properties. */
-export const toRegisterTaskDefinitionInput = (
-  definition: KnownCloudFormationResource<'AWS::ECS::TaskDefinition'>
-): RegisterTaskDefinitionCommandInput => serialize(lowerCaseFirstCharacterOfObjectKeys(definition.Properties));
 
 /** The session-manager plugin consumes SSM-shaped session fields even for an ECS Exec response. */
 export const toSessionManagerSession = ({ sessionId, streamUrl, tokenValue }: Session): StartSessionResponse => ({
@@ -298,15 +292,10 @@ export class AwsEcs {
 
   client = () => this.#createClient();
 
-  registerTaskDefinition = async ({
-    cloudformationEcsTaskDefinition
-  }: {
-    cloudformationEcsTaskDefinition: KnownCloudFormationResource<'AWS::ECS::TaskDefinition'>;
-  }) => {
+  registerTaskDefinition = async (input: RegisterTaskDefinitionCommandInput) => {
     const errorHandler = this.#getErrorHandler('Failed to register new ECS task definition.');
-    const lowerCasedProps = toRegisterTaskDefinitionInput(cloudformationEcsTaskDefinition);
     const { taskDefinition } = await this.#createClient()
-      .send(new RegisterTaskDefinitionCommand(lowerCasedProps))
+      .send(new RegisterTaskDefinitionCommand(input))
       .catch(errorHandler);
     return requireAwsField(taskDefinition, 'taskDefinition');
   };

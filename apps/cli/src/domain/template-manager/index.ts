@@ -5,7 +5,7 @@ import type { StackDetails } from '@domain-services/cloudformation-stack-manager
 import { tuiManager } from '@application-services/tui-manager';
 import { StackStatus } from '@aws-sdk/client-cloudformation';
 import { getExportedStackOutputName } from '@stacktape/naming/stack-output-names';
-import { cloudformationDiff } from '@utils/cloudformation-diff';
+import { diffTemplates } from '@utils/cloudformation-diff';
 import { serialize } from '@utils/misc';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import compose from '@utils/compose';
@@ -142,7 +142,7 @@ export class TemplateManager {
   };
 
   getOldTemplateDiff = () => {
-    return cloudformationDiff().diffTemplate(this.oldTemplate, this.getTemplate());
+    return diffTemplates(this.oldTemplate, this.getTemplate());
   };
 
   getCfResourceFromTemplate = (cfLogicalName: string) => {

@@ -1,5 +1,4 @@
 import { isIntrinsic, sub, type CloudFormationValue, type Intrinsic } from '@stacktape/cloudformation/intrinsics';
-import type { StackResourceSummary } from '@aws-sdk/client-cloudformation';
 import { serialize } from '@utils/misc';
 import type { ResolvedEnvironmentVar } from '@domain-services/config-manager/resolved-types/shared';
 
@@ -88,26 +87,4 @@ export const transformIntoCloudformationSubstitutedString = (value: unknown): In
   };
   const substitutedStringifiedValue = JSON.stringify(detectAndSubstituteCloudformationFunctions(serialize(value))); // .replaceAll('"', '\\"');
   return Object.keys(subs).length ? sub(substitutedStringifiedValue, subs) : sub(substitutedStringifiedValue);
-};
-
-export const replaceCloudformationRefFunctionsWithCfPhysicalIds = (
-  node: any,
-  availableStackResources: StackResourceSummary[]
-) => {
-  if (Array.isArray(node)) {
-    return node.map((nodeValue) =>
-      replaceCloudformationRefFunctionsWithCfPhysicalIds(nodeValue, availableStackResources)
-    );
-  }
-  if (typeof node === 'object') {
-    if (isIntrinsic(node) && 'Ref' in node) {
-      const resource = availableStackResources.find(({ LogicalResourceId }) => LogicalResourceId === node.Ref);
-      if (!resource) throw new Error(`The stack has no resource \`${node.Ref}\` for a Ref to point to.`);
-      return resource.PhysicalResourceId;
-    }
-    return mapPropertiesLeavingOutFailures(node, (nodeValue) =>
-      replaceCloudformationRefFunctionsWithCfPhysicalIds(nodeValue, availableStackResources)
-    );
-  }
-  return node;
 };

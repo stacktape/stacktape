@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { StackResourceSummary } from '@aws-sdk/client-cloudformation';
-import {
-  replaceCloudformationRefFunctionsWithCfPhysicalIds,
-  transformIntoCloudformationSubstitutedString
-} from './cloudformation';
+import { transformIntoCloudformationSubstitutedString } from './cloudformation';
 
 // A property whose value cannot be mapped (a `null`, or an array or object holding one, or a `Ref` to a resource the
 // stack does not have) is left out of the result. Templates customers deploy today were generated that way, so these
@@ -43,29 +39,6 @@ describe('CloudFormation value traversal', () => {
     ).toEqual({
       'Fn::Sub': ['{"a":"${sub0}","c":"after"}', { sub0: { Ref: 'X' }, sub1: { Ref: 'Y' } }]
     });
-    await settle();
-    expect(rejections).toEqual([]);
-  });
-
-  test('references are replaced with physical IDs, leaving out values that cannot be resolved', async () => {
-    const resources = [{ LogicalResourceId: 'X', PhysicalResourceId: 'physical-x' }] as StackResourceSummary[];
-    expect(
-      replaceCloudformationRefFunctionsWithCfPhysicalIds(
-        {
-          a: { Ref: 'X' },
-          missing: { Ref: 'Missing' },
-          gone: null,
-          list: [{ Ref: 'X' }, null],
-          deep: { keep: { Ref: 'X' }, refs: [{ Ref: 'Missing' }] },
-          count: 3
-        },
-        resources
-      )
-    ).toEqual({ a: 'physical-x', deep: { keep: 'physical-x' }, count: 3 });
-    expect(replaceCloudformationRefFunctionsWithCfPhysicalIds([{ Ref: 'X' }, { gone: null }], resources)).toEqual([
-      'physical-x',
-      {}
-    ]);
     await settle();
     expect(rejections).toEqual([]);
   });

@@ -8,18 +8,22 @@ test.each([
 ])('effective task health with essential=$essential is $checked', ({ essential, checked }) => {
   expect(
     hasEssentialContainerHealthCheck([
-      { Name: 'api' },
-      { Name: 'telemetry', Essential: essential, HealthCheck: { Command: ['CMD', 'true'] } }
+      { name: 'api' },
+      { name: 'telemetry', essential: essential, healthCheck: { command: ['CMD', 'true'] } }
     ])
   ).toBe(checked);
 });
 test('the essential supervisor is checked without an authored application health check', () => {
   expect(
     hasEssentialContainerHealthCheck([
-      { Essential: true, HealthCheck: { Command: ['CMD', '/stacktape-supervisor', 'readiness'] } },
-      { Essential: false }
+      { essential: true, healthCheck: { command: ['CMD', '/stacktape-supervisor', 'readiness'] } },
+      { essential: false }
     ])
   ).toBe(true);
-  expect(hasEssentialContainerHealthCheck([{ Essential: true }, { Essential: false, HealthCheck: {} }])).toBe(false);
-  expect(hasEssentialContainerHealthCheck({ Ref: 'unresolved' })).toBe(false);
+  expect(
+    hasEssentialContainerHealthCheck([
+      { essential: true },
+      { essential: false, healthCheck: { command: ['CMD', 'true'] } }
+    ])
+  ).toBe(false);
 });

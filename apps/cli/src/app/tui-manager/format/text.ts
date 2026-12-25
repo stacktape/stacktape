@@ -155,9 +155,10 @@ const hangingIndent = (line: string): number => {
  * Breaks one line the CLI wrote at spaces into lines of at most `width` terminal cells. Continuation lines start with
  * `indent` spaces (by default under the text, see `hangingIndent`). A word longer than the line, such as a URL, is never
  * split: it gets a line of its own. Colors and links pass through. Without a width the line is returned unchanged.
+ * So is a line that is a `stacktape` command: copied with a line break in it, the command would not run.
  */
 export const wrapLine = (line: string, width: number | undefined, indent?: number): string[] => {
-  if (!width || visibleWidth(line) <= width) return [line];
+  if (!width || visibleWidth(line) <= width || /^ *stacktape [a-z]/.test(stripAnsi(line))) return [line];
   const hang = ' '.repeat(Math.min(indent ?? hangingIndent(line), Math.floor(width / 2)));
   const leading = line.match(/^ */)![0];
   // Words at even indexes, the runs of spaces between them at odd ones.

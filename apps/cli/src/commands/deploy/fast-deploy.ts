@@ -2,13 +2,21 @@ import { codeSwapPrepareServices } from '@domain-services/code-swap/runtime';
 import { sharedLayerNumberOf } from '@domain-services/deployment-artifact-manager/shared-layers';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
+import type { RegisterTaskDefinitionCommandInput } from '@aws-sdk/client-ecs';
 import type { RollingUpdateFinish } from 'src/aws/ecs';
 import type { Activity } from '@application-services/operation-manager';
 import { tuiManager } from '@application-services/tui-manager';
+import { dueReleaseCommands } from '@domain-services/release-command';
 import type { ExpectedError as ExpectedErrorType } from '@utils/errors';
 import { CliError, ExpectedError } from '@utils/errors';
 import { hasEssentialContainerHealthCheck } from '../_utils/container-health';
-import { getECSHotswapInformation, updateEcsService } from '../_utils/cw-deployment';
+import {
+  type DeployedTaskDefinitions,
+  type EcsServiceUpdate,
+  getECSHotswapInformation,
+  planReleaseTaskDefinition,
+  updateEcsService
+} from '../_utils/cw-deployment';
 import {
   deleteSupersededSharedLayerVersions,
   findLambdaOutsideFastPathUsingLayers,
@@ -25,7 +33,9 @@ type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
 
 export type FastDeployPlan = {
   functions: ReturnType<typeof getLambdaFunctionHotswapInformation>[];
-  services: Awaited<ReturnType<typeof getECSHotswapInformation>>[];
+  services: EcsServiceUpdate[];
+  /** What the due release commands run, by workload name. */
+  releaseTasks: Map<string, RegisterTaskDefinitionCommandInput>;
   /** The shared chunk layers the planned functions use. A layer whose content changed gets a version before them. */
   layers: SharedLayerHotswapInformation[];
 };
@@ -72,17 +82,26 @@ export const createSharedLayerPublication = (plan: FastDeployPlan) => {
  * instead when one of them cannot be updated directly.
  */
 export const planFastDeploy = async ({
-  config
-}: Pick<DeployOperation, 'config'>): Promise<{ plan: FastDeployPlan } | { reason: string }> => {
-  // Directive results were cached for CloudFormation. Container workloads resolve some of them again locally.
-  config.invalidatePotentiallyChangedDirectiveResults();
-  const services = (
-    await Promise.all(config.allContainerWorkloads.map((workload) => getECSHotswapInformation({ workload })))
-  ).filter(({ ecsTaskDefinition, ecsService }) => ecsTaskDefinition.needsUpdate || ecsService.needsUpdate);
-  // A direct update would bypass the traffic shifting a blue/green deployment configures.
-  const blueGreenService = services.find(({ blueGreen }) => blueGreen);
-  if (blueGreenService) {
-    return { reason: `${blueGreenService.workload.name} uses blue/green deployment` };
+  config,
+  definitions
+}: Pick<DeployOperation, 'config'> & { definitions: DeployedTaskDefinitions }): Promise<
+  { plan: FastDeployPlan } | { reason: string }
+> => {
+  const plannedServices = await Promise.all(
+    config.allContainerWorkloads.map((workload) => getECSHotswapInformation({ workload, definitions }))
+  );
+  const services: EcsServiceUpdate[] = [];
+  for (const planned of plannedServices) {
+    if (!planned) continue;
+    if ('reason' in planned) return planned;
+    services.push(planned);
+  }
+  // Known before anything starts, so a release command that needs CloudFormation cannot fail halfway.
+  const releaseTasks: FastDeployPlan['releaseTasks'] = new Map();
+  for (const { release } of dueReleaseCommands()) {
+    const planned = planReleaseTaskDefinition(release, definitions);
+    if ('reason' in planned) return planned;
+    releaseTasks.set(release.workload.name, planned.taskDefinition);
   }
   const sharedLayers = getSharedLayerHotswapInformation();
   const functions = config.allLambdasEligibleForHotswap
@@ -112,7 +131,7 @@ export const planFastDeploy = async ({
   if (functions.some(({ changedLayers }) => changedLayers.some(({ layerNumber }) => layerNumber === 0))) {
     return { reason: 'native dependency layer changed' };
   }
-  return { plan: { functions, services, layers } };
+  return { plan: { functions, services, releaseTasks, layers } };
 };
 
 /**
@@ -258,9 +277,7 @@ export const performFastDeploy = async ({
         run: async () =>
           serviceUpdates.push({
             workload: update.workload,
-            hasEssentialHealthCheck: hasEssentialContainerHealthCheck(
-              update.newCfTaskDefinition.Properties.ContainerDefinitions
-            ),
+            hasEssentialHealthCheck: hasEssentialContainerHealthCheck(update.taskDefinition.containerDefinitions),
             ...(await updateEcsService({ ...update, parent: hotswap }))
           })
       }))

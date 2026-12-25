@@ -11,7 +11,6 @@ import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource'
 import { describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ECSClient, UpdateServiceCommand, type UpdateServiceCommandInput } from '@aws-sdk/client-ecs';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
 import { ec2Manager } from '@domain-services/ec2-manager';
@@ -19,7 +18,7 @@ import { vpcManager } from '@domain-services/vpc-manager';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { operationProgress, operationSession } from '@application-services/operation-manager';
 import { tuiManager } from '@application-services/tui-manager';
-import { updateEcsService } from '../../src/commands/_utils/cw-deployment';
+import { type EcsServiceUpdate, updateEcsService } from '../../src/commands/_utils/cw-deployment';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getDefaultUserPoolDomainPrefix, getUserPoolDomainPrefix } from '@stacktape/naming/domain-names';
 import {
@@ -61,7 +60,7 @@ import {
 } from '@domain-services/template-manager/fargate-capacity';
 import { checkRollbackCapacity } from '../../src/commands/rollback';
 import { defined } from '../defined';
-import { at, listAt, listOrEmptyAt, recordAt, textAt } from '../../scripts/support/json-path';
+import { at, listAt, listOrEmptyAt, textAt } from '../../scripts/support/json-path';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
@@ -827,19 +826,17 @@ describe('container rolling deployment family', () => {
   test.each([false, true])(
     'HTTP API discovery and hints follow the effective supervisor check=%s',
     async (supervisor) => {
-      const template = await synthesizeFamily('container-sidecar-health-hotswap', config());
-      const taskDefinition = structuredClone(
-        template.Resources[cfLogicalNames.ecsTaskDefinition('apiWeb')]
-      ) as Resource;
-      listAt(taskDefinition, 'Properties', 'ContainerDefinitions').push({
-        Name: 'telemetry',
-        Essential: false,
-        HealthCheck: { Command: ['CMD', 'true'] }
-      });
-      if (supervisor)
-        recordAt(taskDefinition, 'Properties', 'ContainerDefinitions', 0).HealthCheck = {
-          Command: ['CMD', '/stacktape-supervisor', 'readiness']
-        };
+      await synthesizeFamily('container-sidecar-health-hotswap', config());
+      const taskDefinition: EcsServiceUpdate['taskDefinition'] = {
+        family: 'apiWeb',
+        containerDefinitions: [
+          {
+            name: 'service-container',
+            ...(supervisor && { healthCheck: { command: ['CMD', '/stacktape-supervisor', 'readiness'] } })
+          },
+          { name: 'telemetry', essential: false, healthCheck: { command: ['CMD', 'true'] } }
+        ]
+      };
       const original = configManager.allContainerWorkloads.find(({ name }) => name === 'apiWeb')!;
       const workload = {
         ...original,
@@ -859,6 +856,9 @@ describe('container rolling deployment family', () => {
       operationProgress.setSilentMode(false);
       operationSession.reset({ preset: 'deploy', showPhaseHeaders: false });
       const hotswap = operationProgress.start({ kind: 'HOTSWAP_UPDATE', title: 'Updating code directly' });
+      const registerSpy = spyOn(awsSdkManager.ecs, 'registerTaskDefinition').mockResolvedValue({
+        taskDefinitionArn: 'arn:task:2'
+      });
       const startSpy = spyOn(awsSdkManager.ecs, 'startRollingUpdate').mockResolvedValue({ deploymentId: 'ecs-svc/2' });
       const waitSpy = spyOn(awsSdkManager.ecs, 'waitForRollingUpdate').mockResolvedValue({
         finishedWhen: 'new-instances-discoverable'
@@ -866,13 +866,18 @@ describe('container rolling deployment family', () => {
       try {
         await updateEcsService({
           workload,
-          newCfTaskDefinition: taskDefinition,
+          taskDefinition,
           ecsServiceArn: 'arn:aws:ecs:eu-west-1:123456789999:service/cluster/apiWeb',
-          blueGreen: false,
-          ecsTaskDefinition: { needsUpdate: false, currentState: { taskDefinitionArn: 'arn:task:1' } },
-          ecsService: { needsUpdate: true, currentState: {} },
+          runningTaskDefinition: { taskDefinitionArn: 'arn:task:1' },
           parent: hotswap
-        } as unknown as Parameters<typeof updateEcsService>[0]);
+        });
+        // Nothing else: ECS keeps the rollout configuration, discovery and capacity CloudFormation gave the service.
+        expect(startSpy).toHaveBeenCalledWith({
+          service: 'arn:aws:ecs:eu-west-1:123456789999:service/cluster/apiWeb',
+          cluster: 'cluster',
+          taskDefinition: 'arn:task:2',
+          forceNewDeployment: true
+        });
         expect(waitSpy).toHaveBeenCalledWith({
           ecsServiceArn: 'arn:aws:ecs:eu-west-1:123456789999:service/cluster/apiWeb',
           deploymentId: 'ecs-svc/2',
@@ -893,12 +898,13 @@ describe('container rolling deployment family', () => {
       } finally {
         waitSpy.mockRestore();
         startSpy.mockRestore();
+        registerSpy.mockRestore();
         operationProgress.setSilentMode(wasSilent);
       }
     }
   );
 
-  test('a hotswap sends the overridden deployment configuration that CloudFormation receives', async () => {
+  test('an override changes the deployment configuration', async () => {
     const serviceLogicalId = cfLogicalNames.ecsService('albWeb', false);
     const template = await synthesizeFamily(
       'container-rolling-deployment-hotswap-overrides',
@@ -921,54 +927,6 @@ describe('container rolling deployment family', () => {
       EarlySuccessCriteria: { ...earlySuccess, Enable: false },
       MaximumPercent: 150,
       MinimumHealthyPercent: 50
-    });
-
-    const { startRollingUpdate, waitForRollingUpdate } = awsSdkManager.ecs;
-    let sent: UpdateServiceCommandInput | undefined;
-    let awaited: string | undefined;
-    awsSdkManager.ecs.startRollingUpdate = async (input) => {
-      sent = input;
-      return { deploymentId: 'ecs-svc/2' };
-    };
-    // The waiter follows the deployment the update started, without waiting for it to become primary.
-    awsSdkManager.ecs.waitForRollingUpdate = async ({ deploymentId }) => {
-      awaited = deploymentId;
-      return { finishedWhen: 'new-targets-healthy' };
-    };
-    try {
-      await updateEcsService({
-        workload: configManager.allContainerWorkloads.find(({ name }) => name === 'albWeb')!,
-        newCfTaskDefinition: template.Resources[cfLogicalNames.ecsTaskDefinition('albWeb')],
-        ecsServiceArn: 'arn:aws:ecs:eu-west-1:123456789999:service/cluster/albWeb',
-        blueGreen: false,
-        ecsTaskDefinition: { needsUpdate: false, currentState: { taskDefinitionArn: 'arn:task:1' } },
-        ecsService: { needsUpdate: true, currentState: {} }
-      } as unknown as Parameters<typeof updateEcsService>[0]);
-    } finally {
-      awsSdkManager.ecs.startRollingUpdate = startRollingUpdate;
-      awsSdkManager.ecs.waitForRollingUpdate = waitForRollingUpdate;
-    }
-    expect(awaited).toBe('ecs-svc/2');
-
-    // What the SDK puts on the wire, so a key in the wrong casing cannot pass unnoticed.
-    let wireBody: { deploymentConfiguration?: unknown } = {};
-    const client = new ECSClient({
-      region: 'eu-west-1',
-      credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
-      requestHandler: {
-        handle: async (request: { body: string | Uint8Array }) => {
-          const body = typeof request.body === 'string' ? request.body : new TextDecoder().decode(request.body);
-          wireBody = JSON.parse(body);
-          return { response: { statusCode: 200, headers: {}, body: new TextEncoder().encode('{}') } };
-        }
-      } as never
-    });
-    await client.send(new UpdateServiceCommand(sent!));
-    expect(wireBody.deploymentConfiguration).toEqual({
-      deploymentCircuitBreaker: { enable: true, rollback: true },
-      earlySuccessCriteria: { enable: false, healthyPercent: 100, sourceServiceRevisionCleanup: 'DEFERRED' },
-      maximumPercent: 150,
-      minimumHealthyPercent: 50
     });
   });
 

@@ -1,29 +1,20 @@
 import { requirePresent } from './require-present';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
-import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { injectedParameterEnvVarName } from '@stacktape/naming/injected-parameter-names';
 import { isIntrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { DevNetworkPlacement } from '@domain-services/dev-network/placement';
 import { configManager } from '@domain-services/config-manager';
 import { getDevPublicEndpointParamIntrinsic, getPublicAddressParamNames } from '@domain-services/tunnel/dev-endpoints';
 
-export const getResolvedConnectToEnvironmentVariables = ({
-  connectTo,
-  localResolve
-}: {
-  connectTo: string[] | undefined;
-  localResolve: boolean | undefined;
-}) => {
+export const getResolvedConnectToEnvironmentVariables = ({ connectTo }: { connectTo: string[] | undefined }) => {
   return (connectTo || [])
     .map((stpResourceReference) => {
       // A local web service or frontend with a public endpoint in the dev stack: its public address. The dev stack may
       // hold the resource's role, but never its own address.
-      if (!localResolve && configManager.isDevPublicEndpoint(stpResourceReference)) {
+      if (configManager.isDevPublicEndpoint(stpResourceReference)) {
         return getDevPublicEndpointEnvironmentVariables(stpResourceReference);
       }
-      const resourceInfo = (
-        localResolve ? deployedStackOverviewManager : calculatedStackOverviewManager
-      ).getStpResource({ nameChain: stpResourceReference });
+      const resourceInfo = calculatedStackOverviewManager.getStpResource({ nameChain: stpResourceReference });
       if (resourceInfo) {
         return Object.entries(resourceInfo.referencableParams).map(([paramName, presentParam]) => {
           const varName = injectedParameterEnvVarName(stpResourceReference, paramName);

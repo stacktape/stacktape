@@ -8,7 +8,7 @@ import {
   type SwapRecord
 } from '../../src/domain/code-swap/release-record';
 import { taskTableProtection } from '../../src/domain/code-swap/permissions';
-import { NotRoutableError, resolveStatusRole, retryWhileNotRoutable } from '../../src/domain/code-swap/ecs-policy';
+import { NotRoutableError, retryWhileNotRoutable } from '../../src/domain/code-swap/ecs-policy';
 import {
   codeSwapTemplate,
   codeSwapTrackPreparation,
@@ -163,29 +163,6 @@ test('task policy explicitly denies non-item APIs and constrains each remaining 
   expect(json).toContain('ForAnyValue:StringNotEquals');
   expect(json).toContain('"dynamodb:LeadingKeys":"true"');
   expect(json).toContain('dynamodb:EnclosingOperation');
-});
-
-test('direct ECS image registration resolves RoleId rather than serializing its intrinsic as an object', () => {
-  const definition: Parameters<typeof resolveStatusRole>[0] = {
-    Type: 'AWS::ECS::TaskDefinition',
-    Properties: {
-      ContainerDefinitions: [
-        {
-          Name: 'app',
-          Image: 'repository:image',
-          Environment: [
-            { Name: 'STP_SUPERVISOR_ROLE_ID', Value: { 'Fn::GetAtt': ['ApiRole', 'RoleId'] } },
-            { Name: 'APP_VALUE', Value: 'preserved' }
-          ]
-        }
-      ]
-    }
-  };
-  resolveStatusRole(definition, 'AROAOWNEDROLE');
-  const wire = JSON.stringify(definition);
-  expect(wire).toContain('"Value":"AROAOWNEDROLE"');
-  expect(wire).not.toContain('Fn::GetAtt');
-  expect(wire).toContain('"Value":"preserved"');
 });
 
 test('a single wrong Cloud Map read is retried, and only lasting lost routing fails', async () => {

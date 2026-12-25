@@ -24,7 +24,12 @@ import {
   reconcileStageBeforeOperation,
   settleStageAfterUpdate
 } from '../_utils/stage-features';
-import { registerReleaseTaskDefinition, releaseCommandClusterOf } from '../_utils/cw-deployment';
+import {
+  readDeployedTaskDefinitions,
+  registerReleaseTaskDefinition,
+  releaseCommandClusterOf
+} from '../_utils/cw-deployment';
+import { confirmLosingFiles, warnAboutLostFileSystems } from '../_utils/lost-file-systems';
 import {
   recordSecurityReport,
   deleteUndeployedStage
@@ -495,6 +500,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
 
   // When only code changed, the changed functions and container services are updated directly instead of through
   // CloudFormation, which takes seconds instead of minutes.
+  const definitions = await readDeployedTaskDefinitions();
   let fastDeployPlan: FastDeployPlan | undefined;
   let fullDeployReason: string | undefined;
   if (stack.stackActionType !== 'create') {
@@ -518,10 +524,10 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     if (args.fullDeploy) {
       // Even a forced full deployment changes nothing when nothing changed.
       if (!reason && !deployedStackOverview.hasTemplateChanges(cfTemplateDiff)) {
-        fastDeployPlan = { functions: [], services: [], layers: [] };
+        fastDeployPlan = { functions: [], services: [], releaseTasks: new Map(), layers: [] };
       }
     } else {
-      const planning = reason ? { reason } : await planFastDeploy({ config });
+      const planning = reason ? { reason } : await planFastDeploy({ config, definitions });
       if ('plan' in planning) {
         fastDeployPlan = planning.plan;
       } else {
@@ -547,11 +553,21 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   // The order of what a deploy shows and asks from here on is fixed, so the features that add to it do not have to
   // agree on it again:
   //   1. the price of the stack and what changed in it (above, full deployments only);
-  //   2. the change plan (below, full deployments only);
-  //   3. the offer to resize a database with a short pause: inside the branch below, before the final confirmation,
+  //   2. services that lost their file system, with a confirmation unless this deployment leaves their containers alone;
+  //   3. the change plan (below, full deployments only);
+  //   4. the offer to resize a database with a short pause: inside the branch below, before the final confirmation,
   //      because it needs the template diff and must finish before CloudFormation starts;
-  //   4. the final confirmation, after which the runs of removed internal workflows are ended.
+  //   5. the final confirmation, after which the runs of removed internal workflows are ended.
   // What a feature changed at run time was already brought back before the hooks (`reconcileStageBeforeOperation`).
+  const withFilesInside = (await warnAboutLostFileSystems(definitions)).filter(
+    // Only a fast deployment says which containers it leaves alone.
+    ({ ecsServiceArn }) =>
+      !fastDeployPlan || fastDeployPlan.services.some((service) => service.ecsServiceArn === ecsServiceArn)
+  );
+  if (!(await confirmLosingFiles(withFilesInside))) {
+    await application.handleExitSignal('SIGINT');
+    return;
+  }
   let changePlan: DeploymentChangePlanV1 | undefined;
   let databaseResizes: DatabaseResizeReport[] = [];
   if (!fastDeployPlan) {
@@ -716,8 +732,9 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   }
   // Before anything changes: a failed command leaves every workload on its current code.
   if (fastDeployPlan) {
+    const { releaseTasks } = fastDeployPlan;
     await runReleaseCommandsDirectly({
-      registerTaskDefinition: registerReleaseTaskDefinition,
+      registerTaskDefinition: (release) => registerReleaseTaskDefinition(release, releaseTasks),
       activity: work.releaseCommand
     });
   }

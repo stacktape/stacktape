@@ -23,8 +23,8 @@ describe('rollback capacity check', () => {
           calls.push(`check:${targetVersion}`);
           throw refusal;
         },
-        confirmWorkflowRuns: async () => {
-          calls.push('confirmWorkflowRuns');
+        confirm: async () => {
+          calls.push('confirm');
           return { abort: false };
         },
         args: { targetVersion: 'v000001' },
@@ -71,7 +71,7 @@ describe('rollback capacity check', () => {
         checkSpotCapacity: async () => {
           calls.push('checkSpotCapacity');
         },
-        confirmWorkflowRuns: async () => ({ abort: false }),
+        confirm: async () => ({ abort: false }),
         addBoundaryToDeployedRoles: async () => {
           calls.push('addBoundary');
           throw stop;

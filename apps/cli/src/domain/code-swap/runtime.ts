@@ -1,4 +1,4 @@
-import { compareEcsTaskDefinitions } from '../deployed-stack-overview-manager/hotswap-utils';
+import { runsSameConfiguration } from '../deployed-stack-overview-manager/hotswap-utils';
 import { createServiceRuntime } from './service-runtime';
 import { getCodeSwapRuns } from './configuration';
 import { codeSwapLockLoss, codeSwapRepairCompleted, retainCodeSwapLock } from './lifecycle-hooks';
@@ -13,13 +13,6 @@ export const codeSwapPending = (name: string): boolean => runtimes.get(name)?.co
 export const codeSwapImageExtension = async (name: string) => {
   await initializeRuntimes();
   return runtimes.get(name)?.codeSwapImageExtension(name);
-};
-export const codeSwapResolveRole = async (
-  definition: import('@stacktape/cloudformation/resource').KnownCloudFormationResource<'AWS::ECS::TaskDefinition'>,
-  name: string
-): Promise<void> => {
-  await initializeRuntimes();
-  await runtimes.get(name)?.codeSwapResolveRole(definition);
 };
 export const codeSwapSwap = async (update: Parameters<ServiceRuntime['codeSwapSwap']>[0]) =>
   (await runtimes.get(update.workload.name)?.codeSwapSwap(update)) ?? false;
@@ -112,12 +105,8 @@ export const codeSwapPrepareServices = (updates: ServiceUpdate[]) =>
   prepareCodeSwapServices(
     runtimes,
     updates,
-    (update) =>
-      compareEcsTaskDefinitions({
-        currentTaskDefinition: update.ecsTaskDefinition.currentState,
-        calculatedTaskDefinition: update.newCfTaskDefinition,
-        ignoreImages: true
-      }).needsUpdate
+    ({ workload, runningTaskDefinition, taskDefinition }) =>
+      !runsSameConfiguration(runningTaskDefinition, taskDefinition, workload.containers[0]?.name)
   );
 
 export const codeSwapPythonExtension = async (name: string) => {

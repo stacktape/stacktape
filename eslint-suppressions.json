@@ -2250,17 +2250,11 @@
     }
   },
   "apps/cli/src/commands/_utils/cw-deployment.ts": {
-    "@typescript-eslint/no-base-to-string": {
+    "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
-    "@typescript-eslint/no-explicit-any": {
-      "count": 9
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 21
+      "count": 1
     }
   },
   "apps/cli/src/commands/_utils/debug-agent-credentials.ts": {
@@ -3465,7 +3459,7 @@
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/index.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 10
+      "count": 8
     },
     "complexity": {
       "count": 2
@@ -3648,9 +3642,6 @@
     }
   },
   "apps/cli/src/domain/code-swap/ecs-policy.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    },
     "complexity": {
       "count": 1
     }
@@ -4057,7 +4048,7 @@
   },
   "apps/cli/src/domain/deployed-stack-overview-manager/hotswap-utils.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 8
+      "count": 7
     }
   },
   "apps/cli/src/domain/deployed-stack-overview-manager/index.ts": {
@@ -4846,9 +4837,6 @@
     }
   },
   "apps/cli/src/utils/cloudformation.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -4970,7 +4958,7 @@
   },
   "apps/cli/src/utils/misc.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -5207,11 +5195,6 @@
   },
   "apps/cli/tests/synthesis-families/endpoint-fixture.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    }
-  },
-  "apps/cli/tests/synthesis-families/families.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
       "count": 2
     }
   },

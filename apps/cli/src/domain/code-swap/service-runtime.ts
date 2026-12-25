@@ -37,12 +37,12 @@ import {
 import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { createCodeSwapBundle } from '@stacktape/packaging/artifact/code-swap';
 import type { LanguageSpecificBundleOutput } from '@stacktape/packaging/runtime-contracts';
-import type { getECSHotswapInformation } from '../../commands/_utils/cw-deployment';
+import type { EcsServiceUpdate } from '../../commands/_utils/cw-deployment';
 import { awsClientConfig, createAwsClientContext } from '../../aws/context';
 import { z } from 'zod';
 import { codeSwapRouting, unsupportedReason } from './eligibility';
 import { codeSwapDockerfile } from './image';
-import { NotRoutableError, resolveStatusRole, retryWhileNotRoutable } from './ecs-policy';
+import { NotRoutableError, retryWhileNotRoutable } from './ecs-policy';
 import { findProjectRoot } from '@stacktape/packaging/es/project-root';
 import { codeSwapBaseInputs } from './base-inputs';
 import { trace, traceAsync } from './trace';
@@ -741,7 +741,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     });
     return dockerfile();
   };
-  const codeSwapSwap = async (update: Awaited<ReturnType<typeof getECSHotswapInformation>>) => {
+  const codeSwapSwap = async (update: EcsServiceUpdate) => {
     trace('codeSwapSwap:start');
     if (result.mode === 'swap') return true;
     if (prepare === undefined) {
@@ -752,11 +752,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     try {
       const { ids, service, cluster } = await prepare;
       if (preparationError) throw preparationError;
-      if (
-        update.blueGreen ||
-        update.workload.containers.length !== 1 ||
-        update.workload.containers.some((c) => c.internalHealthCheck)
-      )
+      if (update.workload.containers.length !== 1 || update.workload.containers.some((c) => c.internalHealthCheck))
         throw new Error('This workload cannot swap code.');
       if (JSON.stringify((await traceAsync('commitFleet', () => fleet(service, cluster))).ids) !== JSON.stringify(ids))
         throw new Error('Fleet changed before commit.');
@@ -832,16 +828,6 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
       await codeSwapConfirmLock();
       return false;
     }
-  };
-  // CloudFormation resolves RoleId for full deployments; direct ECS registration needs the actual value.
-  const codeSwapResolveRole = async (
-    definition: Awaited<ReturnType<typeof getECSHotswapInformation>>['newCfTaskDefinition']
-  ) => {
-    await clients();
-    if (run.optOut || codeSwapIntegration.imageHasSupervisor.get(run.service) === false) return;
-    await codeSwapPrimeIdentity();
-    // Over-cap services skip the swap preflight but still need the RoleId for the image fallback.
-    resolveStatusRole(definition, checkedStatusRoleId ?? (await lookupTaskRoleId()));
   };
   // The image gate and the interrupt cleanup can both abort; they share one write so neither loses the record race.
   let aborting: Promise<void> | undefined;
@@ -1421,7 +1407,6 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     codeSwapPythonExtension,
     codeSwapImageExtension,
     codeSwapSwap,
-    codeSwapResolveRole,
     codeSwapUseImage,
     abortCodeSwapPreparation,
     codeSwapReleaseIdentity,
