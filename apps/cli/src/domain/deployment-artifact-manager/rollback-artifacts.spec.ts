@@ -484,3 +484,29 @@ test('a rollback keeps the original-path header that the shared cache policy of 
     remove.mockRestore();
   }
 });
+
+test('a rollback keeps the identity the deployed CDN reads its bucket with', async () => {
+  const site = (identity: string, comment: string): CloudFormationTemplate => ({
+    Resources: {
+      Cdn: { Type: 'AWS::CloudFront::Distribution', Properties: { Origins: [{ Ref: identity }] } },
+      Policy: {
+        Type: 'AWS::S3::BucketPolicy',
+        Properties: { Statement: [{ Principal: { 'Fn::GetAtt': [identity, 'S3CanonicalUserId'] } }] }
+      },
+      [identity]: { Type: 'AWS::CloudFront::CloudFrontOriginAccessIdentity', Properties: { comment } }
+    }
+  });
+  const put = spyOn(awsSdkManager.s3, 'putObject').mockResolvedValue({} as never);
+  const remove = spyOn(awsSdkManager.s3, 'deleteObject').mockResolvedValue({} as never);
+  const before = templateManager.oldTemplate;
+  try {
+    template = site('OlderIdentity', 'older');
+    templateManager.oldTemplate = site('DeployedIdentity', 'deployed');
+    const { template: restored } = await manager.prepareRollbackTemplate('v000001', 'v000004');
+    expect(restored.Resources).toEqual(site('DeployedIdentity', 'deployed').Resources);
+  } finally {
+    templateManager.oldTemplate = before;
+    put.mockRestore();
+    remove.mockRestore();
+  }
+});

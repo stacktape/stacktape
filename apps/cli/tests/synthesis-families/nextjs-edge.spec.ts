@@ -119,3 +119,49 @@ describe('a Next.js web at the edge', () => {
     }
   });
 });
+
+describe('changing where the server of a Next.js web runs', () => {
+  const REGIONAL = 'WebServerFunctionCdnCloudFrontOriginAccessIdentity';
+  const EDGE = 'WebBucketCdnCloudFrontOriginAccessIdentity';
+
+  /** Everything that decides whether CloudFront may read the site's files. */
+  const bucketAccess = ({ Resources }: CloudFormationTemplate) => ({
+    identities: Object.fromEntries(
+      Object.entries(Resources).filter(([, { Type }]) => Type === 'AWS::CloudFront::CloudFrontOriginAccessIdentity')
+    ),
+    readsWith: [...new Set(referencesIn(Resources.WebCdnDistribution0))].filter((name) =>
+      name.endsWith('OriginAccessIdentity')
+    ),
+    readers: referencesIn(recordAt(recordAt(Resources.WebBucketBucketPolicy, 'Properties').PolicyDocument).Statement)
+  });
+
+  // A new identity works only after some minutes in all CloudFront locations, and removing the old one breaks those
+  // that still use it: files they have not cached answer 403.
+  test.each([
+    ['to the edge', false, REGIONAL],
+    ['to the region', true, EDGE]
+  ] as const)('%s, keeps the identity its CDN reads the bucket with', async (_, fromEdge, identity) => {
+    const deployed = await synthesize('switch-from', { useEdgeLambda: fromEdge });
+    const access = bucketAccess(deployed);
+    expect(access.readsWith).toEqual([identity]);
+    expect(Object.keys(access.identities)).toEqual([identity]);
+
+    const name = `switch-to-${fromEdge ? 'regional' : 'edge'}`;
+    const switched = await synthesize(name, { useEdgeLambda: !fromEdge }, { deployedTemplate: deployed });
+    expect(bucketAccess(switched)).toEqual(access);
+    expect(Boolean(switched.Resources.WebServerFunctionFunction)).toBe(fromEdge);
+    expect(resourcesInCircles(switched)).toEqual([]);
+
+    const later = await synthesize(`${name}-later`, { useEdgeLambda: !fromEdge }, { deployedTemplate: switched });
+    expect(bucketAccess(later)).toEqual(access);
+    const back = await synthesize(`${name}-back`, { useEdgeLambda: fromEdge }, { deployedTemplate: later });
+    expect(bucketAccess(back)).toEqual(access);
+  });
+
+  test.each([false, true])('does not touch a site that keeps its setting (edge: %p)', async (useEdgeLambda) => {
+    const deployed = await synthesize('unchanged', { useEdgeLambda });
+    const updated = await synthesize('unchanged-again', { useEdgeLambda }, { deployedTemplate: deployed });
+    expect(bucketAccess(updated)).toEqual(bucketAccess(deployed));
+    expect(Object.keys(updated.Resources)).toEqual(Object.keys(deployed.Resources));
+  });
+});

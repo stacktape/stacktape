@@ -105,6 +105,7 @@ import {
 import type { KeptFunctionCode } from './kept-function-code';
 import type { KeptImage } from './kept-image';
 import { templateManager } from '@domain-services/template-manager';
+import { keepIdentityOfDeployedCdns } from '@domain-services/template-manager/deployed-cdn-identity';
 import { keepOriginalUriInSharedCachePolicy } from '@domain-services/template-manager/shared-cache-policy';
 import { keepServiceLambdaCodeForRollback } from '@domain-services/template-manager/service-lambda-created-resources';
 import { getStacktapeServiceLambdaPermissionsBoundaryStatements } from '@domain-services/config-manager/utils/lambdas';
@@ -2193,7 +2194,10 @@ class DeploymentArtifactManager {
    * CloudFormation. For the same reason, Lambda version publishers run again and move their aliases.
    */
   prepareRollbackTemplate = async (sourceVersion: string, newVersion: string) => {
-    const template = await this.getTemplate({ version: sourceVersion });
+    const template = keepIdentityOfDeployedCdns({
+      template: await this.getTemplate({ version: sourceVersion }),
+      deployedTemplate: templateManager.oldTemplate
+    });
     codeSwapIntegration.rollbackTemplate(template);
     if (stackManager.lastVersion && stackManager.lastVersion !== sourceVersion) {
       const deployedTemplate = await this.getTemplate({ version: stackManager.lastVersion });
