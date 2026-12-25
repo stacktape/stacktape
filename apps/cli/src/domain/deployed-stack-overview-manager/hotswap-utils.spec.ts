@@ -280,10 +280,15 @@ test('ECS container ordering does not turn an image-only update into a task conf
   };
   const [drain, app] = running.containerDefinitions;
   const withContainers = (...containerDefinitions: ContainerDefinition[]) => ({ ...running, containerDefinitions });
-  const same = (next: Parameters<typeof runsSameConfiguration>[1]) => runsSameConfiguration(running, next);
+  const same = (next: Parameters<typeof runsSameConfiguration>[1]) => runsSameConfiguration(running, next, 'app');
   expect(same(withContainers({ ...app, image: 'app:2' }, drain))).toBe(true);
   expect(same(withContainers({ ...drain, image: 'drain:2' }, app))).toBe(false);
   expect(same(withContainers(drain, { ...app, environment: [{ name: 'MODE', value: 'changed' }] }))).toBe(false);
+  // Only the supervised container gets the new code from a swap.
+  const worker = { name: 'worker', image: 'app:1', essential: true };
+  const withWorker = withContainers(app, worker);
+  const swapsBoth = withContainers({ ...app, image: 'app:2' }, { ...worker, image: 'app:2' });
+  expect(runsSameConfiguration(withWorker, swapsBoth, 'app')).toBe(false);
   // A swap keeps the containers, so it cannot bring back a file system they lost.
   expect(same({ ...running, volumes: [{ name: 'files', host: {} }] })).toBe(false);
 });

@@ -4,7 +4,7 @@
  */
 import type { ContainerDefinition, TaskDefinition } from '@aws-sdk/client-ecs';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CompiledStacktapeConfig } from '@stacktape/config-authoring';
@@ -417,6 +417,21 @@ describe('a running service without its file system', () => {
     await expect(warn()).rejects.toThrow('ThrottlingException');
   });
 
+  test('is not certain when the service could not be read, unless it has no file system', async () => {
+    const { run } = await deployStack({
+      files: { type: 'efs-filesystem' },
+      api: service(withFiles),
+      plain: service()
+    });
+    run('api', lost, 'arn:task-definition/api:2');
+    for (const resource of stackManager.existingStackResources) {
+      delete resource.ecsService;
+      delete resource.ecsServiceTaskDefinition;
+    }
+    expect(await warn()).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining('could not check whether the containers of api')]);
+  });
+
   test('is not one whose volume only has another name', async () => {
     const { run, revisions } = await deployFiles();
     const own = revisions.get(`arn:task-definition/${taskDefinition}:1`)!;
@@ -424,12 +439,45 @@ describe('a running service without its file system', () => {
     expect(await warn()).toEqual([]);
   });
 
-  test.skipIf(process.platform === 'win32')('gets commands that save every folder as they are printed', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'lost-files-'));
-    try {
-      const paths = [join(directory, 'data'), join(directory, "it's $HOME")];
+  test('is not certain when the revision is gone and the template computes its volumes', async () => {
+    const { run, revisions } = await deployFiles();
+    run('api', lost, 'arn:task-definition/api:2');
+    revisions.clear();
+    const { Properties } = templateManager.oldTemplate.Resources[taskDefinition]!;
+    const { Volumes, ContainerDefinitions } = Properties as {
+      Volumes: unknown;
+      ContainerDefinitions: { MountPoints: unknown }[];
+    };
+    const [container] = ContainerDefinitions;
+    const computed = (list: unknown) => ({ 'Fn::If': ['Always', list, []] });
+    for (const change of [
+      { ContainerDefinitions: [{ ...container, MountPoints: computed(container!.MountPoints) }] },
+      { ContainerDefinitions, Volumes: computed(Volumes) }
+    ]) {
+      Object.assign(Properties!, change);
+      expect(await warn()).toEqual([]);
+    }
+    expect(warnings).toEqual(Array(2).fill(expect.stringContaining('could not check')));
+  });
+
+  describe.skipIf(process.platform === 'win32')('gets commands, run here as they are printed, that', () => {
+    let directory: string;
+    let paths: string[];
+    let commands: string[];
+    const execute = (command: string) => {
+      const { stdout, exitCode } = Bun.spawnSync(['sh', '-c', command], {
+        cwd: directory,
+        env: { ...process.env, PATH: `${directory}:${process.env.PATH}` }
+      });
+      return { stdout: stdout.toString(), exitCode };
+    };
+    const archives = () => readdirSync(directory).filter((name) => name.endsWith('.tar.gz'));
+    beforeEach(async () => {
+      directory = mkdtempSync(join(tmpdir(), 'lost-files-'));
+      // The names of the first two differ only in a character that a file name cannot have.
+      paths = ['data/archive', 'data-archive', "it's $HOME"].map((path) => join(directory, path));
       for (const [index, path] of paths.entries()) {
-        mkdirSync(path);
+        mkdirSync(path, { recursive: true });
         writeFileSync(join(path, `file-${index}.txt`), 'written since');
       }
       const { run } = await deployStack({
@@ -443,34 +491,44 @@ describe('a running service without its file system', () => {
       });
       run('api', { volumes: [] }, 'arn:task-definition/api:2');
       await warn();
-      // Stands for `container exec`: runs the command here and prints its output as that command does.
+      // Stands for `container exec`: runs the command here and prints it and its output as that command does.
       const stacktape = join(directory, 'stacktape');
       writeFileSync(
         stacktape,
-        `#!/bin/sh
-while [ "$1" != --command ]; do shift; done
-printf '{\n  "output": "\\\\nStarting session\\\\n%s\\\\r\\\\n\\\\nExiting session",\n  "exitCode": 0\n}\n' "$(eval "$2")"
+        `#!/usr/bin/env bun
+const command = process.argv[process.argv.indexOf('--command') + 1];
+const { stdout, stderr } = Bun.spawnSync(['sh', '-c', command]);
+const output = '\\nStarting session\\n' + stderr + stdout + '\\r\\n\\nExiting session';
+console.log(JSON.stringify({ command, output, exitCode: 0 }, null, 2));
 `
       );
       chmodSync(stacktape, 0o755);
-      const commands = warnings[0]!.split('\n').filter((line) => line.startsWith('stacktape '));
-      expect(commands).toHaveLength(2);
-      const listed = commands.map((command) => {
-        const { stdout, exitCode } = Bun.spawnSync(['sh', '-c', command], {
-          cwd: directory,
-          env: { ...process.env, PATH: `${directory}:${process.env.PATH}` }
-        });
-        expect(exitCode).toBe(0);
-        return stdout.toString();
-      });
-      expect(listed).toEqual([expect.stringContaining('./file-0.txt'), expect.stringContaining('./file-1.txt')]);
-      expect(readdirSync(directory).filter((name) => name.endsWith('.tar.gz'))).toHaveLength(2);
+      commands = warnings[0]!.split('\n').filter((line) => line.startsWith('stacktape '));
+    });
+    afterEach(() => rmSync(directory, { recursive: true }));
+
+    test('save every folder to its own archive and keep it when they run again', () => {
+      expect(commands).toHaveLength(3);
       expect(commands[0]).toMatch(
         / --stage \S+ --region \S+ --resource-name api --container service-container --task-arn /
       );
-    } finally {
-      rmSync(directory, { recursive: true });
-    }
+      expect(commands.map(execute)).toEqual(
+        paths.map((_, index) => ({ exitCode: 0, stdout: expect.stringContaining(`./file-${index}.txt`) }))
+      );
+      expect(archives()).toHaveLength(3);
+      const saved = () => archives().map((name) => readFileSync(join(directory, name), 'base64'));
+      const before = saved();
+      writeFileSync(join(paths[0]!, 'later.txt'), '');
+      expect(execute(commands[0]!)).toMatchObject({ exitCode: 1, stdout: expect.stringContaining('FAILED') });
+      expect(saved()).toEqual(before);
+    });
+
+    test('fail when the folder cannot be read, or not all of it', () => {
+      rmSync(paths[0]!, { recursive: true });
+      expect(execute(commands[0]!)).toMatchObject({ exitCode: 1, stdout: expect.stringContaining('FAILED') });
+      chmodSync(join(paths[1]!, 'file-1.txt'), 0);
+      expect(execute(commands[1]!)).toMatchObject({ exitCode: 1, stdout: expect.stringContaining('FAILED') });
+    });
   });
 });
 

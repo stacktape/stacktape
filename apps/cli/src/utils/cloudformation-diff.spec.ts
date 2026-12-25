@@ -30,3 +30,20 @@ test('a number and its text are the same, as for CloudFormation', () => {
   expect(Object.keys(diff.resources.changes)).toEqual([]);
   expect(Object.keys(diff.mappings.changes)).toEqual([]);
 });
+
+test('a hidden change replaces what depends on it, and is shown as it is written', () => {
+  const template = (TopicName: string) => ({
+    Resources: {
+      Topic: { Type: 'AWS::SNS::Topic', Properties: { TopicName } },
+      Queue: { Type: 'AWS::SQS::Queue', Properties: { QueueName: { 'Fn::GetAtt': ['Topic', 'TopicName'] } } }
+    }
+  });
+  const next = template('0001');
+  const diff = diffTemplates(template('001'), next);
+  expect(diff.resources.get('Topic').changeImpact).toBe(ResourceImpact.WILL_REPLACE);
+  expect(diff.resources.get('Queue').changeImpact).toBe(ResourceImpact.WILL_REPLACE);
+  // The same result as for a change the library sees itself.
+  const visible = JSON.stringify(diffTemplates(template('001'), template('002')));
+  expect(JSON.stringify(diff)).toBe(visible.replaceAll('"002"', '"0001"'));
+  expect(next).toEqual(template('0001'));
+});

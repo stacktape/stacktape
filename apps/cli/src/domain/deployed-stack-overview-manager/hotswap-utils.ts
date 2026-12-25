@@ -164,17 +164,18 @@ const pickComparedContainerProperties = (container: ContainerDefinition): Contai
   });
 };
 
-/** Whether two task definitions differ only in the images of their essential containers, which a code swap replaces. */
+/** Whether two task definitions differ only in the image of the supervised container, whose code a code swap replaces. */
 export const runsSameConfiguration = (
   running: Pick<SdkTaskDefinition, 'containerDefinitions' | 'volumes'>,
-  next: Pick<SdkTaskDefinition, 'containerDefinitions' | 'volumes'>
+  next: Pick<SdkTaskDefinition, 'containerDefinitions' | 'volumes'>,
+  supervisedContainer: string | undefined
 ) => {
   const normalize = ({ containerDefinitions = [], volumes = [] }: typeof running) => ({
     volumes: orderBy(volumes, ['name']),
     containers: orderBy(
       containerDefinitions.map(pickComparedContainerProperties).map(({ image, ...container }) => ({
         ...container,
-        image: container.essential === false ? image : undefined
+        image: container.name === supervisedContainer ? undefined : image
       })),
       ['name']
     )

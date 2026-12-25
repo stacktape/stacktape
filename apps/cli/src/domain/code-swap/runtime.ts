@@ -105,7 +105,8 @@ export const codeSwapPrepareServices = (updates: ServiceUpdate[]) =>
   prepareCodeSwapServices(
     runtimes,
     updates,
-    ({ runningTaskDefinition, taskDefinition }) => !runsSameConfiguration(runningTaskDefinition, taskDefinition)
+    ({ workload, runningTaskDefinition, taskDefinition }) =>
+      !runsSameConfiguration(runningTaskDefinition, taskDefinition, workload.containers[0]?.name)
   );
 
 export const codeSwapPythonExtension = async (name: string) => {
