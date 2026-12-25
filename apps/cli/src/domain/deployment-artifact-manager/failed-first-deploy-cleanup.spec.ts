@@ -14,6 +14,7 @@ import {
   HeadBucketCommand,
   ListObjectsV2Command,
   ListObjectVersionsCommand,
+  PutBucketCorsCommand,
   PutBucketPolicyCommand,
   PutObjectCommand,
   S3Client,
@@ -73,6 +74,7 @@ let requests: number;
 let beforeRequest: ((request: number) => Promise<void>) | undefined;
 let afterRequest: (request: number) => Promise<void>;
 let beforeCreateBucket: (() => Promise<void>) | undefined;
+let bucketRefused: boolean;
 const spies: { mockRestore: () => void }[] = [];
 
 const s3Error = (name: string, httpStatusCode: number) =>
@@ -138,15 +140,22 @@ const answerObjects = (command: unknown) => {
 
 const answerS3 = async (command: unknown): Promise<unknown> => {
   if (command instanceof HeadBucketCommand) {
+    if (bucketRefused) throw s3Error('403', 403);
     if (!objects) throw s3Error('NotFound', 404);
     return {};
   }
   if (command instanceof CreateBucketCommand) {
     await beforeCreateBucket?.();
-    objects ??= new Map();
+    if (bucketRefused) throw s3Error('AccessDenied', 403);
+    if (objects) throw s3Error('BucketAlreadyOwnedByYou', 409);
+    objects = new Map();
     return {};
   }
-  if (command instanceof PutBucketPolicyCommand) return {};
+  if (command instanceof PutBucketPolicyCommand) {
+    policyWrittenUnder.push(lockHolder());
+    return {};
+  }
+  if (command instanceof PutBucketCorsCommand) return {};
   if (command instanceof DeleteBucketCommand) {
     if (!objects) throw s3Error('NoSuchBucket', 404);
     if (objects.size) throw s3Error('BucketNotEmpty', 409);
@@ -156,10 +165,16 @@ const answerS3 = async (command: unknown): Promise<unknown> => {
   return answerObjects(command);
 };
 
+/** The lock holder at each write of the bucket policy. */
+let policyWrittenUnder: (string | undefined)[];
+let repositoryRefused: boolean;
 let repositoryDeletedUnder: string | undefined;
 let deletedImageTags: (string | undefined)[];
 const answerEcr = async (command: unknown): Promise<unknown> => {
-  if (command instanceof CreateRepositoryCommand) repositoryExists = true;
+  if (command instanceof CreateRepositoryCommand) {
+    if (repositoryRefused) throw new Error('AccessDeniedException');
+    repositoryExists = true;
+  }
   if (command instanceof DeleteRepositoryCommand) {
     repositoryExists = false;
     repositoryDeletedUnder = lockHolder();
@@ -224,6 +239,9 @@ beforeEach(() => {
   beforeRequest = undefined;
   afterRequest = async () => {};
   beforeCreateBucket = undefined;
+  policyWrittenUnder = [];
+  bucketRefused = false;
+  repositoryRefused = false;
   deletedImageTags = [];
   userObjects = new Map();
   applicationManager.cleanUpHooks.length = 0;
@@ -382,6 +400,7 @@ describe('a first deploy that overlaps with the cleanup of the stage has a repos
       getPendingSharedLayer: () => undefined
     } as never);
     spies.push(
+      spyOn(awsSdkManager.s3, 'enableTransferAcceleration').mockResolvedValue(undefined as never),
       spyOn(awsSdkManager.s3, 'configureNewBucket').mockResolvedValue(undefined as never),
       spyOn(manager, 'loginToEcr').mockResolvedValue(undefined),
       spyOn(manager, 'uploadImage').mockImplementation((async () => {
@@ -393,7 +412,7 @@ describe('a first deploy that overlaps with the cleanup of the stage has a repos
   test('when it takes the lock just before the cleanup deletes the bucket', async () => {
     let other: HeldStackLock | undefined;
     // The deploy is prepared while the cleanup runs, which then deletes the repository it found.
-    await manager.createArtifactStore().completed;
+    await manager.createArtifactStore().complete();
     beforeRequest = async () => {
       if (repositoryExists || other) return;
       other = await otherDeploy();
@@ -405,22 +424,26 @@ describe('a first deploy that overlaps with the cleanup of the stage has a repos
     expect(repositoryExists).toBe(true);
   });
 
-  test('when S3 refuses its bucket until the cleanup deleted the old one', async () => {
-    beforeCreateBucket = async () => {
-      beforeCreateBucket = undefined;
-      // The repository was found meanwhile.
-      await new Promise((resolve) => setImmediate(resolve));
-      await manager.deleteArtifactStore();
-      expect(objects).toBeUndefined();
-      expect(repositoryExists).toBe(false);
-      throw s3Error('OperationAborted', 409);
-    };
-    await manager.createArtifactStore().completed;
-    expect(await otherDeploy()).toBeDefined();
-    await upload();
-    expect(pushedWithoutRepository).toBe(false);
-    expect(repositoryExists).toBe(true);
-  });
+  test.each(['create', 'dev'])(
+    'when S3 refuses its bucket until the cleanup deleted the old one (%s)',
+    async (action) => {
+      override(stackManager, 'stackActionType', action);
+      beforeCreateBucket = async () => {
+        beforeCreateBucket = undefined;
+        // The repository was found meanwhile.
+        await new Promise((resolve) => setImmediate(resolve));
+        await manager.deleteArtifactStore();
+        expect(objects).toBeUndefined();
+        expect(repositoryExists).toBe(false);
+        throw s3Error('OperationAborted', 409);
+      };
+      await manager.createArtifactStore().complete();
+      expect(await otherDeploy()).toBeDefined();
+      await upload();
+      expect(pushedWithoutRepository).toBe(false);
+      expect(repositoryExists).toBe(true);
+    }
+  );
 });
 
 test('after Ctrl+C no stack is created or updated any more, so the cleanup can delete everything', async () => {
@@ -441,6 +464,158 @@ test('after Ctrl+C no stack is created or updated any more, so the cleanup can d
   expect(repositoryExists).toBe(false);
 });
 
+describe('the bucket of a first deploy', () => {
+  const createStore = ({ accelerated = false } = {}) => {
+    operationProgress.setSilentMode(true);
+    spies.push(
+      spyOn(stackManager, 'getTags').mockReturnValue([]),
+      spyOn(configManager, 'isS3TransferAccelerationAvailableInDeploymentRegion', 'get').mockReturnValue(accelerated)
+    );
+    return manager.createArtifactStore();
+  };
+
+  // Another first deploy can take the lock first and put its own policy on the bucket.
+  test.each(['new', 'existing'])('gets its policy only under the lock (%s bucket)', async (state) => {
+    if (state === 'new') objects = undefined;
+    const artifactStore = createStore();
+    await artifactStore.usable;
+    await Bun.sleep(5);
+    expect(policyWrittenUnder).toEqual([]);
+    await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+    await artifactStore.complete();
+    expect(policyWrittenUnder).toEqual([globalStateManager.invocationId]);
+  });
+
+  test('is accelerated before the lock, and the policy and the cleanup wait for that request', async () => {
+    objects = undefined;
+    const answer = Promise.withResolvers<void>();
+    const enabled = spyOn(awsSdkManager.s3, 'enableTransferAcceleration').mockImplementation(
+      (async () => answer.promise) as never
+    );
+    spies.push(enabled);
+    const artifactStore = createStore({ accelerated: true });
+    await artifactStore.usable;
+    expect(lockHolder()).toBeUndefined();
+    expect(enabled).toHaveBeenCalledTimes(1);
+    await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+    const completed = artifactStore.complete();
+    const cleanedUp = cleanUp();
+    await Bun.sleep(10);
+    expect(policyWrittenUnder).toEqual([]);
+    expect(objects).toBeDefined();
+    answer.resolve();
+    await completed;
+    expect(policyWrittenUnder).toEqual([globalStateManager.invocationId]);
+    await cleanedUp;
+    expect(objects).toBeUndefined();
+  });
+
+  test('is deleted also when AWS refused the repository before it was created', async () => {
+    objects = undefined;
+    repositoryExists = false;
+    repositoryRefused = true;
+    beforeCreateBucket = () => Bun.sleep(20);
+    const failure = await createStore().usable.catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    await cleanUp();
+    expect(objects).toBeUndefined();
+  });
+
+  test('leaves a repository that is named when AWS refused the bucket', async () => {
+    objects = undefined;
+    bucketRefused = true;
+    await createStore().usable.catch(() => {});
+    await cleanUp();
+    expect(tuiManager.warn).toHaveBeenCalledWith(expect.stringContaining('image repository repository may remain'));
+  });
+});
+
+describe('an upload that S3 answered with NoSuchBucket is not sent again', () => {
+  const template = 'cf-template/v000001.yml';
+  /** The first attempt fails. `meanwhile` runs before the second one. */
+  const upload = async (meanwhile: () => Promise<void>) => {
+    let attempt = 0;
+    spies.push(
+      spyOn(configManager, 'deploymentConfig', 'get').mockReturnValue({} as never),
+      spyOn(awsSdkManager.s3, 'waitForBucketExists').mockImplementation((async () => meanwhile()) as never),
+      spyOn(awsSdkManager.s3, 'uploadFile').mockImplementation(async ({ s3Key, beforeRequest: check }) => {
+        await check?.();
+        attempt += 1;
+        if (attempt === 1) throw s3Error('NoSuchBucket', 404);
+        put(s3Key, 'code of this deploy');
+        return { $metadata: {} };
+      })
+    );
+    await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+    return manager
+      .uploadToDeploymentBucket({
+        artifactPath: 'template.yml',
+        s3Key: template,
+        artifactName: 'cf-template',
+        contentType: 'text/yaml'
+      })
+      .then(
+        () => 'uploaded',
+        (error: Error) => error.message
+      );
+  };
+
+  test('over the template of the deploy that took over', async () => {
+    const outcome = await upload(async () => {
+      setSystemTime(Date.now() + 125_000);
+      expect(await otherDeploy()).toBeDefined();
+      put(template, 'code of the other deploy');
+    });
+    expect(outcome).toContain('lock');
+    expect(objects!.get(template)?.body).toBe('code of the other deploy');
+  });
+
+  test('after Ctrl+C', async () => {
+    const outcome = await upload(async () => {
+      applicationManager.isInterrupted = true;
+    });
+    expect(outcome).toContain('interrupted');
+    expect(objects!.has(template)).toBe(false);
+  });
+
+  test('but is sent again otherwise', async () => {
+    expect(await upload(async () => {})).toBe('uploaded');
+    expect(objects!.get(template)?.body).toBe('code of this deploy');
+  });
+});
+
+test('a session that released its lock goes on writing', async () => {
+  const lock = await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+  await lock.release();
+  setSystemTime(Date.now() + 125_000);
+  const write = mock(async () => {});
+  await manager.startWrite(write);
+  expect(write).toHaveBeenCalledTimes(1);
+});
+
+test('a deploy that was frozen for longer than its lock lasts writes nothing over the uploads of the next one', async () => {
+  await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+  const write = mock(async () => {});
+  await manager.startWrite(write);
+  expect(write).toHaveBeenCalledTimes(1);
+  setSystemTime(Date.now() + 125_000);
+  expect(await otherDeploy()).toBeDefined();
+  const failure = await manager.startWrite(write).catch((error: Error) => error.message);
+  expect(failure).toContain('lock');
+  expect(write).toHaveBeenCalledTimes(1);
+});
+
+test('a new dev stack has its bucket as a resource only when CloudFormation creates it with a role of its own', () => {
+  const command = spyOn(globalStateManager, 'command', 'get').mockReturnValue('dev');
+  const deploymentConfig = spyOn(configManager, 'deploymentConfig', 'get').mockReturnValue({} as never);
+  spies.push(command, deploymentConfig);
+  expect(manager.artifactStoreIsStackResource).toBe(false);
+  deploymentConfig.mockReturnValue({ cloudformationRoleArn: 'arn:aws:iam::1:role/cfn' } as never);
+  expect(manager.artifactStoreIsStackResource).toBe(true);
+  command.mockReturnValue('deploy');
+  expect(manager.artifactStoreIsStackResource).toBe(false);
+});
+
 test('after Ctrl+C an upload that was sent lands before the cleanup deletes the bucket, and no other starts', async () => {
   await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
   const answer = Promise.withResolvers<void>();
@@ -448,6 +623,7 @@ test('after Ctrl+C an upload that was sent lands before the cleanup deletes the 
     await answer.promise;
     put('api/v000002-bbbb.zip', 'code');
   });
+  await Bun.sleep(0);
   applicationManager.isInterrupted = true;
   const laterWrite = mock(async () => {});
   void manager.startWrite(laterWrite);
