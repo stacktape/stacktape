@@ -126,6 +126,89 @@ describe('the stack lock of a command', () => {
     }
   );
 
+  describe('of a stack that another delete is deleting', () => {
+    let status: string;
+    let readStatus: () => Promise<void>;
+    /** Every write to the lock object that S3 accepted. */
+    const writes = () => revision;
+    beforeEach(() => {
+      status = 'UPDATE_COMPLETE';
+      readStatus = async () => {};
+      revision = 0;
+      globalStateManager.targetStack = {
+        ...globalStateManager.targetStack,
+        stackName: 'shop-dev',
+        globallyUniqueStackHash: 'hash'
+      };
+      spies.push(
+        spyOn(awsSdkManager.s3, 'bucketExists').mockResolvedValue(true),
+        spyOn(awsSdkManager.s3, 'deleteObjectIfUnchanged').mockImplementation(async ({ etag }) => {
+          if (object?.etag !== etag) return false;
+          object = undefined;
+          return true;
+        }),
+        spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation((async () => {
+          await readStatus();
+          return { StackId: 'stack', StackStatus: status };
+        }) as never)
+      );
+    });
+
+    test('is not written again when the lock disappeared while a delete tried to take it', async () => {
+      write(holder('running-delete', Date.now()));
+      revision = 0;
+      spies.push(
+        spyOn(awsSdkManager.s3, 'getObjectIfExists').mockImplementationOnce(async () => {
+          // The running delete: CloudFormation has the request, and the lock goes before this delete reads it.
+          status = 'DELETE_IN_PROGRESS';
+          object = undefined;
+          return undefined;
+        })
+      );
+      await lockModule.takeStackLockAtStart('delete')(() => {});
+      expect(writes()).toBe(0);
+      expect(object).toBeUndefined();
+    });
+
+    test('is not written after Ctrl+C came while a delete read the status of the stack', async () => {
+      const reading = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<void>();
+      readStatus = async () => {
+        reading.resolve();
+        await answer.promise;
+      };
+      void lockModule.takeStackLockAtStart('delete')(() => {});
+      await reading.promise;
+      applicationManager.isInterrupted = true;
+      await exitCommand(false);
+      answer.resolve();
+      await Bun.sleep(10);
+      expect(writes()).toBe(0);
+      expect(object).toBeUndefined();
+    });
+
+    test('leaves no object when a delete ends before it saw that the stack is going away', async () => {
+      await lockModule.takeStackLockAtStart('delete')(() => {});
+      expect(object).toBeDefined();
+      status = 'DELETE_IN_PROGRESS';
+      await exitCommand(false);
+      expect(object).toBeUndefined();
+    });
+
+    // The record keeps the holder's number, which the next holder must exceed.
+    test('leaves the release record when the stack stays, and always for a deploy', async () => {
+      await lockModule.takeStackLockAtStart('delete')(() => {});
+      await exitCommand(false);
+      expect(JSON.parse(object!.body)).toMatchObject({ released: true, fence: 1 });
+      lockModule.abandonHeldStackLock();
+      applicationManager.finalCleanUpHooks.length = 0;
+      await lockModule.takeStackLockAtStart('deploy')(() => {});
+      status = 'DELETE_IN_PROGRESS';
+      await exitCommand(false);
+      expect(JSON.parse(object!.body)).toMatchObject({ released: true, fence: 2 });
+    });
+  });
+
   describe('while S3 does not know the bucket', () => {
     /** Answers `missing` writes with "NoSuchBucket" and accepts the ones after them. Returns how many were sent. */
     const s3WithoutBucketFor = (missing: number) => {

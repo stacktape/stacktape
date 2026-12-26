@@ -211,6 +211,7 @@ export const acquireStackLock = async ({
   kind,
   resumeTenureId,
   mayTakeOver = () => true,
+  beforeRetry,
   createTenureId = randomUUID
 }: {
   store: StackLockStore;
@@ -231,6 +232,8 @@ export const acquireStackLock = async ({
   resumeTenureId?: string;
   /** Whether this holder may take over the ended lease of `holder`. A refusal throws `StackLockedError`. */
   mayTakeOver?: (holder: StackLockHolder) => boolean;
+  /** Runs before the lock is written again because it disappeared meanwhile. When it throws, nothing is written. */
+  beforeRetry?: () => Promise<void>;
   createTenureId?: () => string;
 }): Promise<HeldStackLock> => {
   // A continued tenure gets a new ID, so the one that was passed in cannot be continued a second time.
@@ -312,6 +315,7 @@ export const acquireStackLock = async ({
     const existing = await store.read();
     // Deleted between the two calls, for example by a stack delete removing it.
     if (!existing) {
+      await beforeRetry?.();
       const again = await store.create(bodyAt(now()));
       if (again !== 'conflict') return again;
       throw new StackLockedError(unknownHolder(), now());

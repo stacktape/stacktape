@@ -440,7 +440,7 @@ class StackManager {
      * Takes the stack's lock once the stack exists and CloudFormation is done with it, before anything else about it is
      * read. `abandon` lets go of the lock when the stack turns out to be going away.
      */
-    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => void }>;
+    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => Promise<void> }>;
   }) => {
     await operationProgress.run(
       { kind: 'FETCH_STACK_DATA', title: 'Fetching stack data', ...(parent && { instance: 'Stack data' }) },
@@ -473,7 +473,7 @@ class StackManager {
     commandRequiresDeployedStack: boolean;
     loadsResourceDetails: boolean;
     whileLoadingResourceDetails?: () => Promise<unknown>;
-    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => void }>;
+    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => Promise<void> }>;
   }) => {
     this.#stackName = stackName;
     this.#stackMutationTarget = undefined;
@@ -510,7 +510,7 @@ class StackManager {
       } else {
         // A delete that held the lock leaves a stack that is going away. The command then works as on a new stack, which
         // takes the lock again when it needs it.
-        if (!current || current.StackStatus?.startsWith('DELETE_')) lock.abandon();
+        if (!current || current.StackStatus?.startsWith('DELETE_')) await lock.abandon();
         ({ stackDetails } = current ? await waitUntilReady(current) : { stackDetails: current });
         listing = undefined;
       }

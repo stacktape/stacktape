@@ -181,13 +181,26 @@ If you want to disable local emulation, use the ${prettyOption('disableEmulation
       hint: ['If the stack was deployed using Stacktape, try re-deploying the stack.']
     };
   },
-  e32({ stackName, stage, organizationName, awsAccountName }): ReturnedError {
+  e32({
+    stackName,
+    stage,
+    organizationName,
+    awsAccountName,
+    left
+  }: {
+    stackName: string;
+    stage?: string;
+    organizationName?: string;
+    awsAccountName?: string;
+    /** What still exists of the stage without its stack, and what to do about it. */
+    left?: string[];
+  }): ReturnedError {
     return {
       type: 'NON_EXISTING_STACK',
       message: `Stack ${prettyStackName(stackName)}${
         stage ? ` (stage ${colorize('cyan', stage)})` : ''
       } is not deployed.`,
-      hint: hintMessages.incorrectAwsAccount({ organizationName, awsAccountName })
+      hint: [...(left ?? []), ...hintMessages.incorrectAwsAccount({ organizationName, awsAccountName })]
     };
   },
   e37({

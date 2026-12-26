@@ -3,7 +3,9 @@ import {
   BatchDeleteImageCommand,
   CreateRepositoryCommand,
   DeleteRepositoryCommand,
-  ECRClient
+  DescribeRepositoriesCommand,
+  ECRClient,
+  RepositoryNotFoundException
 } from '@aws-sdk/client-ecr';
 import {
   CreateBucketCommand,
@@ -36,7 +38,7 @@ import {
 
 // The lock reads AWS's clock over HTTPS; these tests use the local one.
 // Every module with state is imported after this, so that this file and the tested code share one instance.
-mock.module('@utils/time', () => ({ getAwsSynchronizedTime: async () => new Date() }));
+mock.module('@utils/time', () => ({ getAwsSynchronizedTime: async () => new Date(), startAwsClockSync: () => {} }));
 
 let manager: typeof import('./index').deploymentArtifactManager;
 let lockModule: typeof import('@domain-services/stack-operation-lock');
@@ -168,6 +170,7 @@ const answerS3 = async (command: unknown): Promise<unknown> => {
 /** The lock holder at each write of the bucket policy. */
 let policyWrittenUnder: (string | undefined)[];
 let repositoryRefused: boolean;
+let warned: string[];
 let repositoryDeletedUnder: string | undefined;
 let deletedImageTags: (string | undefined)[];
 const answerEcr = async (command: unknown): Promise<unknown> => {
@@ -178,6 +181,10 @@ const answerEcr = async (command: unknown): Promise<unknown> => {
   if (command instanceof DeleteRepositoryCommand) {
     repositoryExists = false;
     repositoryDeletedUnder = lockHolder();
+  }
+  if (command instanceof DescribeRepositoriesCommand) {
+    if (repositoryRefused) throw new Error('AccessDeniedException');
+    if (!repositoryExists) throw new RepositoryNotFoundException({ message: 'gone', $metadata: {} });
   }
   if (command instanceof BatchDeleteImageCommand) {
     deletedImageTags.push(...(command.input.imageIds ?? []).map(({ imageTag }) => imageTag));
@@ -242,6 +249,7 @@ beforeEach(() => {
   policyWrittenUnder = [];
   bucketRefused = false;
   repositoryRefused = false;
+  warned = [];
   deletedImageTags = [];
   userObjects = new Map();
   applicationManager.cleanUpHooks.length = 0;
@@ -264,7 +272,9 @@ beforeEach(() => {
       numbered(answerEcr)
     ),
     spyOn(awsSdkManager.cloudFormation, 'getDetails').mockImplementation(async () => stack),
-    spyOn(tuiManager, 'warn').mockImplementation(() => {})
+    spyOn(tuiManager, 'warn').mockImplementation((message) => {
+      warned.push(message);
+    })
   );
 });
 afterEach(() => {
@@ -336,6 +346,168 @@ test('a stack delete leaves everything to the first deploy that already creates 
   await other!.confirm();
   expect(objects!.has('api/v000001-aaaa.zip')).toBe(true);
   expect(repositoryExists).toBe(true);
+  expect(tuiManager.warn).toHaveBeenCalledWith(expect.stringContaining('left the deployment bucket bucket and the'));
+});
+
+describe('a delete of a stack that another delete is deleting', () => {
+  const deleting = { StackId: 'deleted', StackStatus: 'DELETE_IN_PROGRESS' } as StackDetails;
+  const deployed = { ...deleting, StackStatus: 'UPDATE_COMPLETE' } as StackDetails;
+
+  /**
+   * Runs `stacktape delete` from the moment it reads the stack. `onWait` runs each time it waits; `waits` counts from 1.
+   * By default the stack is gone after the first one.
+   */
+  const secondDelete = async (onWait: (waits: number) => Promise<void> = async () => {}) => {
+    const [initialization, { commandDelete }, misc, { awsResourceNames }, { resetDomainServiceInitialization }] =
+      await Promise.all([
+        import('../../commands/_utils/initialization'),
+        import('../../commands/delete'),
+        import('@utils/misc'),
+        import('@stacktape/naming/aws-resource-names'),
+        import('@utils/decorators')
+      ]);
+    operationProgress.setSilentMode(true);
+    resetDomainServiceInitialization();
+    let waits = 0;
+    spies.push(
+      spyOn(globalStateManager, 'command', 'get').mockReturnValue('delete'),
+      spyOn(awsResourceNames, 'deploymentBucket').mockReturnValue('bucket'),
+      spyOn(misc, 'wait').mockImplementation((async () => {
+        waits += 1;
+        stack = null;
+        await onWait(waits);
+      }) as never),
+      spyOn(awsSdkManager.cloudFormation, 'getResources').mockResolvedValue([]),
+      spyOn(initialization, 'initializeDeleteOperation').mockImplementation((async () => {
+        await stackManager.init({
+          stackName: 'shop-dev',
+          commandModifiesStack: true,
+          commandRequiresDeployedStack: false,
+          loadsResourceDetails: false,
+          takeStackLock: lockModule.takeStackLockAtStart('delete')
+        });
+        return {
+          deletedByEarlierDelete: stackManager.stackDeletedWhileWaiting,
+          deploymentArtifacts: manager,
+          stackContext: { stackName: 'shop-dev' },
+          tui: tuiManager
+        };
+      }) as never)
+    );
+    await commandDelete();
+    return { waits };
+  };
+  const warnings = () => warned.join('\n');
+
+  test('leaves the running delete its lock, bucket and repository, and says nothing when that one deleted them', async () => {
+    stack = deleting;
+    await secondDelete(async (waits) => {
+      expect([...objects!.keys()]).toEqual(['api/v000001-aaaa.zip']);
+      if (waits === 1) return;
+      expect(repositoryExists).toBe(true);
+      await manager.deleteArtifactStore();
+      expect(objects).toBeUndefined();
+      expect(repositoryExists).toBe(false);
+    });
+    expect(warnings()).toBe('');
+  });
+
+  test('names the bucket and repository that an interrupted delete left, and deletes neither', async () => {
+    stack = deleting;
+    const { waits } = await secondDelete();
+    // One wait for the stack, five for the cleanup of a delete that may still run.
+    expect(waits).toBe(6);
+    expect([...objects!.keys()]).toEqual(['api/v000001-aaaa.zip']);
+    expect(repositoryExists).toBe(true);
+    expect(warnings()).toContain('the deployment bucket bucket and the image repository repository.');
+  });
+
+  test('names a repository whose bucket was removed by hand', async () => {
+    stack = deleting;
+    objects = undefined;
+    await secondDelete();
+    expect(repositoryExists).toBe(true);
+    expect(warnings()).toContain('account: the image repository repository.');
+  });
+
+  test('names a bucket whose repository is gone', async () => {
+    stack = deleting;
+    repositoryExists = false;
+    await secondDelete();
+    expect(objects).toBeDefined();
+    expect(warnings()).toContain('account: the deployment bucket bucket.');
+  });
+
+  test('says when it may not look, and does not wait for that', async () => {
+    stack = deleting;
+    objects = undefined;
+    repositoryRefused = true;
+    const { waits } = await secondDelete();
+    expect(waits).toBe(1);
+    expect(warnings()).toContain('the image repository repository (could not be checked)');
+  });
+
+  test('leaves the bucket and repository to a stack that was created again, and does not call them left over', async () => {
+    stack = deleting;
+    await secondDelete(async (waits) => {
+      if (waits === 2) stack = { StackId: 'new', StackStatus: 'CREATE_IN_PROGRESS' } as StackDetails;
+    });
+    expect(objects!.has('api/v000001-aaaa.zip')).toBe(true);
+    expect(repositoryExists).toBe(true);
+    expect(warnings()).toBe('');
+  });
+
+  test('writes no lock when the stack starts to go away while it waits for the lock', async () => {
+    stack = deployed;
+    await otherDeploy();
+    const written = spyOn(awsSdkManager.s3, 'putObjectConditionally');
+    spies.push(
+      written,
+      spyOn(tuiManager, 'info').mockImplementation((message) => {
+        if (!message.startsWith('Waiting for another')) return;
+        // The running delete: CloudFormation has the request, and then the lock goes.
+        stack = deleting;
+        objects!.delete(STACK_LOCK_S3_KEY);
+      })
+    );
+    await secondDelete();
+    expect([...objects!.keys()]).toEqual(['api/v000001-aaaa.zip']);
+    // Only the attempt that found the lock taken.
+    expect(written).toHaveBeenCalledTimes(1);
+  }, 10_000);
+
+  test('removes its lock again when the stack starts to go away just before it has the lock', async () => {
+    stack = deployed;
+    objects = new Map();
+    let locked = false;
+    afterRequest = async () => {
+      if (!lockHolder() || locked) return;
+      locked = true;
+      stack = deleting;
+    };
+    await secondDelete(async () => {
+      // CloudFormation can delete an older stack's bucket only when it is empty.
+      expect(objects?.size).toBe(0);
+    });
+    expect(locked).toBe(true);
+  });
+});
+
+test('a deploy that waited for a delete keeps its lock', async () => {
+  const { awsResourceNames } = await import('@stacktape/naming/aws-resource-names');
+  spies.push(spyOn(awsResourceNames, 'deploymentBucket').mockReturnValue('bucket'));
+  await (await lockModule.takeStackLockAtStart('deploy')(() => {})).abandon();
+  expect(await otherDeploy()).toBeUndefined();
+});
+
+test('a stack delete names a bucket that something was written to while it deleted it', async () => {
+  afterRequest = async () => {
+    if (repositoryExists || objects?.has('late.txt')) return;
+    put('late.txt', 'written by something else');
+  };
+  await manager.deleteArtifactStore();
+  expect(objects!.has('late.txt')).toBe(true);
+  expect(tuiManager.warn).toHaveBeenCalledWith(expect.stringContaining('The deployment bucket bucket stays'));
 });
 
 test('a stack delete succeeds when the bucket is already gone, and names the repository it left', async () => {

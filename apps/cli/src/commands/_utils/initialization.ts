@@ -950,7 +950,8 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   await stackManager.init({
     stackName,
     commandModifiesStack,
-    commandRequiresDeployedStack: true,
+    // A delete without a stack is answered below: its deployment bucket and image repository may still exist.
+    commandRequiresDeployedStack: stackLockOperation !== 'delete',
     takeStackLock: stackLockOperation && takeStackLockAtStart(stackLockOperation),
     whileLoadingResourceDetails: () =>
       templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName })
@@ -964,9 +965,23 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   const { existingStackDetails } = stackManager;
   const { stackInfoMap } = deployedStackOverviewManager;
 
-  // A delete that waited for an earlier delete of the same stack has nothing left to do.
-  if (!existingStackDetails && stackLockOperation === 'delete' && stackManager.stackDeletedWhileWaiting) {
-    return { args: captureCommandArgs(), stackContext, deletedByEarlierDelete: true } as const;
+  if (!existingStackDetails && stackLockOperation === 'delete') {
+    await deploymentArtifactManager.init({
+      packagingSource: packagingManager,
+      accountId: globalStateManager.targetAwsAccountId,
+      globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash
+    });
+    // A delete that waited for an earlier delete of the same stack has nothing left to delete.
+    if (stackManager.stackDeletedWhileWaiting) {
+      return { args: captureCommandArgs(), stackContext, deletedByEarlierDelete: true } as const;
+    }
+    throw stpErrors.e32({
+      stackName,
+      stage: globalStateManager.targetStack.stage,
+      organizationName: globalStateManager.organizationData?.name,
+      awsAccountName: globalStateManager.targetAwsAccount.name,
+      left: await deploymentArtifactManager.describeArtifactStoreLeft()
+    });
   }
   if (!existingStackDetails) {
     throw stpErrors.e30({
