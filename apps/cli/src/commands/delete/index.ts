@@ -266,6 +266,8 @@ export const commandDelete = async () => {
     tui.info(
       `Stack ${stackContext.stackName} was already being deleted. This delete waited for that one, and the stack is now gone.`
     );
+    const left = await deploymentArtifacts.describeArtifactStoreLeft();
+    if (left) tui.info(left.join(' '));
     return null;
   }
 

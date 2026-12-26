@@ -946,12 +946,22 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   });
 
   const stackName = globalStateManager.targetStack.stackName;
+  deploymentArtifactManager.setStage({
+    accountId: globalStateManager.targetAwsAccountId,
+    globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash
+  });
 
   await stackManager.init({
     stackName,
     commandModifiesStack,
-    commandRequiresDeployedStack: true,
+    // A delete without a stack is answered below: its deployment bucket may still exist.
+    commandRequiresDeployedStack: stackLockOperation !== 'delete',
     takeStackLock: stackLockOperation && takeStackLockAtStart(stackLockOperation),
+    // The earlier delete may have been interrupted before it deleted them.
+    beforeWaitingForDelete:
+      stackLockOperation === 'delete'
+        ? () => deploymentArtifactManager.deleteArtifactStore({ ofEarlierDelete: true })
+        : undefined,
     whileLoadingResourceDetails: () =>
       templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName })
   });
@@ -964,9 +974,18 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   const { existingStackDetails } = stackManager;
   const { stackInfoMap } = deployedStackOverviewManager;
 
-  // A delete that waited for an earlier delete of the same stack has nothing left to do.
-  if (!existingStackDetails && stackLockOperation === 'delete' && stackManager.stackDeletedWhileWaiting) {
-    return { args: captureCommandArgs(), stackContext, deletedByEarlierDelete: true } as const;
+  if (!existingStackDetails && stackLockOperation === 'delete') {
+    // A delete that waited for an earlier delete of the same stack has nothing left to do.
+    if (stackManager.stackDeletedWhileWaiting) {
+      return { args: captureCommandArgs(), stackContext, deletedByEarlierDelete: true } as const;
+    }
+    throw stpErrors.e32({
+      stackName,
+      stage: globalStateManager.targetStack.stage,
+      organizationName: globalStateManager.organizationData?.name,
+      awsAccountName: globalStateManager.targetAwsAccount.name,
+      left: await deploymentArtifactManager.describeArtifactStoreLeft()
+    });
   }
   if (!existingStackDetails) {
     throw stpErrors.e30({

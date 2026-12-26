@@ -1672,7 +1672,7 @@ describe('loading a stack', () => {
         takeStackLock: async () => {
           order.push('lock');
           lockTaken.resolve();
-          return { abandon: () => order.push('abandon') };
+          return { abandon: async () => void order.push('abandon') };
         }
       });
       return {

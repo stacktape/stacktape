@@ -332,9 +332,14 @@ export const holdStackLock = async ({
  */
 export const takeStackLockAtStart =
   (operation: StackLockOperation) =>
-  async (onWaiting: (message: string) => void): Promise<{ abandon: () => void }> => {
+  async (onWaiting: (message: string) => void): Promise<{ abandon: () => Promise<void> }> => {
     const bucketName = awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash);
-    const abandon = abandonHeldStackLock;
+    const abandon = async () => {
+      // A deploy goes on to use the bucket. Any other command has no more use for the lock, and the delete that is
+      // running needs it to delete the bucket.
+      if (operation !== 'deploy') await heldLock?.remove().catch(() => {});
+      abandonHeldStackLock();
+    };
     if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return { abandon };
     try {
       await holdStackLock({ bucketName, operation, onWaiting });

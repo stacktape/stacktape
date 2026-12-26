@@ -9,6 +9,7 @@ import {
   CreateRepositoryCommand,
   DeleteRepositoryCommand,
   DescribeImagesCommand,
+  DescribeRepositoriesCommand,
   PutLifecyclePolicyCommand,
   RepositoryAlreadyExistsException,
   RepositoryNotFoundException,
@@ -107,6 +108,17 @@ export class AwsEcr {
         return this.#getErrorHandler(`Failed to delete ECR repository ${repositoryName}.`)(error);
       });
   };
+
+  repositoryExists = async (repositoryName: string): Promise<boolean> =>
+    this.#createClient()
+      .send(new DescribeRepositoriesCommand({ repositoryNames: [repositoryName] }))
+      .then(
+        () => true,
+        (error: Error) => {
+          if (error instanceof RepositoryNotFoundException) return false;
+          return this.#getErrorHandler(`Failed to look up ECR repository ${repositoryName}.`)(error);
+        }
+      );
 
   listImages = async (repositoryName: string): Promise<ImageIdentifier[]> => {
     const errorHandler = this.#getErrorHandler(`Failed to list images in ECR repository ${repositoryName}.`);

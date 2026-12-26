@@ -422,7 +422,8 @@ class StackManager {
     parent,
     loadsResourceDetails = true,
     whileLoadingResourceDetails,
-    takeStackLock
+    takeStackLock,
+    beforeWaitingForDelete
   }: {
     stackName: string;
     commandModifiesStack: boolean;
@@ -440,7 +441,9 @@ class StackManager {
      * Takes the stack's lock once the stack exists and CloudFormation is done with it, before anything else about it is
      * read. `abandon` lets go of the lock when the stack turns out to be going away.
      */
-    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => void }>;
+    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => Promise<void> }>;
+    /** Runs when the stack turns out to be going away, before waiting until it is gone. */
+    beforeWaitingForDelete?: () => Promise<void>;
   }) => {
     await operationProgress.run(
       { kind: 'FETCH_STACK_DATA', title: 'Fetching stack data', ...(parent && { instance: 'Stack data' }) },
@@ -452,7 +455,8 @@ class StackManager {
           commandRequiresDeployedStack,
           loadsResourceDetails,
           whileLoadingResourceDetails,
-          takeStackLock
+          takeStackLock,
+          beforeWaitingForDelete
         }),
       parent
     );
@@ -465,7 +469,8 @@ class StackManager {
     commandRequiresDeployedStack,
     loadsResourceDetails,
     whileLoadingResourceDetails,
-    takeStackLock
+    takeStackLock,
+    beforeWaitingForDelete
   }: {
     activity: Activity;
     stackName: string;
@@ -473,7 +478,8 @@ class StackManager {
     commandRequiresDeployedStack: boolean;
     loadsResourceDetails: boolean;
     whileLoadingResourceDetails?: () => Promise<unknown>;
-    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => void }>;
+    takeStackLock?: (onWaiting: (message: string) => void) => Promise<{ abandon: () => Promise<void> }>;
+    beforeWaitingForDelete?: () => Promise<void>;
   }) => {
     this.#stackName = stackName;
     this.#stackMutationTarget = undefined;
@@ -487,13 +493,15 @@ class StackManager {
       const [listed] = await Promise.allSettled([awsSdkManager.cloudFormation.getResources(stackName)]);
       return listed;
     };
-    const waitUntilReady = (details: StackDetails | null) =>
-      this.waitForStackToBeReadyForOperation({
+    const waitUntilReady = async (details: StackDetails | null) => {
+      if (details?.StackStatus === StackStatus.DELETE_IN_PROGRESS) await beforeWaitingForDelete?.();
+      return this.waitForStackToBeReadyForOperation({
         stackDetails: details,
         commandModifiesStack,
         commandRequiresDeployedStack,
         activity
       });
+    };
     // A command without the lock lists the resources together with the details.
     let listing = takeStackLock ? undefined : list();
     const fetchedDetails = await awsSdkManager.cloudFormation.getDetails(stackName);
@@ -510,7 +518,7 @@ class StackManager {
       } else {
         // A delete that held the lock leaves a stack that is going away. The command then works as on a new stack, which
         // takes the lock again when it needs it.
-        if (!current || current.StackStatus?.startsWith('DELETE_')) lock.abandon();
+        if (!current || current.StackStatus?.startsWith('DELETE_')) await lock.abandon();
         ({ stackDetails } = current ? await waitUntilReady(current) : { stackDetails: current });
         listing = undefined;
       }
