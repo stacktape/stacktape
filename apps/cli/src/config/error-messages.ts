@@ -200,7 +200,7 @@ If you want to disable local emulation, use the ${prettyOption('disableEmulation
       message: `Stack ${prettyStackName(stackName)}${
         stage ? ` (stage ${colorize('cyan', stage)})` : ''
       } is not deployed.`,
-      hint: left ?? hintMessages.incorrectAwsAccount({ organizationName, awsAccountName })
+      hint: [...(left ?? []), ...hintMessages.incorrectAwsAccount({ organizationName, awsAccountName })]
     };
   },
   e37({

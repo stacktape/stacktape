@@ -68,7 +68,7 @@ import {
 } from '@domain-services/deployment-artifact-manager/artifact-names';
 import { dockerLogin, pushDockerImage, tagDockerImage } from '@utils/docker';
 import { getLocalS3Endpoint } from '@utils/local-aws-endpoint';
-import { processConcurrently, withTimeout } from '@utils/misc';
+import { processConcurrently, wait, withTimeout } from '@utils/misc';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { parseYaml, stringifyToYaml } from '@utils/yaml';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -196,8 +196,9 @@ const hasVersion = <T extends { version: string | null | undefined }>(item: T): 
 const isStackGone = (stack: StackDetails | null) =>
   !stack || stack.StackStatus === 'DELETE_IN_PROGRESS' || stack.StackStatus === 'DELETE_COMPLETE';
 
-const isDeploymentBucket = ({ LogicalResourceId }: { LogicalResourceId?: string }) =>
-  LogicalResourceId === cfLogicalNames.deploymentBucket();
+/** The delete that deleted the stack notices within a few seconds that it is gone, and then needs a few more. */
+const EARLIER_DELETE_CLEANUP_CHECKS = 6;
+const EARLIER_DELETE_CLEANUP_CHECK_INTERVAL_MS = 3000;
 
 class DeploymentArtifactManager {
   #packagingSource: ArtifactPackagingSource | undefined;
@@ -291,13 +292,6 @@ class DeploymentArtifactManager {
       .filter((imageUploadInfo) => imageUploadInfo !== null);
   }
 
-  /** The names of the deployment bucket and image repository come from the stage, whether they exist or not. */
-  setStage = ({ globallyUniqueStackHash, accountId }: { globallyUniqueStackHash: string; accountId: string }) => {
-    this.deploymentBucketName = awsResourceNames.deploymentBucket(globallyUniqueStackHash);
-    this.repositoryName = awsResourceNames.deploymentEcrRepo(globallyUniqueStackHash);
-    this.repositoryUrl = getEcrRepositoryUrl(accountId, globalStateManager.region, this.repositoryName);
-  };
-
   init = async ({
     globallyUniqueStackHash,
     accountId,
@@ -313,7 +307,9 @@ class DeploymentArtifactManager {
     parent?: Activity;
   }) => {
     this.setPackagingSource(packagingSource);
-    this.setStage({ globallyUniqueStackHash, accountId });
+    this.deploymentBucketName = awsResourceNames.deploymentBucket(globallyUniqueStackHash);
+    this.repositoryName = awsResourceNames.deploymentEcrRepo(globallyUniqueStackHash);
+    this.repositoryUrl = getEcrRepositoryUrl(accountId, globalStateManager.region, this.repositoryName);
     // Skip artifact lookup for create (nothing to look up) and dev (running locally)
     if (stackActionType && stackActionType !== 'create' && stackActionType !== 'dev') {
       await operationProgress.run(
@@ -348,7 +344,9 @@ class DeploymentArtifactManager {
   get artifactStoreIsStackResource() {
     const { existingStackResources } = stackManager;
     if (existingStackResources.length) {
-      return existingStackResources.some(isDeploymentBucket);
+      return existingStackResources.some(
+        ({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.deploymentBucket()
+      );
     }
     return globalStateManager.command === 'dev' && !!configManager.deploymentConfig?.cloudformationRoleArn;
   }
@@ -487,12 +485,16 @@ class DeploymentArtifactManager {
           await lock.remove();
           // S3 deletes only an empty bucket, so the lock goes last. A deploy that takes the lock in the moment before the
           // bucket is deleted makes S3 refuse.
-          await awsSdkManager.s3.deleteEmptyBucket({ bucketName });
+          if (!(await awsSdkManager.s3.deleteEmptyBucket({ bucketName }))) {
+            tuiManager.warn(
+              `The deployment bucket ${bucketName} stays, because something was written to it meanwhile.`
+            );
+          }
         }
       });
       if (outcome === 'locked' && operation === 'delete') {
-        tuiManager.info(
-          `Another operation of this stage holds its lock, so this delete left the deployment bucket ${bucketName} and the image repository ${this.repositoryName} to that operation.`
+        tuiManager.warn(
+          `Another operation holds the lock of this stage, so this delete left the deployment bucket ${bucketName} and the image repository ${this.repositoryName} to it.`
         );
       }
       if (outcome === 'lost') {
@@ -510,24 +512,12 @@ class DeploymentArtifactManager {
   /**
    * After a stack delete: deletes the bucket and repository, unless a deploy is creating the stage again. With
    * `bucketExisted: false`, the delete found no bucket when it started, so one that exists by now is another deploy's.
-   *
-   * `ofEarlierDelete`: for a delete that finds the stack already being deleted, by a delete that may have been
-   * interrupted. Only while AWS deletes the stack: a deploy that waits for it uses the bucket as soon as the stack is
-   * gone, but takes the lock only when it uploads.
    */
-  deleteArtifactStore = async ({
-    bucketExisted = true,
-    ofEarlierDelete = false
-  }: { bucketExisted?: boolean; ofEarlierDelete?: boolean } = {}) => {
+  deleteArtifactStore = async ({ bucketExisted = true }: { bucketExisted?: boolean } = {}) => {
     const { stackName } = globalStateManager.targetStack;
     const deletedStackId = stackManager.existingStackDetails?.StackId;
     const isUnused = async () => {
       const stack = await awsSdkManager.cloudFormation.getDetails(stackName);
-      if (ofEarlierDelete) {
-        if (stack?.StackStatus !== 'DELETE_IN_PROGRESS') return false;
-        // CloudFormation deletes those of an older stack.
-        return !(await awsSdkManager.cloudFormation.getResources(stackName)).some(isDeploymentBucket);
-      }
       // The delete can return while AWS still removes resources that cost nothing, and one of them can fail.
       if (stack?.StackStatus === 'DELETE_FAILED' && stack.StackId === deletedStackId) {
         const failed = (await awsSdkManager.cloudFormation.getResources(stackName)).filter(
@@ -548,9 +538,8 @@ class DeploymentArtifactManager {
       return isStackGone(stack);
     };
     if (bucketExisted && (await this.#deleteArtifactStoreIfUnused({ operation: 'delete', isUnused }))) return;
-    // Without the bucket nothing says whether a new deploy of the stage already uses the repository. Another delete of
-    // the stage deletes the repository before the bucket, so then nothing is left.
-    if ((await isUnused()) && (await awsSdkManager.ecr.repositoryExists(this.repositoryName).catch(() => true))) {
+    // Without the bucket nothing says whether a new deploy of the stage already uses the repository.
+    if (await isUnused()) {
       tuiManager.warn(
         `The deployment bucket of this stage was already gone. Its image repository ${this.repositoryName} may remain: delete it in Amazon ECR if you don't deploy this stage again.`
       );
@@ -558,16 +547,39 @@ class DeploymentArtifactManager {
   };
 
   /**
-   * For a delete whose stack no longer exists: names the bucket and repository when they still do. It does not delete
-   * them, because a first deploy uses them while it builds, before it takes the stack's lock.
+   * For a delete that did not delete the stack itself, once the stack is gone: names the bucket and repository that
+   * still exist. It deletes neither, because a new deploy of the stage uses them while it builds, before it takes the
+   * stack's lock. The delete that deleted the stack may still be running and gets a moment to delete them.
    */
-  describeArtifactStoreLeft = async () => {
-    const bucketName = this.deploymentBucketName;
-    if (!(await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => false))) return undefined;
-    return [
-      `The deployment bucket ${bucketName} of this stage still exists, and its image repository ${this.repositoryName} may exist too. An interrupted delete leaves them, and a first deploy that is still running uses them.`,
-      'The next deploy of this stage uses them again. If you do not deploy it again, delete them in Amazon S3 and Amazon ECR.'
-    ];
+  describeArtifactStoreLeft = async (): Promise<string[] | undefined> => {
+    const { stackName } = globalStateManager.targetStack;
+    const describe = (name: string, exists: Promise<boolean>) =>
+      exists.then(
+        (found) => (found ? { name, checked: true } : undefined),
+        // Such as when the credentials do not allow the check.
+        () => ({ name: `${name} (could not be checked)`, checked: false })
+      );
+    for (let checksLeft = EARLIER_DELETE_CLEANUP_CHECKS; ; checksLeft--) {
+      const found = await Promise.all([
+        describe(
+          `the deployment bucket ${this.deploymentBucketName}`,
+          awsSdkManager.s3.bucketExists({ bucketName: this.deploymentBucketName })
+        ),
+        describe(`the image repository ${this.repositoryName}`, awsSdkManager.ecr.repositoryExists(this.repositoryName))
+      ]);
+      const left = found.filter((resource) => resource !== undefined);
+      if (!left.length) return undefined;
+      // A new stack uses them.
+      if (await awsSdkManager.cloudFormation.getDetails(stackName)) return undefined;
+      if (checksLeft > 1 && left.some(({ checked }) => checked)) {
+        await wait(EARLIER_DELETE_CLEANUP_CHECK_INTERVAL_MS);
+        continue;
+      }
+      return [
+        `The stack is gone, but this may still be in your AWS account: ${left.map(({ name }) => name).join(' and ')}. An interrupted delete leaves them, and a deploy of this stage that is running now uses them.`,
+        'If you deploy this stage again, the deploy uses them and a later delete removes them. If you do not, delete them in the AWS console, but only while no deploy of this stage is running and its stack does not exist.'
+      ];
+    }
   };
 
   /**

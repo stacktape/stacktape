@@ -222,7 +222,8 @@ export const holdStackLock = async ({
   operation,
   bucketIsNew = false,
   releaseOnExit = true,
-  onWaiting
+  onWaiting,
+  beforeAttempt
 }: {
   bucketName: string;
   operation: StackLockOperation;
@@ -231,6 +232,8 @@ export const holdStackLock = async ({
   releaseOnExit?: boolean;
   /** Also shows why the command waits, such as in a spinner. Each reason is printed once either way. */
   onWaiting?: (message: string) => void;
+  /** Runs before each attempt to write the lock. When it throws, this stops waiting. */
+  beforeAttempt?: () => Promise<void>;
 }): Promise<CommandStackLock> => {
   const current = heldLock;
   if (current?.isHeld()) {
@@ -265,6 +268,7 @@ export const holdStackLock = async ({
   const lock = await waitForStackLock({
     acquire: async () => {
       await applicationManager.stopIfInterrupted();
+      await beforeAttempt?.();
       taken = acquireForThisCommand({ bucketName, operation, bucketIsNew, now });
       acquisition = taken;
       return taken;
@@ -326,24 +330,39 @@ export const holdStackLock = async ({
   return heldLock;
 };
 
+class StackGoingAwayError extends Error {}
+
 /**
  * The first step of a command that holds the lock from its start: deploy, rollback and delete. A stack whose deployment
  * bucket does not exist has nowhere to keep the lock; a deploy that creates the bucket takes the lock before its upload.
+ *
+ * A delete or rollback has no use for the lock of a stack that is going away, so it writes none: the delete that is
+ * running needs the lock for its last step, and CloudFormation cannot delete an older stack's bucket with an object in
+ * it. The caller sees that the stack is going away when it reads it again.
  */
 export const takeStackLockAtStart =
   (operation: StackLockOperation) =>
   async (onWaiting: (message: string) => void): Promise<{ abandon: () => Promise<void> }> => {
     const bucketName = awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash);
     const abandon = async () => {
-      // A deploy goes on to use the bucket. Any other command has no more use for the lock, and the delete that is
-      // running needs it to delete the bucket.
+      // The stack started to go away between the check below and the request that took the lock.
       if (operation !== 'deploy') await heldLock?.remove().catch(() => {});
       abandonHeldStackLock();
     };
+    const stopWhenGoingAway = async () => {
+      const stack = await awsSdkManager.cloudFormation.getDetails(globalStateManager.targetStack.stackName);
+      if (!stack || stack.StackStatus === 'DELETE_IN_PROGRESS') throw new StackGoingAwayError();
+    };
     if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return { abandon };
     try {
-      await holdStackLock({ bucketName, operation, onWaiting });
+      await holdStackLock({
+        bucketName,
+        operation,
+        onWaiting,
+        beforeAttempt: operation === 'deploy' ? undefined : stopWhenGoingAway
+      });
     } catch (error) {
+      if (error instanceof StackGoingAwayError) return { abandon };
       // A delete that held the lock removed the bucket while this command waited for it. The stack is gone or going:
       // the caller sees that when it reads the stack again, and does not fail on the missing bucket.
       if (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true)) throw error;

@@ -946,22 +946,13 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   });
 
   const stackName = globalStateManager.targetStack.stackName;
-  deploymentArtifactManager.setStage({
-    accountId: globalStateManager.targetAwsAccountId,
-    globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash
-  });
 
   await stackManager.init({
     stackName,
     commandModifiesStack,
-    // A delete without a stack is answered below: its deployment bucket may still exist.
+    // A delete without a stack is answered below: its deployment bucket and image repository may still exist.
     commandRequiresDeployedStack: stackLockOperation !== 'delete',
     takeStackLock: stackLockOperation && takeStackLockAtStart(stackLockOperation),
-    // The earlier delete may have been interrupted before it deleted them.
-    beforeWaitingForDelete:
-      stackLockOperation === 'delete'
-        ? () => deploymentArtifactManager.deleteArtifactStore({ ofEarlierDelete: true })
-        : undefined,
     whileLoadingResourceDetails: () =>
       templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName })
   });
@@ -975,7 +966,12 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   const { stackInfoMap } = deployedStackOverviewManager;
 
   if (!existingStackDetails && stackLockOperation === 'delete') {
-    // A delete that waited for an earlier delete of the same stack has nothing left to do.
+    await deploymentArtifactManager.init({
+      packagingSource: packagingManager,
+      accountId: globalStateManager.targetAwsAccountId,
+      globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash
+    });
+    // A delete that waited for an earlier delete of the same stack has nothing left to delete.
     if (stackManager.stackDeletedWhileWaiting) {
       return { args: captureCommandArgs(), stackContext, deletedByEarlierDelete: true } as const;
     }
