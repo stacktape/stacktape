@@ -228,6 +228,8 @@ export default defineConfig(() => {
 
 Supported values: cookies (`none`, `all`, `whitelist`, `allExcept`), headers (`none`, `whitelist`), query strings (`none`, `all`, `whitelist`). Leave cookies and `Authorization` out only for responses safe to share across users.
 
+On a dynamic origin, a header list that is the only caching option is added to the default headers, so `Authorization` stays in the cache key. Next to another caching option, such as `defaultTTL`, the list replaces them, so list `Authorization` yourself when responses depend on it.
+
 ## Route rewrites
 
 Route different path patterns (such as `/assets/*` or `/api/*`) to different origins on one distribution. Rewrites match in order, first match wins, and unmatched paths go to the parent resource. Each rewrite can override `cachingOptions`, `forwardingOptions`, and `edgeFunctions`.

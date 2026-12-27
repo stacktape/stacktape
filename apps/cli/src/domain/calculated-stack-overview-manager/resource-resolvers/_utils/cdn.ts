@@ -33,7 +33,11 @@ import type {
 } from '@domain-services/config-manager/resolved-types/resources';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
-import { bucketNeedsOriginRequestLambda, readCdnSelector } from '@domain-services/config-manager/utils/cdn';
+import {
+  bucketNeedsOriginRequestLambda,
+  isGeneratedCacheKey,
+  readCdnSelector
+} from '@domain-services/config-manager/utils/cdn';
 import { resolveReferenceToApplicationLoadBalancer } from '@domain-services/config-manager/utils/application-load-balancers';
 import { resolveReferenceToBucket } from '@domain-services/config-manager/utils/buckets';
 import { resolveReferenceToEdgeLambdaFunction } from '@domain-services/config-manager/utils/edge-functions';
@@ -126,18 +130,77 @@ type CustomCachePolicyProps = {
 
 /** Everything of the policy but its name. Nothing may change it later: the name is derived from it. */
 const getCustomizedCachePolicyContent = (props: CustomCachePolicyProps): Omit<CachePolicyConfig, 'Name'> => {
-  if (!isServedBySsrWeb(props)) return getCachePolicyContentOfOptions(props);
   const { Name: _, ...defaultContent } = getCloudfrontDefaultDynamicCachePolicyConfig(props.stackName);
   const content = differsFromDefaultCachePolicy(props) ? getCachePolicyContentOfOptions(props) : defaultContent;
+  const addedHeaders = [
+    ...getHeadersToAddToDefaultCachePolicy(props),
+    ...(isServedBySsrWeb(props) ? [SSR_ORIGINAL_URI_HEADER] : [])
+  ];
+  if (!addedHeaders.length) return content;
   const { HeadersConfig, ...parameters } = content.ParametersInCacheKeyAndForwardedToOrigin;
   const headers = 'Headers' in HeadersConfig && Array.isArray(HeadersConfig.Headers) ? HeadersConfig.Headers : [];
   return {
     ...content,
     ParametersInCacheKeyAndForwardedToOrigin: {
       ...parameters,
-      HeadersConfig: { HeaderBehavior: 'whitelist', Headers: [...new Set([...headers, SSR_ORIGINAL_URI_HEADER])] }
+      HeadersConfig: { HeaderBehavior: 'whitelist', Headers: [...new Set([...headers, ...addedHeaders])] }
     }
   };
+};
+
+/**
+ * The customer's headers for the cache key of a dynamic origin when no other option replaces the default policy. They
+ * are added to the default policy, so `Authorization` stays in the key and users who differ in it never share a
+ * response.
+ */
+const getHeadersToAddToDefaultCachePolicy = (props: CustomCachePolicyProps) => {
+  const { cachePolicyId, cacheKeyParameters } = props.cachingOptions;
+  if (props.originType === 'bucket' || cachePolicyId || !cacheKeyParameters || differsFromDefaultCachePolicy(props)) {
+    return [];
+  }
+  const headers = isGeneratedCacheKey(cacheKeyParameters)
+    ? cacheKeyParameters.customerHeaders
+    : (cacheKeyParameters.headers?.whitelist ?? []);
+  // The default policy has these two already, and CloudFront rejects `Accept-Encoding` in its list.
+  return headers.filter((header) => !['authorization', 'accept-encoding'].includes(header.toLowerCase()));
+};
+
+/**
+ * CloudFront sends the headers of the cache key to the origin, and HTTP APIs and functions reject the domain of the CDN
+ * in `Host`. Up to 4.4.0 such a list was ignored, so applying it would break a route that works.
+ */
+const rejectHostAddedToCacheKey = ({
+  cdn,
+  configParentResourceType,
+  nameChain,
+  name,
+  type
+}: ResourceWithPresentCdn) => {
+  const routes = [
+    { route: 'the default route', cachingOptions: cdn.cachingOptions, originType: type },
+    ...(cdn.routeRewrites ?? []).map(({ path, cachingOptions, routeTo }) => ({
+      route: `the route \`${path}\``,
+      cachingOptions,
+      originType: routeTo?.type ?? type
+    }))
+  ];
+  for (const { route, cachingOptions, originType } of routes) {
+    if (!cachingOptions || (originType !== 'http-api-gateway' && originType !== 'function')) continue;
+    const headers = getHeadersToAddToDefaultCachePolicy({
+      cachingOptions,
+      originType,
+      stpResourceName: name,
+      stackName: calculatedStackOverviewManager.context.stackName
+    });
+    if (!headers.some((header) => header.toLowerCase() === 'host')) continue;
+    throw new ExpectedError(
+      'CONFIG_VALIDATION',
+      `Error in ${nameChain[0]}: \`cacheKeyParameters.headers\` of ${route} lists \`Host\`. CloudFront sends the headers of the cache key to the origin, and ${originType === 'function' ? 'a Lambda function' : 'an HTTP API'} rejects requests with the domain of the CDN in \`Host\`.`,
+      isCompositeWebResourceType(configParentResourceType)
+        ? "List `x-forwarded-host` instead. It has the visitor's domain."
+        : 'Remove `Host` from the list. Stacktape 4.4.0 and older ignored this list, so `Host` was never in the cache key.'
+    );
+  }
 };
 
 /**
@@ -209,8 +272,11 @@ const getCachePolicyContentOfOptions = ({
 };
 
 export const isCustomCachePolicyNeeded = (props: CustomCachePolicyProps) =>
-  differsFromDefaultCachePolicy(props) || (!props.cachingOptions.cachePolicyId && isServedBySsrWeb(props));
+  differsFromDefaultCachePolicy(props) ||
+  getHeadersToAddToDefaultCachePolicy(props).length > 0 ||
+  (!props.cachingOptions.cachePolicyId && isServedBySsrWeb(props));
 
+/** Compares only the kind of each selector, so any list of headers looks like the default one, `Authorization`. */
 const differsFromDefaultCachePolicy = ({ cachingOptions, originType, stackName }: CustomCachePolicyProps) => {
   const defaultOptions =
     originType === 'bucket'
@@ -906,6 +972,7 @@ export const getCloudfrontDistributionResource = ({
   customDomains: string[] | undefined;
   certificateArn: string | Intrinsic | undefined;
 }) => {
+  rejectHostAddedToCacheKey(cdnCompatibleResource);
   let defaultCacheBehaviour;
   switch (defaultOriginType) {
     case 'bucket': {
