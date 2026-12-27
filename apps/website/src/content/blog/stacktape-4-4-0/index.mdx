@@ -1,0 +1,117 @@
+---
+title: 'Stacktape 4.4.0: faster commands, container builds and Next.js cold starts'
+description:
+  Stacktape 4.4.0 speeds up everyday CLI commands, rebuilds only changed code in Node.js containers, adds Next.js 16.5
+  support with WebP images, and cuts Next.js cold start times.
+date: 2026-12-25
+author: matus
+kind: release
+version: 4.4.0
+draft: true
+---
+
+Stacktape 4.4.0 cuts waiting time in everyday work: CLI startup, change previews, container builds and Next.js cold
+starts. Teams running Node.js containers, Lambda stacks or Next.js on AWS will notice the speedup both locally and in
+CI.
+
+Timings below were measured on Linux, 4.3.0 against 4.4.0, alternating old and new runs with AWS resources in
+`eu-west-1`.
+
+## Commands answer sooner, and diff shows a code change in seconds
+
+<Badge of="cli" />
+
+Stacktape commands start in a few hundredths of a second, and `validate` and `synth` finish in a second or two on a
+fresh checkout because they no longer install your packages. When you change only code, `stacktape diff` previews the
+result in seconds instead of waiting on AWS CloudFormation. The CLI shrinks too: 91 MB to 63 MB on Linux x64 (237 MB to
+183 MB installed) and 78.6 MB to 52.6 MB on macOS Apple silicon.
+
+| Command                                                                     | 4.3.0  | 4.4.0  |
+| --------------------------------------------------------------------------- | ------ | ------ |
+| `stacktape --version` (15 runs)                                             | 116 ms | 27 ms  |
+| `stacktape validate` against a real AWS account (15 runs)                   | 1.03 s | 0.50 s |
+| `stacktape diff`, one function changed in a stack of 25 (median of 4 edits) | 23 s   | 5 s    |
+
+When infrastructure or an environment variable changes, `diff` still waits 7 to 20 seconds for CloudFormation, and
+machines that can't unpack the new compression download a 79 MB archive instead. See
+[the `diff` docs](https://docs.stacktape.com/cli/diff) and
+[previewing changes](https://docs.stacktape.com/deployment-and-lifecycle/previewing-changes).
+
+## Containers rebuild only your code
+
+<Badge of="cli" />
+
+Change one line in a Node.js container that uses Prisma and `stacktape package` rebuilds the image in under a second
+instead of reinstalling dependencies. Each change uploads 0.7 MB instead of 16.7 MB (ten runs). In CI that starts each
+run with an empty Docker cache, Stacktape builds on top of the image you already deployed. Lambda packaging is faster
+too: 25 functions package in 1.4 s instead of 2.3 s.
+
+| Build or packaging step                                                  | 4.3.0 | 4.4.0 |
+| ------------------------------------------------------------------------ | ----- | ----- |
+| TypeScript container with Prisma and sharp (median of 5 runs, Docker 28) | 9.5 s | 0.9 s |
+| CI container build step, empty Docker cache (median of 3 edits)          | 56 s  | 8 s   |
+
+Only the build step gets faster: a whole container deploy is not measurably faster, because AWS takes one to two minutes
+to replace the running container. Your first build after upgrading installs dependencies once. In CI, single-stage
+Dockerfiles need Docker Engine 29.1 or newer for the speedup, while GitHub's hosted runners have Docker 28. See
+[JavaScript container bundling](https://docs.stacktape.com/packaging/containers/js-bundle).
+
+## Next.js 16.5, smaller WebP images and faster cold starts
+
+<Badge of="cli" />
+
+Next.js 16.5 now deploys, and images stored in your project work again on Next.js 15.5.16+ and 16.2.5+ instead of
+returning an error, because these versions build with OpenNext 4. With nothing to configure, `next/image` serves WebP to
+browsers that accept it, or AVIF if you turn it on in `images.formats`. Every server-rendered framework Stacktape
+supports now starts loading your app while AWS Lambda starts the function, so on our Next.js starter the first request
+after a cold start finished sooner.
+
+| What was measured                                                                                             | 4.3.0   | 4.4.0         |
+| ------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
+| 640 px PNG through the CDN for Chrome (one live site)                                                         | 41.8 KB | 3.4 KB (WebP) |
+| Next.js 15.5 starter cold start on Node.js 24, 1,024 MB, startup plus first request (median of 5 cold starts) | 1.70 s  | 1.27 s        |
+
+The CDN keeps one copy of each image per browser family, and every image is resized once more after you upgrade. See
+[the Next.js docs](https://docs.stacktape.com/resources/frontend/nextjs).
+
+## Improvements
+
+- **Faster first `stacktape dev`** — Starting a new dev stage takes about 48 s instead of 70 s (one function in
+  `eu-west-1`, 4 alternating starts).
+- **Faster first deploys with tables, buckets or streams** — A first deploy of a function with a table and a bucket
+  drops from 72 s to 49 s (3 runs each).
+- **Quicker Git-push deploys** — A waiting build runner picks up a push sooner, and a paused build machine resumes
+  sooner.
+- **Ctrl+C cleanup on first deploy** — Pressing Ctrl+C during a first deploy removes what Stacktape already created so
+  your next deploy starts right away, and pressing it again exits without waiting.
+- **Year-long caching for static SvelteKit, Nuxt and Astro assets** — Browsers keep build files (`_app/immutable/`,
+  `_nuxt/`, `_astro/`) for a year when you use those presets, while the generic `static-website` and `single-page-app`
+  presets keep their old rules.
+
+## Bug fixes
+
+- **Source file paths in error tracking** — Error tracking shows your own source file paths (such as `src/api/index.ts`)
+  again after breaking in 4.3.0.
+- **Blocked code-only deploys** — An interrupted or failed code-only deploy no longer blocks later deploys of the same
+  code.
+- **Environment variable changes** — Changing an environment variable to a value with the same number, such as `1` to
+  `001`, is now deployed.
+- **Deleting buckets with many file versions** — `stacktape delete` no longer fails on buckets with tens of thousands of
+  file versions (tested with 20,000 versions, where 4.3.0 failed).
+- **Retries on locked Lambda functions** — `stacktape delete` retries when AWS Lambda briefly locks a function, and
+  names any resource AWS could not delete with the command to finish.
+- **Uptime checks on Git-push and Console deploys** — Uptime checks in your config now sync during Git-push and Console
+  deploys as well as terminal deploys.
+
+## Upgrade
+
+See the [Stacktape 4.4.0 release on GitHub](https://github.com/stacktape/stacktape/releases/tag/4.4.0) for upgrade
+notes, including a CDN caching security fix, and the full changelog.
+
+```bash
+$ stacktape upgrade
+```
+
+On 4.2.0 or older, `stacktape upgrade` can install the new version where your shell does not look. If
+`stacktape --version` still shows the old version, reinstall with the package manager you used, such as
+`npm install -g stacktape@latest`.
