@@ -1,4 +1,4 @@
-import type { EdgeFunctionsConfig } from '@stacktape/config/cdn';
+import type { CdnCacheKey, EdgeFunctionsConfig } from '@stacktape/config/cdn';
 import type { BucketCdnConfiguration } from '@stacktape/config/buckets';
 import type { StpCdnCompatibleResource } from '../resolved-types/resources';
 
@@ -34,6 +34,14 @@ export const cdnNeedsOriginRequestLambda = (resource: StpCdnCompatibleResource):
     })
   );
 };
+
+/**
+ * A cache key that Stacktape writes itself. Its list of headers is left out while no other option replaces the default
+ * cache policy, unlike a list the customer writes.
+ */
+export type GeneratedCacheKey = CdnCacheKey & { isGenerated: true };
+
+export const isGeneratedCacheKey = (cacheKey: CdnCacheKey): cacheKey is GeneratedCacheKey => 'isGenerated' in cacheKey;
 
 type CdnSelectorKind = 'cacheKeyParameters' | 'forwardingOptions';
 type CdnSelectorProperty = 'cookies' | 'headers' | 'queryString';

@@ -16,6 +16,7 @@ import { fsPaths } from 'src/config/runtime-paths';
 import { dirExists, isFileAccessible } from '@utils/fs-utils';
 import { configErrors } from '../errors';
 import { getNestedResourceIdentity, type DefaultedResource } from '../normalized-resource';
+import type { GeneratedCacheKey } from './cdn';
 import { applySsrWebPathCachingOverrides } from './ssr-webs';
 
 const nextConfigNames = ['next.config.ts', 'next.config.js', 'next.config.mjs', 'next.config.cjs'];
@@ -134,23 +135,25 @@ export const buildNextjsWebNestedResources = ({
   // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
   const propsCheck: Record<string, never> = restProps;
 
+  const serverCacheKey: GeneratedCacheKey = {
+    isGenerated: true,
+    headers: {
+      // The server gets `Authorization`, so users who differ in it must not share a cached response.
+      whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization']
+    },
+    cookies: {
+      none: true
+    },
+    queryString: {
+      all: true
+    }
+  };
   const serverCachingOptions: CdnCachingOptions = {
     cacheMethods: ['GET', 'HEAD', 'OPTIONS'],
     defaultTTL: 0,
     minTTL: 0,
     maxTTL: 31536000,
-    cacheKeyParameters: {
-      headers: {
-        // The server gets `Authorization`, so users who differ in it must not share a cached response.
-        whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization']
-      },
-      cookies: {
-        none: true
-      },
-      queryString: {
-        all: true
-      }
-    }
+    cacheKeyParameters: serverCacheKey
   };
   const imageLambdaCachingOptions: CdnCachingOptions = {
     cacheMethods: ['GET', 'HEAD', 'OPTIONS'],
@@ -193,8 +196,8 @@ export const buildNextjsWebNestedResources = ({
         forwardingOptions: serverForwardingOptions
       };
     }
-    // When only the listed headers differ from the default cache policy, `isCustomCachePolicyNeeded` picks the default
-    // one, which ignores `accept`. A maximum one second below a year makes the policy differ.
+    // When a list of headers is all that differs from the default cache policy, `Authorization` stays in the cache key,
+    // and images would be cached per user. A maximum one second below a year keeps `accept` alone.
     if (maxTTL === 31536000 && !minTTL && !defaultTTL) {
       return { ...routeRewrite, cachingOptions: { ...routeRewrite.cachingOptions, maxTTL: 31535999 } };
     }

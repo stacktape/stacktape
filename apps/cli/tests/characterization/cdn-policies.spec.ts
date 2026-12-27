@@ -10,6 +10,7 @@ import {
   CdnCustomDomainRoute,
   CdnHttpApiGatewayRoute,
   CdnLambdaFunctionRoute,
+  CdnLoadBalancerRoute,
   HttpApiGateway,
   LambdaFunction,
   NextjsWeb,
@@ -22,6 +23,7 @@ import {
   defineConfig
 } from '@stacktape/config-authoring';
 import { isRecord } from '@stacktape/config-inference/scan/probe';
+import { ExpectedError } from '@utils/errors';
 import { recordAt } from '../../scripts/support/json-path';
 import { keepOriginalUriInSharedCachePolicy } from '../../src/domain/template-manager/shared-cache-policy';
 import { synthesizeFixture } from './synthesis-fixture';
@@ -657,5 +659,170 @@ describe('the policies of a CDN', () => {
       deployed = await synthesize(steps[configuration], deployed);
       expect(headersOf(policiesAndBehaviorsOf(deployed), api)).toEqual(both);
     }
+  });
+});
+
+describe('a list of headers for the cache key, as the only caching option', () => {
+  const listOf = (...whitelist: string[]): CdnCachingOptions => ({ cacheKeyParameters: { headers: { whitelist } } });
+  const cachePolicyOf = (template: CloudFormationTemplate, path: string) => {
+    const { policies, behaviors } = policiesAndBehaviorsOf(template);
+    const reference = behaviors.find(({ route }) => route.endsWith(` ${path}`))?.CachePolicyId;
+    return { id: (reference as { Ref: string }).Ref, content: contentOf({ policies }, reference) };
+  };
+  const keyHeadersOf = (template: CloudFormationTemplate, path: string) =>
+    recordAt(cachePolicyOf(template, path).content, 'ParametersInCacheKeyAndForwardedToOrigin', 'HeadersConfig')
+      .Headers;
+  /** The same options on a route to each kind of origin. */
+  const onEveryOrigin = (cachingOptions: CdnCachingOptions) =>
+    synthesize(() => {
+      const files = new Bucket({});
+      const handler = newFunction();
+      const balancer = new ApplicationLoadBalancer({} as never);
+      const routes: Route[] = [
+        { path: '/api/*' },
+        { path: '/function/*', routeTo: new CdnLambdaFunctionRoute({ functionName: handler }) },
+        { path: '/balancer/*', routeTo: new CdnLoadBalancerRoute({ loadBalancerName: balancer }) },
+        { path: '/custom/*', routeTo: new CdnCustomDomainRoute({ domainName: 'example.com' }) },
+        { path: '/files/*', routeTo: new CdnBucketRoute({ bucketName: files }) }
+      ];
+      const routeRewrites = routes.map((route) => ({ ...route, cachingOptions }));
+      return { files, handler, balancer, api: newHttpApiGatewayWithCdn({ cdn: { enabled: true, routeRewrites } }) };
+    });
+  const dynamicPaths = ['/api/*', '/function/*', '/balancer/*', '/custom/*'];
+
+  test('is added to the default policy of a dynamic origin, which keeps `Authorization` and the cache times', async () => {
+    const template = await onEveryOrigin(listOf('X-Tenant', 'authorization', 'Accept-Encoding'));
+    const { id } = cachePolicyOf(template, '/api/*');
+    expect(isNamedByContent(id)).toBe(true);
+    for (const path of dynamicPaths) {
+      // One policy for all of them: an account can have only 20.
+      expect(cachePolicyOf(template, path)).toEqual({
+        id,
+        content: {
+          DefaultTTL: 0,
+          MinTTL: 0,
+          MaxTTL: 31536000,
+          ParametersInCacheKeyAndForwardedToOrigin: {
+            CookiesConfig: { CookieBehavior: 'none' },
+            EnableAcceptEncodingBrotli: true,
+            EnableAcceptEncodingGzip: true,
+            HeadersConfig: { HeaderBehavior: 'whitelist', Headers: ['Authorization', 'X-Tenant'] },
+            QueryStringsConfig: { QueryStringBehavior: 'all' }
+          }
+        }
+      });
+    }
+    expect(keyHeadersOf(template, '/files/*')).toEqual(['X-Tenant', 'authorization', 'Accept-Encoding']);
+  });
+
+  test('gives one policy to all routes whose other options change nothing, `maxTTL: 0` included', async () => {
+    const sameAsDefault: CdnCachingOptions[] = [
+      {},
+      { cacheMethods: ['GET', 'HEAD'] },
+      { disableCompression: true },
+      { defaultTTL: 0, minTTL: 0, maxTTL: 31536000 },
+      { maxTTL: 0 }
+    ];
+    const template = await synthesize(() => ({
+      api: newHttpApiGatewayWithCdn({
+        cdn: {
+          enabled: true,
+          cachingOptions: listOf('x-tenant'),
+          routeRewrites: sameAsDefault.map((options, index) => ({
+            path: `/${index}/*`,
+            cachingOptions: {
+              ...options,
+              cacheKeyParameters: {
+                ...listOf('x-tenant').cacheKeyParameters,
+                cookies: { none: true },
+                queryString: { all: true }
+              }
+            }
+          }))
+        }
+      })
+    }));
+    const policy = cachePolicyOf(template, '(default)');
+    expect(keyHeadersOf(template, '(default)')).toEqual(['Authorization', 'x-tenant']);
+    expect(policy.content).toMatchObject({ DefaultTTL: 0, MinTTL: 0, MaxTTL: 31536000 });
+    for (const index of sameAsDefault.keys()) expect(cachePolicyOf(template, `/${index}/*`)).toEqual(policy);
+  });
+
+  test('leaves the default policy when it adds nothing', async () => {
+    for (const headers of [[], ['AUTHORIZATION'], ['accept-encoding']]) {
+      const template = await onEveryOrigin(listOf(...headers));
+      for (const path of dynamicPaths) expect(cachePolicyOf(template, path).id).toBe('StpCdnDefDynamicCachePolicy');
+    }
+  });
+
+  test('is applied on websites, except for the list Stacktape writes for Next.js', async () => {
+    const generated = ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization'];
+    const nextjs = await synthesize(() => ({
+      web: new NextjsWeb({
+        appDirectory: './web',
+        cdn: {
+          pathCachingOverrides: [
+            { path: 'shop/*', cachingOptions: listOf('x-tenant') },
+            { path: 'same/*', cachingOptions: listOf(...generated) },
+            { path: 'methods/*', cachingOptions: { cacheMethods: ['GET', 'HEAD'] } },
+            { path: 'timed/*', cachingOptions: { defaultTTL: 60 } }
+          ]
+        }
+      })
+    }));
+    expect(keyHeadersOf(nextjs, 'shop/*')).toEqual(['Authorization', 'x-tenant']);
+    expect(keyHeadersOf(nextjs, 'same/*')).toEqual(['Authorization', ...generated.slice(0, -1)]);
+    expect(keyHeadersOf(nextjs, 'timed/*')).toEqual(generated);
+    for (const path of ['(default)', 'api/*', '_next/data/*', 'methods/*']) {
+      expect(cachePolicyOf(nextjs, path).id).toBe('StpCdnDefDynamicCachePolicy');
+    }
+
+    const astro = await synthesize(() => ({
+      web: new AstroWeb({ appDirectory: './web', cdn: { defaultCachingOptions: listOf('x-tenant') } })
+    }));
+    expect(keyHeadersOf(astro, '(default)')).toEqual(['Authorization', 'x-tenant', 'x-stacktape-original-uri']);
+  });
+
+  test('cannot add `Host` on a route to an HTTP API or a function, whatever the other routes have', async () => {
+    const cachingOptions = listOf('Host');
+    const custom = { path: '/custom/*', routeTo: new CdnCustomDomainRoute({ domainName: 'example.com' }) };
+    const messageFor = async (resources: () => Record<string, unknown>) => {
+      const error = await synthesize(resources).catch((caught: unknown) => caught);
+      return error instanceof ExpectedError ? `${error.message} ${[error.hints].flat().join(' ')}` : undefined;
+    };
+    const api = (cdn: object) => () => ({ api: newHttpApiGatewayWithCdn({ cdn: { enabled: true, ...cdn } }) });
+
+    expect(await messageFor(api({ cachingOptions }))).toMatch(/of the default route .*Remove `Host` from the list/);
+    expect(
+      await messageFor(
+        api({
+          routeRewrites: [
+            { ...custom, cachingOptions },
+            { path: '/api/*', cachingOptions }
+          ]
+        })
+      )
+    ).toMatch(/of the route `\/api\/\*` .*an HTTP API rejects/);
+    expect(
+      await messageFor(() => {
+        const handler = newFunction();
+        const routeTo = new CdnLambdaFunctionRoute({ functionName: handler });
+        const routeRewrites: Route[] = [{ path: '/f/*', routeTo, cachingOptions }];
+        return { handler, site: newBucketWithCdn({ cdn: { enabled: true, routeRewrites } }) };
+      })
+    ).toMatch(/of the route `\/f\/\*` .*a Lambda function rejects/);
+    for (const Web of [AstroWeb, NextjsWeb]) {
+      expect(
+        await messageFor(() => ({
+          web: new Web({ appDirectory: './web', cdn: { defaultCachingOptions: cachingOptions } })
+        }))
+      ).toMatch(/Error in web: .*List `x-forwarded-host` instead/);
+    }
+
+    const allowed = await synthesize(api({ routeRewrites: [{ ...custom, cachingOptions }, { path: '/api/*' }] }));
+    expect(keyHeadersOf(allowed, '/custom/*')).toEqual(['Authorization', 'Host']);
+    // Next to another option the list has always been applied as written.
+    const asBefore = await synthesize(api({ cachingOptions: { ...cachingOptions, defaultTTL: 60 } }));
+    expect(keyHeadersOf(asBefore, '(default)')).toEqual(['Host']);
   });
 });
