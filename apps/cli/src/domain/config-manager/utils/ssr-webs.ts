@@ -51,7 +51,8 @@ const normalizeCdnPath = ({ path }: { path: string }) => path.replace(/^\//, '')
  * An override naming a path the framework already routes only replaces that route's caching options — its origin and
  * forwarding stay as synthesized. An override naming any other path becomes a new rewrite served by the default
  * origin, so `nextjs-web` and the six single-Lambda frameworks share one rule for what an override may and may not
- * change.
+ * change. CloudFront uses the first match, so a path within a synthesized route to the same origin goes before it. A
+ * path within a route to another origin, such as the hashed assets, stays behind it: the server does not answer those.
  */
 export const applySsrWebPathCachingOverrides = ({
   routeRewrites,
@@ -85,7 +86,16 @@ export const applySsrWebPathCachingOverrides = ({
       return;
     }
 
-    mergedRouteRewrites.push({
+    const broaderRoute = routeRewrites.find(
+      ({ path, routeTo }) =>
+        !routeTo &&
+        path.endsWith('*') &&
+        normalizeCdnPath({ path: pathOverride.path }).startsWith(normalizeCdnPath({ path }).slice(0, -1))
+    );
+    const index = broaderRoute
+      ? mergedRouteRewrites.findIndex(({ path }) => path === broaderRoute.path)
+      : mergedRouteRewrites.length;
+    mergedRouteRewrites.splice(index, 0, {
       path: pathOverride.path,
       forwardingOptions: defaultForwardingOptions,
       edgeFunctions: defaultEdgeFunctions,

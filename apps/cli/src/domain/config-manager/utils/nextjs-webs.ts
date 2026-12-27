@@ -135,11 +135,24 @@ export const buildNextjsWebNestedResources = ({
   // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
   const propsCheck: Record<string, never> = restProps;
 
+  // The server gets `Authorization`, so users who differ in it must not share a cached response.
+  const serverHeaders = [
+    'next-url',
+    'rsc',
+    'next-router-prefetch',
+    'next-router-state-tree',
+    'accept',
+    'authorization'
+  ];
+  // The same server answers `api/*` and `_next/data/*`, so headers its responses depend on count there too.
+  const customerHeaders = customCdnConfiguration?.defaultCachingOptions?.cacheKeyParameters?.headers?.whitelist ?? [];
   const serverCacheKey: GeneratedCacheKey = {
-    isGenerated: true,
+    customerHeaders,
     headers: {
-      // The server gets `Authorization`, so users who differ in it must not share a cached response.
-      whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization']
+      whitelist: [
+        ...serverHeaders,
+        ...customerHeaders.filter((header) => !serverHeaders.includes(header.toLowerCase()))
+      ]
     },
     cookies: {
       none: true

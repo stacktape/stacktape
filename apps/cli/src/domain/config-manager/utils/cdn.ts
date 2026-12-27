@@ -36,12 +36,13 @@ export const cdnNeedsOriginRequestLambda = (resource: StpCdnCompatibleResource):
 };
 
 /**
- * A cache key that Stacktape writes itself. Its list of headers is left out while no other option replaces the default
- * cache policy, unlike a list the customer writes.
+ * A cache key that Stacktape writes itself. While no other option replaces the default cache policy, only the headers
+ * that come from the customer are added to it, and the rest of the list is left out.
  */
-export type GeneratedCacheKey = CdnCacheKey & { isGenerated: true };
+export type GeneratedCacheKey = CdnCacheKey & { customerHeaders: string[] };
 
-export const isGeneratedCacheKey = (cacheKey: CdnCacheKey): cacheKey is GeneratedCacheKey => 'isGenerated' in cacheKey;
+export const isGeneratedCacheKey = (cacheKey: CdnCacheKey): cacheKey is GeneratedCacheKey =>
+  'customerHeaders' in cacheKey;
 
 type CdnSelectorKind = 'cacheKeyParameters' | 'forwardingOptions';
 type CdnSelectorProperty = 'cookies' | 'headers' | 'queryString';

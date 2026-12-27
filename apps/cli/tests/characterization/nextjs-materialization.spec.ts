@@ -1,3 +1,4 @@
+import type { GeneratedCacheKey } from '@domain-services/config-manager/utils/cdn';
 import { describe, expect, test } from 'bun:test';
 import { ConfigManager } from '@domain-services/config-manager';
 import type { StackContext } from '@domain-services/stack-context';
@@ -390,18 +391,20 @@ describe('Next.js web materialization', () => {
     });
     // The header whitelist is what separates this from the single-Lambda SSR frameworks: an RSC request and a document
     // request for the same URL must not share a cache entry.
+    const cacheKeyParameters: GeneratedCacheKey = {
+      customerHeaders: [],
+      headers: {
+        whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization']
+      },
+      cookies: { none: true },
+      queryString: { all: true }
+    };
     expect(cdn.cachingOptions).toEqual({
       cacheMethods: ['GET', 'HEAD', 'OPTIONS'],
       defaultTTL: 0,
       minTTL: 0,
       maxTTL: 31536000,
-      cacheKeyParameters: {
-        headers: {
-          whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization']
-        },
-        cookies: { none: true },
-        queryString: { all: true }
-      }
+      cacheKeyParameters
     });
   });
 
@@ -494,6 +497,32 @@ describe('Next.js web materialization', () => {
     expect(added[4].cachingOptions?.cacheKeyParameters?.headers).toEqual({
       whitelist: ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization']
     });
+  });
+
+  test('puts an override for a path within a server route before it, and moves nothing else', () => {
+    const paths = (...overrides: string[]) =>
+      routeRewritesOf({
+        appDirectory: './',
+        cdn: { pathCachingOverrides: overrides.map((path) => ({ path, cachingOptions: { defaultTTL: 5 } })) }
+      }).map(({ path }) => path);
+
+    // The overrides keep the order of the customer. `/api*` is broader than `api/*`, and `/shop/*` is not synthesized.
+    expect(
+      paths('/api/orders/*', 'api/orders/items', '/api*', '/shop/*', '/shop/sale/*', '/_next/data/build/*', '/api/*')
+    ).toEqual([
+      '/api/orders/*',
+      'api/orders/items',
+      'api/*',
+      '/_next/data/build/*',
+      '_next/data/*',
+      '_next/image*',
+      '<<TBD_STATIC>>',
+      '/api*',
+      '/shop/*',
+      '/shop/sale/*'
+    ]);
+    // The image function answers this path, and an override would send it to the server.
+    expect(paths('/_next/image/*').at(-1)).toBe('/_next/image/*');
   });
 
   test('uploads the OpenNext bucket content with cache headers, behind any authored file options', () => {

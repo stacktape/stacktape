@@ -783,6 +783,23 @@ describe('a list of headers for the cache key, as the only caching option', () =
     expect(keyHeadersOf(astro, '(default)')).toEqual(['Authorization', 'x-tenant', 'x-stacktape-original-uri']);
   });
 
+  test('of the default route of a Next.js web is also on its API and data routes, next to what they have', async () => {
+    const generated = ['next-url', 'rsc', 'next-router-prefetch', 'next-router-state-tree', 'accept', 'authorization'];
+    const template = await synthesize(() => ({
+      web: new NextjsWeb({
+        appDirectory: './web',
+        cdn: {
+          defaultCachingOptions: { ...listOf('X-Tenant', 'Authorization'), defaultTTL: 60 },
+          pathCachingOverrides: [{ path: '_next/data/*', cachingOptions: { defaultTTL: 30 } }]
+        }
+      })
+    }));
+    expect(cachePolicyOf(template, 'api/*').content).toMatchObject({ DefaultTTL: 0, MaxTTL: 31536000 });
+    expect(keyHeadersOf(template, 'api/*')).toEqual(['Authorization', 'X-Tenant']);
+    expect(keyHeadersOf(template, '_next/data/*')).toEqual([...generated, 'X-Tenant']);
+    expect(keyHeadersOf(template, '_next/image*')).toEqual(['accept']);
+  });
+
   test('cannot add `Host` on a route to an HTTP API or a function, whatever the other routes have', async () => {
     const cachingOptions = listOf('Host');
     const custom = { path: '/custom/*', routeTo: new CdnCustomDomainRoute({ domainName: 'example.com' }) };

@@ -155,19 +155,14 @@ const getCustomizedCachePolicyContent = (props: CustomCachePolicyProps): Omit<Ca
  */
 const getHeadersToAddToDefaultCachePolicy = (props: CustomCachePolicyProps) => {
   const { cachePolicyId, cacheKeyParameters } = props.cachingOptions;
-  if (
-    props.originType === 'bucket' ||
-    cachePolicyId ||
-    !cacheKeyParameters ||
-    isGeneratedCacheKey(cacheKeyParameters) ||
-    differsFromDefaultCachePolicy(props)
-  ) {
+  if (props.originType === 'bucket' || cachePolicyId || !cacheKeyParameters || differsFromDefaultCachePolicy(props)) {
     return [];
   }
+  const headers = isGeneratedCacheKey(cacheKeyParameters)
+    ? cacheKeyParameters.customerHeaders
+    : (cacheKeyParameters.headers?.whitelist ?? []);
   // The default policy has these two already, and CloudFront rejects `Accept-Encoding` in its list.
-  return (cacheKeyParameters.headers?.whitelist ?? []).filter(
-    (header) => !['authorization', 'accept-encoding'].includes(header.toLowerCase())
-  );
+  return headers.filter((header) => !['authorization', 'accept-encoding'].includes(header.toLowerCase()));
 };
 
 /**
